@@ -10,7 +10,7 @@ RUN npm ci --ignore-scripts --no-audit
 COPY src/packages/collab-contracts packages/collab-contracts
 COPY src/packages/diagram-kit packages/diagram-kit
 COPY src/collab collab
-RUN npm run build --workspace ./packages/collab-contracts && npm run build --workspace ./packages/diagram-kit && npm run build --workspace ./collab
+RUN npm run build --workspace ./collab
 RUN npm prune --omit=dev --ignore-scripts --no-audit
 
 FROM node:24.19.0-bookworm-slim

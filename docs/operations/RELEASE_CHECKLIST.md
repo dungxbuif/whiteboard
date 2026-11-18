@@ -10,6 +10,11 @@ shared_fields: [status]
 
 # Release Checklist
 
+For VM100, the protected Devtool tag is the only operator release trigger.
+Follow the [Homelab workflow](DEPLOYMENT.md#homelab-production-releases) and
+collect the matching ops verification artifact. The Compose commands below
+also apply to separately managed installations and first-adoption recovery.
+
 ## Dashboard management parity release gate (2026-10-21)
 
 This change is verified locally and deployed to VM100; see [dashboard management evidence](../work/verification/dashboard-management-2026-10-21.md) and the [VM100 release note](../releases/2026-10-21-dashboard-management-vm100.md). The local gates, production image build, Compose configuration, migration `000029`, five service health checks, public health, root shell, and scene deep-link shell have passed. Credentialed owner/editor/viewer canaries, provider checks, and cross-network media remain operator-owned follow-up. Record only statuses and route names; keep credentials and content out of evidence.

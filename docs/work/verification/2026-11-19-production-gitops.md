@@ -1,0 +1,29 @@
+# Devtool production GitOps adoption
+
+Status: in progress. The owner authorized standardizing and releasing Devtool through the Homelab tag-only contract.
+
+## Identity and baseline
+
+GitLab project `homelab/devtool` (12) owns the Whiteboard deployment at `https://whiteboard.dungxbuif.com`. VM100 runs five healthy local Compose containers: `whiteboard-backend`, `whiteboard-feature-worker`, `whiteboard-collab`, `whiteboard-mcp`, and `whiteboard-frontend`. The legacy recovery unit starts that Compose project after Docker. PostgreSQL on `pg-net` reports clean schema 29 and populated users, workspaces, and scenes. Backend asset storage is RustFS on `s3-net`. The local `whiteboard_mcp-audit` volume is mounted by MCP. The Pi5 route uses the frontend alias `whiteboard-frontend` on `edge-http-net`.
+
+GitLab pipeline 8 ran no jobs. Untagged build, test, code-quality, and Go intelligence jobs waited for an eligible runner, then timed out. Runner 9 accepts only `ci-build`. The previous GitLab instance also recorded a clean-checkout collaboration build failure because the runtime build did not compile its `@collab/diagram-kit` dependency.
+
+## Detail design
+
+- Preserve the protected `master` while making `main` the protected default. The owner pushes exactly one protected source tag, `prod-<semver>`, at the exact current main commit. Its build runner publishes independently pinned Linux/amd64 backend, collaboration, MCP, and frontend images. The feature worker shares the backend image.
+- Promotion uses a Devtool-specific ops project token with repository write scope. The bot updates only Devtool's desired state in `homelab-ops/main` and creates its protected receipt atomically.
+- VM100 is the only deployer. First adoption quiesces all legacy writers before enabling new ones. Preserve the legacy containers and specifications for rollback. Pin the new tasks to VM100 so the existing local audit volume remains in place. Preserve PostgreSQL, RustFS, the route name, and the public API. Bind internal authority ports exclusively to dedicated overlay addresses. Acknowledge clean schema 29 before deployment. A future migration must be explicitly authorized and checked for compatibility with rollback.
+- Keep runtime credentials in 1Password and protected production scope. Separate backend, collaboration, and worker credentials, and keep their values out of artifacts.
+- Rehearse in isolated storage and networks. Capture the previously effective config and verify backups and isolated restores of PostgreSQL, RustFS objects, and the MCP audit volume before stopping any legacy writer. Verify exact image digests, task health, application routes, and durable data before recording a release. For a failed adoption, remove candidate services, restore legacy startup configuration and container set, and prove public and data checks. Subsequent failed updates restore the prior effective Swarm specifications.
+- Reconcile [deployment](../../operations/DEPLOYMENT.md), [release checklist](../../operations/RELEASE_CHECKLIST.md), [validation matrix](../VALIDATION_MATRIX.md), and release notes. Existing user routes and agent-facing contracts are preserved.
+
+## Verification
+
+- Reproduce the clean-checkout workspace order failure, then verify workspace build and tests.
+- Build each Linux/amd64 image from the release commit and verify in an isolated PostgreSQL, RustFS-compatible object store, and audit volume.
+- Validate CI rules, exact-main provenance, protected tag permissions, allowed images and runner assignment, and rollback behavior before creating the source tag.
+- Record pipelines, tag-to-commit mappings, exact live digests, replica health, app/data checks, recovery checks, and artifact URL after delivery.
+
+The current dashboard text is “Select workspace”. Its frontend unit test still
+expects the previous capitalization (“Select Workspace”). Align the stale
+assertion with the shipped text while preserving the current UI.

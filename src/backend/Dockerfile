@@ -1,3 +1,5 @@
+FROM migrate/migrate:v4.17.1 AS migration
+
 FROM golang:1.25-alpine AS build
 
 WORKDIR /src
@@ -10,8 +12,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/feature-worker ./c
 
 FROM alpine:3.22
 
-RUN addgroup -S app && adduser -S -G app app && apk add --no-cache ca-certificates
+RUN addgroup -S app && adduser -S -G app app && apk add --no-cache ca-certificates postgresql17-client
 WORKDIR /app
+COPY --from=migration /usr/local/bin/migrate /usr/local/bin/migrate
 COPY --from=build /out/server /app/server
 COPY --from=build /out/userctl /app/userctl
 COPY --from=build /out/feature-worker /app/feature-worker

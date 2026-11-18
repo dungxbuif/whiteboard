@@ -29,7 +29,7 @@ describe('WorkspaceSwitcher', () => {
     expect(screen.getByText('Test WS')).toBeInTheDocument();
   });
 
-  it('should show "Select Workspace" when no active workspace', () => {
+  it('should show "Select workspace" when no active workspace', () => {
     const mockStore = {
       workspaces: [],
       activeWorkspaceId: null,
@@ -40,7 +40,7 @@ describe('WorkspaceSwitcher', () => {
 
     render(<WorkspaceSwitcher />);
 
-    expect(screen.getByText('Select Workspace')).toBeInTheDocument();
+    expect(screen.getByText('Select workspace')).toBeInTheDocument();
   });
 
   it('only offers rename workspace to the owner', () => {

@@ -10,7 +10,7 @@
     }
   },
   "scripts": {
-    "build": "npm run build --workspace @collab/contracts && tsc -p tsconfig.json",
+    "build": "npm run build --workspace @collab/contracts && npm run build --workspace @collab/diagram-kit && tsc -p tsconfig.json",
     "test": "npm run build && vitest run",
     "start": "node dist/server.js"
   },

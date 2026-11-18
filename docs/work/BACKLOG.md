@@ -87,6 +87,11 @@ Mark risk flags in the `Risk Flags` column when relevant:
 
 ## Items
 
+### Homelab production GitOps adoption
+
+[Devtool release work and verification](verification/2026-11-19-production-gitops.md)
+
+
 ### Dashboard management parity — 2026-10-21
 
 | ID | Type | Lane | Status | Scope | Next artifact |

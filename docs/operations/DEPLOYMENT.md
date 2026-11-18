@@ -12,6 +12,28 @@ Enterprise metadata jobs use the separately health-checked backend-image worker
 described in [enterprise-jobs.md](enterprise-jobs.md). Deploy it with feature
 flags disabled until each owning feature package has passed its release gate.
 
+## Homelab production releases
+
+Devtool is deployed as Whiteboard at `https://whiteboard.dungxbuif.com`.
+Run the local [release checklist](RELEASE_CHECKLIST.md) and verify that
+the candidate source commit is the protected default branch `main`. The
+operator creates one `prod-<semver>` tag at that commit. The Mac build
+runner publishes the four Linux/amd64 images, and the promotion job pins
+their digests in `homelab-ops/main` and creates the internal Devtool receipt.
+The matching ops pipeline owns VM100 delivery and its verification artifact.
+
+The Whiteboard stack uses five single-replica Swarm services on VM100.
+The API and collaboration manager bind their private authority endpoints
+on an encrypted overlay. The public hostname and edge alias, PostgreSQL
+database, RustFS bucket, and existing MCP audit volume carry forward.
+The ops migration declaration controls schema changes. The initial rollout
+checks the already applied migration 29, with an isolated restore of all
+three stores and the saved Compose baseline before cutover. See the
+[adoption record](../work/verification/2026-11-19-production-gitops.md).
+
+The remaining Compose steps apply to a separately managed installation
+or the legacy VM100 fallback during first adoption.
+
 ## Deployment Target
 
 The release bundle targets one Linux host or VM running Docker Compose. The
