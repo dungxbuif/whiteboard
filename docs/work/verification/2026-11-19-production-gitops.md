@@ -55,3 +55,17 @@ uses the private RustFS endpoint.
 
 Update the sample's S3 key names to the actual Go backend variables so a
 self-hosted setup can configure the same browser-reachable asset origin.
+
+## First tag build failure
+
+Source pipeline [113](https://gitlab.dungxbuif.com/homelab/devtool/-/pipelines/113)
+passed exact-main validation. Its rootless DinD pulled the build images, but
+nested Linux/amd64 build job
+[339](https://gitlab.dungxbuif.com/homelab/devtool/-/jobs/339) could not
+resolve the Alpine package repository from the build namespace. The live
+Compose stack stayed healthy and GitLab created no ops receipt.
+
+The Devtool DinD service uses the lab Pi5 DNS resolver with a public fallback.
+A disposable instance of the same DinD image resolved and installed Alpine
+packages from its nested Linux/amd64 build namespace with this configuration.
+Keep the failed tag in Git history and use the next patch tag for this fix.

@@ -36,6 +36,7 @@ build:images:
   services:
     - name: docker:27.5.1-dind-rootless
       alias: docker
+      command: ["--dns=10.10.0.5", "--dns=1.1.1.1"]
   variables:
     DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: /certs
