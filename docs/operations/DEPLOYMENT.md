@@ -1,12 +1,12 @@
 # Production Deployment
 
-Status: enterprise parity is deployed on VM100 from application commit
-`325f9fd`. The backend, collaboration runtime, feature worker, MCP adapter and
-frontend are healthy, and the forward migration job exits successfully. The
-authenticated browser/provider UAT matrix remains on the release checklist.
-For promoted scenes, use the
-[replacement-scene recovery runbook](collaboration-recovery.md); image-only
-rollback is not valid.
+Current Homelab production release is `prod-0.0.3` on VM100 Swarm. The
+backend, collaboration runtime, feature worker, MCP adapter and frontend
+are healthy. The rollout verified clean schema 29, existing data, assets,
+and public routes. For promoted scenes, follow the
+[replacement-scene recovery runbook](collaboration-recovery.md) when
+recovering scene history.
+[Release evidence](../releases/2026-11-19-whiteboard-gitops.md).
 
 Enterprise metadata jobs use the separately health-checked backend-image worker
 described in [enterprise-jobs.md](enterprise-jobs.md). Deploy it with feature

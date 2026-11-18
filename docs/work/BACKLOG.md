@@ -15,7 +15,7 @@ ai_fields:
 shared_fields:
   - queue_items
   - status
-updated: 2026-10-20
+updated: 2026-11-19
 ---
 
 # Backlog
@@ -89,7 +89,8 @@ Mark risk flags in the `Risk Flags` column when relevant:
 
 ### Homelab production GitOps adoption
 
-[Devtool release work and verification](verification/2026-11-19-production-gitops.md)
+Devtool GitOps adoption is verified and complete.
+[Verification](verification/2026-11-19-production-gitops.md) · [Release](../releases/2026-11-19-whiteboard-gitops.md).
 
 
 ### Dashboard management parity — 2026-10-21

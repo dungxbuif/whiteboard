@@ -1,6 +1,6 @@
 # Devtool production GitOps adoption
 
-Status: in progress. The owner authorized standardizing and releasing Devtool through the Homelab tag-only contract.
+Status: verified and complete. The owner authorized standardizing and releasing Devtool through the Homelab tag-only contract.
 
 ## Identity and baseline
 
@@ -81,3 +81,15 @@ tag. The protected scoped token resolved the expected annotated tag and peeled
 SHA in an isolated access check. Use independent Git credential resolution
 through a temporary askpass helper on the ops runner. Deployment and verify
 were skipped and the legacy Whiteboard route remained healthy.
+
+## Verified production delivery
+
+Source `prod-0.0.3` passed [app pipeline 116](https://gitlab.dungxbuif.com/homelab/devtool/-/pipelines/116).
+The corresponding receipt `devtool-prod-0.0.3` passed validate, deploy and
+verify in [ops pipeline 117](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/pipelines/117). All five VM100 tasks ran the
+pinned digests and passed readiness. The original Compose containers were
+retained stopped and the legacy recovery unit was disabled. Independent
+public probes verified SPA and health, WebSocket upgrade, API and MCP
+credential challenges, and the private-route boundary. The ops artifact
+records the clean schema, populated database, asset access and restore hashes.
+[Release notes](../../releases/2026-11-19-whiteboard-gitops.md) · [Receipt](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/jobs/352/artifacts/file/release-receipts/devtool.json)

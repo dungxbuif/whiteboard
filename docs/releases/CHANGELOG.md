@@ -10,6 +10,12 @@ shared_fields: [status]
 
 # Changelog
 
+## prod-0.0.3
+
+- Whiteboard runs on VM100 Swarm. Presigned asset PUT and GET use the public
+  HTTPS storage origin. The release verified clean schema 29, all five services,
+  and the public route. [Release evidence](2026-11-19-whiteboard-gitops.md).
+
 ## Unreleased
 
 - Dashboard management VM100 release (2026-10-21): migration `000029` is clean

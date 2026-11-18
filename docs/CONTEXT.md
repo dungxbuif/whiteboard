@@ -3,7 +3,7 @@ artifact_type: context
 id: CONTEXT
 status: active
 owner: shared
-updated: 2026-10-21
+updated: 2026-11-19
 ---
 
 # Context
@@ -13,7 +13,8 @@ updated: 2026-10-21
 - **Active Phase:** Dashboard management release candidate after enterprise parity rollout.
 - **Active Work:** Workspace/folder/scene management and durable projection passed local checks and are deployed on VM100. Credentialed role-by-role UAT and external provider checks remain operator follow-up.
 - **Next Work:** Complete the remaining [management release gate](operations/RELEASE_CHECKLIST.md) canaries without treating public HTTP or container health as proof of role/provider behavior.
-- **Released baseline:** Enterprise parity deployed on VM100 from `325f9fd`; service health and forward migrations passed. Authenticated enterprise browser/provider UAT remains pending. See the [rollout record](releases/2026-10-21-enterprise-parity-vm100.md).
+- **Released baseline:** Whiteboard `prod-0.0.3` runs on VM100 Swarm.
+  [Production release evidence](releases/2026-11-19-whiteboard-gitops.md).
 
 ## Project
 
