@@ -69,3 +69,15 @@ The Devtool DinD service uses the lab Pi5 DNS resolver with a public fallback.
 A disposable instance of the same DinD image resolved and installed Alpine
 packages from its nested Linux/amd64 build namespace with this configuration.
 Keep the failed tag in Git history and use the next patch tag for this fix.
+
+## Second tag ops validation failure
+
+[Source pipeline 114](https://gitlab.dungxbuif.com/homelab/devtool/-/pipelines/114)
+passed its exact-current-main guard, all four amd64 image builds and smoke tests,
+and promotion. It wrote ops receipt `devtool-prod-0.0.2` at `ca9644b3`.
+[Ops validation job 344](https://gitlab.dungxbuif.com/homelab/homelab-ops/-/jobs/344)
+reached the protected VM100 runner and failed its Git command to read the source
+tag. The protected scoped token resolved the expected annotated tag and peeled
+SHA in an isolated access check. Use independent Git credential resolution
+through a temporary askpass helper on the ops runner. Deployment and verify
+were skipped and the legacy Whiteboard route remained healthy.
