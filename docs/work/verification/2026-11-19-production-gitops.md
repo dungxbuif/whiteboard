@@ -52,3 +52,6 @@ and delete with cleanup. RustFS denied listing another prefix and another
 bucket. The HTTPS route passed signed writes and CORS presigned reads. The
 new backend uses this origin for browser capabilities while the backup reader
 uses the private RustFS endpoint.
+
+Update the sample's S3 key names to the actual Go backend variables so a
+self-hosted setup can configure the same browser-reachable asset origin.
