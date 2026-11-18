@@ -25,7 +25,10 @@ The matching ops pipeline owns VM100 delivery and its verification artifact.
 The Whiteboard stack uses five single-replica Swarm services on VM100.
 The API and collaboration manager bind their private authority endpoints
 on an encrypted overlay. The public hostname and edge alias, PostgreSQL
-database, RustFS bucket, and existing MCP audit volume carry forward.
+database, RustFS bucket, and existing MCP audit volume carry forward. Set
+`S3_ENDPOINT` to a browser-reachable HTTPS S3 origin for asset PUT and GET
+capabilities. VM100 uses `https://storage.dungxbuif.com` with a Whiteboard
+backend credential scoped to `whiteboard/workspaces/*`.
 The ops migration declaration controls schema changes. The initial rollout
 checks the already applied migration 29, with an isolated restore of all
 three stores and the saved Compose baseline before cutover. See the

@@ -36,3 +36,19 @@ list and object lifecycle permissions and denial outside the scope. Store the
 identity canonically in 1Password and update the backend-only runtime bundle.
 The original Compose environment remains available for rollback. The central
 backup reader is used only by the isolated object-backup and restore gate.
+
+Preflight restored PostgreSQL schema 29 and existing users, workspaces and
+scenes into an isolated database. It restored and verified the current
+RustFS listing (zero objects) and MCP audit bytes. The immutable Linux/amd64
+images ran all five Swarm roles on isolated networks and storage, proved
+the migration, password login, existing workspace read, route denials, and
+Chromium SVG output. Go integration, 210 collaboration tests, 237 frontend
+tests, 43 MCP tests, 22 contract tests, and 43 diagram-kit tests passed.
+GitLab CI lint accepted both pipelines. The old protected master is kept and
+the new main branch is protected and produces no branch pipeline.
+
+The dedicated RustFS identity passed scoped list, write, read, byte equality
+and delete with cleanup. RustFS denied listing another prefix and another
+bucket. The HTTPS route passed signed writes and CORS presigned reads. The
+new backend uses this origin for browser capabilities while the backup reader
+uses the private RustFS endpoint.
