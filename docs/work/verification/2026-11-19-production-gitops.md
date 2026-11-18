@@ -27,3 +27,12 @@ GitLab pipeline 8 ran no jobs. Untagged build, test, code-quality, and Go intell
 The current dashboard text is “Select workspace”. Its frontend unit test still
 expects the previous capitalization (“Select Workspace”). Align the stale
 assertion with the shipped text while preserving the current UI.
+
+The preflight RustFS read exposed a stale application credential. The current
+Whiteboard database has no scene asset rows, and the central backup reader
+can access the existing bucket. Enroll a dedicated Whiteboard Swarm identity
+for the application's `whiteboard/workspaces/*` object keys. Verify scoped
+list and object lifecycle permissions and denial outside the scope. Store the
+identity canonically in 1Password and update the backend-only runtime bundle.
+The original Compose environment remains available for rollback. The central
+backup reader is used only by the isolated object-backup and restore gate.
