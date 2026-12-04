@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {createServer} from 'node:http';
@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createMcpServer} from '../src/server.js';
 import {GoClient} from '../src/go-client.js';
+import {callSceneTool,readElementResource} from '../src/scene-tools.js';
 import {AuditJournal} from '../src/audit.js';
 it('discovers native mutation tools with truthful destructive and idempotent hints',async()=>{
  const api=createServer((_req,res)=>res.end(JSON.stringify({principalId:'agent:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',keyId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'})));
@@ -17,12 +18,28 @@ it('discovers native mutation tools with truthful destructive and idempotent hin
  try{await server.connect(a);await client.connect(b);const {tools}=await client.listTools();
   expect(tools.find(t=>t.name==='generate_diagram')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true,destructiveHint:false}});
   expect(tools.find(t=>t.name==='delete_elements')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true,destructiveHint:true}});
+  expect(tools.find(t=>t.name==='add_elements')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true,destructiveHint:false}});
   expect(tools.find(t=>t.name==='get_scene_activity')).toMatchObject({annotations:{readOnlyHint:true}});
-  const resources=await client.listResources();expect(resources.resources).toHaveLength(20);
+  const resources=await client.listResources();expect(resources.resources.length).toBeGreaterThan(20);
+  expect(resources.resources.some(r=>r.uri==='whiteboard://elements/frame')).toBe(true);
+  const frameSchema=await client.readResource({uri:'whiteboard://elements/frame'});
+  expect(JSON.parse((frameSchema.contents[0] as {text:string}).text).properties.type.const).toBe('frame');
+  const frameExample=await client.readResource({uri:'whiteboard://elements/frame-child-example'});
+  const example=JSON.parse((frameExample.contents[0] as {text:string}).text);
+  expect(example.elements.map((element:unknown)=>nativeElementSchema.parse(element).id)).toEqual(['shape-1','slide-1']);
   const catalog=await client.readResource({uri:'whiteboard://diagrams/catalog'});expect(JSON.parse((catalog.contents[0] as {text:string}).text)).toHaveLength(19);
   const templates=await client.callTool({name:'get_diagram_template',arguments:{preset:'flowchart'}});expect(templates.isError).not.toBe(true);
   const invalid=await client.callTool({name:'validate_diagram',arguments:{preset:'flowchart',instanceId:'check',data:{nodes:[],edges:[]}}});expect(JSON.parse((invalid.content as {text:string}[])[0].text).valid).toBe(false);
  }finally{await client.close();await server.close();await new Promise<void>(resolve=>api.close(()=>resolve()));rmSync(dir,{recursive:true,force:true});}
+});
+
+it('rejects over-limit native batches and command bytes before calling Go',async()=>{
+ const api={request:vi.fn(),sceneURL:vi.fn()} as unknown as GoClient;
+ const example=readElementResource('whiteboard://elements/frame-child-example') as {elements:Record<string,unknown>[]};
+ const base={sceneRef:{workspaceId:'11111111-1111-4111-8111-111111111111',sceneId:'22222222-2222-4222-8222-222222222222'},requestId:'bounded-add',expectedSequence:'0'};
+ await expect(callSceneTool('add_elements',{...base,elements:Array(101).fill(example.elements[0])},api)).rejects.toThrow();
+ await expect(callSceneTool('add_elements',{...base,elements:[{...example.elements[0],customData:{notes:'x'.repeat(1024*1024)}}]},api)).rejects.toMatchObject({code:'PROJECTION_TOO_LARGE'});
+ expect(api.request).not.toHaveBeenCalled();
 });
 
 import {spawn} from 'node:child_process';
@@ -31,7 +48,7 @@ import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {WebSocket} from 'ws';
 import * as Y from 'yjs';
-import {decodeFrame,encodeFrame} from '@collab/contracts';
+import {decodeFrame,encodeFrame,nativeElementSchema} from '@collab/contracts';
 import {createMcpHTTP} from '../src/server.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {Authority} from '../../collab/src/auth.js';
@@ -112,6 +129,15 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   const createdDiagram=await call(full,'generate_diagram',{...args,sceneRef:createdRef,instanceId:'created-via-go',requestId:'created-diagram'});
   expect(createdDiagram.receipt.sequence).toBe('1');expect((await call(full,'get_scene',createdRef)).content.elements.map((e:any)=>e.id)).toEqual(createdDiagram.createdIds);
   expect(createdDiagram.sceneUrl).toBe(base+`/w/${f.ref.workspaceId}/scenes/${created.id}`);
+  const frame={id:'agent-frame',type:'frame',name:'Agent slide',x:0,y:0,width:400,height:300,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false};
+  const childElement={...frame,id:'agent-child',type:'rectangle',frameId:'agent-frame'};delete (childElement as Partial<typeof frame>).name;
+  const addArgs={sceneRef:createdRef,requestId:'add-native-frame',expectedSequence:'1',elements:[childElement,frame]};
+  const added=await call(full,'add_elements',addArgs);expect(added.receipt.sequence).toBe('2');expect(added.createdIds).toEqual(['agent-child','agent-frame']);
+  expect((await call(full,'get_scene',createdRef)).content.presentationOrder).toEqual(['agent-frame']);
+  expect(await call(full,'add_elements',addArgs)).toEqual(added);
+  await expect(call(full,'add_elements',{...addArgs,requestId:'stale-add'})).rejects.toThrow('CONFLICT');
+  await expect(call(full,'add_elements',{...addArgs,requestId:'bad-add',expectedSequence:'2',elements:[{...frame,id:'unsafe',html:'<script/>'}]})).rejects.toThrow();
+  expect((await pool.query("SELECT count(*) FROM agent_operation_audit WHERE tool='add_elements' AND outcome='success'")).rows[0].count).toBe('2');
   await expect(call(full,'patch_elements',{sceneRef:f.ref,requestId:'immutable-id',expectedSequence:'4',patches:[{id,fields:{id:'changed-id'}}]})).rejects.toThrow('INVALID_UPDATE');
   // A second key cannot claim the first key's receipt; revoked keys cannot replay.
   await expect(call(full,'generate_diagram',args)).rejects.toThrow('REQUEST_ID_REUSED');

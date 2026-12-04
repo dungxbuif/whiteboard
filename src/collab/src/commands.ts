@@ -16,7 +16,7 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
   for(const command of mutation.commands){
    if(command.op==='add'){
     if(Object.keys(command).some(k=>!['op','elements'].includes(k))||!Array.isArray(command.elements))throw new Error();
-    for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);}
+    for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame'||element.type==='magicframe')doc.getArray('presentationOrder').push([element.id]);}
    }else if(command.op==='patch'){
     if(Object.keys(command).some(k=>!['op','patches'].includes(k))||!Array.isArray(command.patches))throw new Error();
     for(const patch of command.patches){if(Object.keys(patch).some(k=>!['id','fields'].includes(k)))throw new Error();validateElementPatch(patch.fields);const element=elements.get(patch.id);if(!element)throw new Error('Unknown element');for(const [key,value]of Object.entries(patch.fields))element.set(key,value);}

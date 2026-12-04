@@ -1,5 +1,7 @@
 # ADR 0011: Native MCP with scoped server-managed keys
 
+The 2026-12-05 approved extension adds `add_elements` through the same Go audit/authority and Node command writer. It uses complete strict native element schemas, one `add` command and exact sequence fencing. The writer appends newly added frames to saved presentation order in the same transaction. Migration `000030` extends the audit tool constraint; its down migration refuses to erase the value while matching rows exist.
+
 Status: accepted for collaboration v2; implementation validation in D1 report.
 
 Go is the authority for bearer keys, current owner membership and scene scope. Keys use 32 random bytes and SHA-256 storage; audit records only key IDs. Key changes bump workspace ACL under the same workspace lock as writes. Agent principals have no user identity and can never return Owner=true. No agent key authenticates on login-only routes.

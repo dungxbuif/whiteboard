@@ -1,0 +1,399 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { test, expect } from './fixtures';
+import { draw, elements, openScene } from './browser';
+
+async function call(client: Client, name: string, args: Record<string, unknown>) {
+  const result = await client.callTool({ name, arguments: args });
+  const callId = String(result._meta?.agentCallId ?? '');
+  if (result.isError) throw Object.assign(new Error(JSON.stringify(result.content)), { callId });
+  return { ...JSON.parse((result.content as { text: string }[])[0].text), callId };
+}
+
+test('two independent agents and two browsers converge, conflict safely and isolate revocation', async ({ browser, stack }) => {
+  const scene = await stack.scene('Four-principal collaboration');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const [firstKey, secondKey] = await Promise.all([
+    stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`, stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] }),
+    stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`, stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] }),
+  ]);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const first = new Client({ name: 'agent-one', version: '1' });
+  const second = new Client({ name: 'agent-two', version: '1' });
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all([
+      first.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${firstKey.key}` } } })),
+      second.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${secondKey.key}` } } })),
+    ]);
+    const [initialFirst, initialSecond] = await Promise.all([call(first, 'get_scene', sceneRef), call(second, 'get_scene', sceneRef)]);
+    expect(initialFirst.sequence).toBe(initialSecond.sequence);
+    const diagram = (label: string, instanceId: string, requestId: string, expectedSequence: string) => ({
+      sceneRef, preset: 'flowchart', instanceId, requestId, expectedSequence,
+      data: { nodes: [{ id: 'start', label }], edges: [] },
+    });
+    const firstWrite = await call(first, 'generate_diagram', diagram('Agent one', 'agent-one', 'agent-one-first', initialFirst.sequence));
+    const identicalReplay = await call(first, 'generate_diagram', diagram('Agent one', 'agent-one', 'agent-one-first', initialFirst.sequence));
+    expect(identicalReplay.receipt).toEqual(firstWrite.receipt);
+    expect(identicalReplay.createdIds).toEqual(firstWrite.createdIds);
+    expect((await call(second, 'get_scene', sceneRef)).sequence).toBe(firstWrite.receipt.sequence);
+    await expect(call(first, 'generate_diagram', diagram('Changed payload', 'agent-one', 'agent-one-first', initialFirst.sequence)))
+      .rejects.toThrow('REQUEST_ID_REUSED');
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'agent-one-first'])).rows).toEqual([{ count: 1 }]);
+    expect((await call(second, 'get_scene', sceneRef)).sequence).toBe(firstWrite.receipt.sequence);
+    let staleCallId = '';
+    try {
+      await call(second, 'generate_diagram', diagram('Agent two', 'agent-two', 'agent-two-stale', initialSecond.sequence));
+      throw new Error('Expected stale agent mutation to conflict');
+    } catch (error) {
+      expect(String(error)).toContain('CONFLICT');
+      staleCallId = (error as { callId?: string }).callId ?? '';
+    }
+    const refreshed = await call(second, 'get_scene', sceneRef);
+    const secondWrite = await call(second, 'generate_diagram', diagram('Agent two', 'agent-two', 'agent-two-retry', refreshed.sequence));
+    const agentIds = [...firstWrite.createdIds, ...secondWrite.createdIds];
+    await expect.poll(async () => (await elements(owner)).filter((item: any) => agentIds.includes(item.id)).length).toBe(agentIds.length);
+    await expect.poll(async () => (await elements(editor)).filter((item: any) => agentIds.includes(item.id)).length).toBe(agentIds.length);
+
+    const nativeFrame = (id: string) => ({ id, type: 'frame', name: id, x: 800, y: 0, width: 400, height: 300, angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false });
+    const firstFrameArgs = { sceneRef, requestId: 'agent-one-frame', expectedSequence: secondWrite.receipt.sequence, elements: [nativeFrame('agent-slide-one')] };
+    const firstFrame = await call(first, 'add_elements', firstFrameArgs);
+    expect((await call(first, 'add_elements', firstFrameArgs)).receipt).toEqual(firstFrame.receipt);
+    await expect(call(second, 'add_elements', { sceneRef, requestId: 'agent-two-stale-frame', expectedSequence: secondWrite.receipt.sequence, elements: [nativeFrame('stale-frame')] })).rejects.toThrow('CONFLICT');
+    const secondFrame = await call(second, 'add_elements', { sceneRef, requestId: 'agent-two-frame', expectedSequence: firstFrame.receipt.sequence, elements: [nativeFrame('agent-slide-two')] });
+    expect(secondFrame.receipt.sequence).not.toBe(firstFrame.receipt.sequence);
+    const savedFrames = await call(second, 'get_scene', sceneRef);
+    expect(savedFrames.content.presentationOrder).toEqual(['agent-slide-one', 'agent-slide-two']);
+    for (const page of [owner, editor]) await expect.poll(async () => (await elements(page)).filter((item: any) => ['agent-slide-one', 'agent-slide-two'].includes(item.id)).length).toBe(2);
+
+    const beforeOwner = new Set((await elements(owner)).filter((item: any) => !item.isDeleted).map((item: any) => item.id));
+    await draw(owner, 500);
+    await expect(owner.getByRole('status')).toHaveText('Saved');
+    const ownerIds = (await elements(owner)).filter((item: any) => !item.isDeleted && !beforeOwner.has(item.id)).map((item: any) => item.id);
+    expect(ownerIds).toHaveLength(1);
+    await expect.poll(async () => {
+      const current = await elements(editor);
+      return ownerIds.every(id => current.some((item: any) => item.id === id && !item.isDeleted));
+    }).toBe(true);
+    const beforeEditor = new Set((await elements(editor)).filter((item: any) => !item.isDeleted).map((item: any) => item.id));
+    await draw(editor, 750);
+    await expect(editor.getByRole('status')).toHaveText('Saved');
+    const editorIds = (await elements(editor)).filter((item: any) => !item.isDeleted && !beforeEditor.has(item.id)).map((item: any) => item.id);
+    expect(editorIds).toHaveLength(1);
+    const expectedIds = [...agentIds, ...ownerIds, ...editorIds];
+    const fields = (items: any[]) => expectedIds.map(id => {
+      const item = items.find(value => value.id === id && !value.isDeleted);
+      return item && { id, type: item.type, x: item.x, y: item.y, width: item.width, height: item.height, backgroundColor: item.backgroundColor, frameId: item.frameId };
+    });
+    await expect.poll(async () => fields((await call(second, 'get_scene', sceneRef)).content.elements).every(Boolean)).toBe(true);
+    const authoritative = fields((await call(second, 'get_scene', sceneRef)).content.elements);
+    await expect.poll(async () => fields(await elements(owner))).toEqual(authoritative);
+    await expect.poll(async () => fields(await elements(editor))).toEqual(authoritative);
+
+    for (const [write, key, requestId] of [[firstWrite, firstKey, 'agent-one-first'], [secondWrite, secondKey, 'agent-two-retry']] as const) {
+      expect(write.callId).toMatch(/^[0-9a-f-]{36}$/);
+      const audit = (await stack.pool.query('SELECT key_id::text,principal_id,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2', [write.callId, scene.id])).rows;
+      expect(audit).toEqual([{ key_id: key.id, principal_id: `agent:${key.id}`, tool: 'generate_diagram', outcome: 'success' }]);
+      const receipt = (await stack.pool.query('SELECT principal_type,principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2', [scene.id, requestId])).rows;
+      expect(receipt).toEqual([{ principal_type: 'agent', principal_id: `agent:${key.id}`, sequence: write.receipt.sequence }]);
+    }
+    expect(staleCallId).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2', [staleCallId, scene.id])).rows)
+      .toEqual([{ key_id: secondKey.id, tool: 'generate_diagram', outcome: 'failure' }]);
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2', [scene.id, 'agent-two-stale'])).rows[0].count).toBe(0);
+    const beforeDelete = await call(second, 'get_scene', sceneRef);
+    const deletion = await call(second, 'delete_elements', {
+      sceneRef, ids: firstWrite.createdIds, requestId: 'agent-two-delete-agent-one', expectedSequence: beforeDelete.sequence,
+    });
+    const deletedIds = new Set<string>(firstWrite.createdIds);
+    for (const page of [owner, editor]) await expect.poll(async () => {
+      const current = await elements(page);
+      return [...deletedIds].every(id => current.some((item: any) => item.id === id && item.isDeleted));
+    }).toBe(true);
+    const afterDelete = await call(second, 'get_scene', sceneRef);
+    expect(afterDelete.sequence).toBe(deletion.receipt.sequence);
+    expect([...deletedIds].every(id => afterDelete.content.elements.some((item: any) => item.id === id && item.isDeleted))).toBe(true);
+    expect((await stack.pool.query('SELECT key_id::text,principal_id,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+      [deletion.callId, scene.id])).rows).toEqual([{ key_id: secondKey.id, principal_id: `agent:${secondKey.id}`, tool: 'delete_elements', outcome: 'success' }]);
+    expect((await stack.pool.query('SELECT principal_type,principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'agent-two-delete-agent-one'])).rows).toEqual([{ principal_type: 'agent', principal_id: `agent:${secondKey.id}`, sequence: deletion.receipt.sequence }]);
+    await stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys/${firstKey.id}`, stack.owner.token, stack.owner.workspaceId, 'DELETE');
+    const surviving = await call(second, 'get_scene', sceneRef);
+    await expect(call(first, 'get_scene', sceneRef)).rejects.toThrow('UNAUTHENTICATED');
+    await expect(call(first, 'generate_diagram', diagram('Revoked', 'agent-one-revoked', 'agent-one-after-revoke', surviving.sequence))).rejects.toThrow('UNAUTHENTICATED');
+    await expect(call(first, 'generate_diagram', diagram('Agent one', 'agent-one', 'agent-one-first', initialFirst.sequence))).rejects.toThrow('UNAUTHENTICATED');
+    expect((await call(second, 'get_scene', sceneRef)).sequence).toBe(surviving.sequence);
+    const afterRevocation = await call(second, 'generate_diagram', diagram('Still connected', 'agent-two-next', 'agent-two-after-revoke', surviving.sequence));
+    await expect.poll(async () => (await elements(owner)).some((item: any) => afterRevocation.createdIds.includes(item.id))).toBe(true);
+    await second.close();
+    const resumed = new Client({ name: 'agent-two-reconnected', version: '1' });
+    try {
+      await resumed.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${secondKey.key}` } } }));
+      const resumedScene = await call(resumed, 'get_scene', sceneRef);
+      expect(resumedScene.content.elements.some((item: any) => afterRevocation.createdIds.includes(item.id))).toBe(true);
+      const resumedWrite = await call(resumed, 'generate_diagram', diagram('Reconnected', 'agent-two-resumed', 'agent-two-reconnected', resumedScene.sequence));
+      for (const page of [owner, editor]) await expect.poll(async () => {
+        const current = await elements(page);
+        return resumedWrite.createdIds.every((id: string) => current.some((item: any) => item.id === id && !item.isDeleted));
+      }).toBe(true);
+      expect((await stack.pool.query('SELECT key_id::text,principal_id,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2', [resumedWrite.callId, scene.id])).rows)
+        .toEqual([{ key_id: secondKey.id, principal_id: `agent:${secondKey.id}`, tool: 'generate_diagram', outcome: 'success' }]);
+      await Promise.all([owner.close(), editor.close()]);
+      const noBrowserRevision = (await call(resumed, 'get_scene', sceneRef)).sequence;
+      const noBrowserWrite = await call(resumed, 'add_elements', { sceneRef, requestId: 'agent-frame-no-browser', expectedSequence: noBrowserRevision, elements: [nativeFrame('agent-slide-offline')] });
+      expect((await call(resumed, 'get_scene', sceneRef)).content.presentationOrder).toEqual(['agent-slide-one', 'agent-slide-two', 'agent-slide-offline']);
+      const reloadContexts = await Promise.all([browser.newContext(), browser.newContext()]);
+      contexts.push(...reloadContexts);
+      const [ownerReload, editorReload] = await Promise.all(reloadContexts.map(context => context.newPage()));
+      await Promise.all([openScene(ownerReload, stack, scene), openScene(editorReload, stack, scene, stack.editor)]);
+      for (const page of [ownerReload, editorReload]) await expect.poll(async () => (await elements(page)).some((item: any) => item.id === noBrowserWrite.createdIds[0])).toBe(true);
+      for (const page of [ownerReload, editorReload]) {
+        await page.getByRole('button', { name: 'Present', exact: true }).first().click();
+        const slides = page.getByRole('complementary', { name: 'Slide navigator' }).getByRole('button', { name: /^Slide \d:/ });
+        await expect(slides).toHaveCount(3);
+        for (const [index, id] of ['agent-slide-one', 'agent-slide-two', 'agent-slide-offline'].entries())
+          await expect(slides.nth(index)).toHaveAttribute('aria-label', `Slide ${index + 1}: ${id}`);
+      }
+    } finally { await resumed.close(); }
+  } finally {
+    await Promise.allSettled([first.close(), second.close(), ...contexts.map(context => context.close())]);
+  }
+});
+
+test('concurrent agent writes from one revision commit once each after refresh and retry', async ({ browser, stack }) => {
+  const scene = await stack.scene('Concurrent agent submissions');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const [firstKey, secondKey] = await Promise.all([0, 1].map(() =>
+    stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`, stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const clients = [new Client({ name: 'concurrent-one', version: '1' }), new Client({ name: 'concurrent-two', version: '1' })];
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${[firstKey, secondKey][index].key}` } },
+    }))));
+    const empty = await call(clients[0], 'get_scene', sceneRef);
+    await call(clients[0], 'generate_diagram', {
+      sceneRef, preset: 'flowchart', instanceId: 'concurrent-base', requestId: 'concurrent-base', expectedSequence: empty.sequence,
+      data: { nodes: [{ id: 'node', label: 'Shared shape' }], edges: [] },
+    });
+    const [firstScene, secondScene] = await Promise.all(clients.map(client => call(client, 'get_scene', sceneRef)));
+    expect(firstScene.sequence).toBe(secondScene.sequence);
+    const targetId = firstScene.content.elements.find((item: any) => item.type === 'rectangle' && !item.isDeleted)?.id;
+    expect(targetId).toBeTruthy();
+    const requests = ['concurrent-one-first', 'concurrent-two-first'];
+    const input = (index: number, expectedSequence: string, requestId: string) => ({
+      sceneRef, requestId, expectedSequence,
+      patches: [{ id: targetId, fields: index === 0 ? { strokeColor: '#ff0000' } : { backgroundColor: '#0000ff' } }],
+    });
+    const results = await Promise.all(clients.map((client, index) => call(client, 'patch_elements', input(index, firstScene.sequence, requests[index]))
+      .then(value => ({ index, value, error: '' })).catch(error => ({ index, value: null, error: String(error) }))));
+    const success = results.filter(result => result.value);
+    const conflict = results.filter(result => result.error.includes('CONFLICT'));
+    expect(success).toHaveLength(1);
+    expect(conflict, JSON.stringify(results.map(result => ({ index: result.index, success: !!result.value, error: result.error })))).toHaveLength(1);
+    const winner = success[0], loser = conflict[0];
+    const committed = (await stack.pool.query('SELECT request_id FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=ANY($2::text[])', [scene.id, requests])).rows.map(row => row.request_id);
+    expect(committed).toEqual([requests[winner.index]]);
+    const refreshed = await call(clients[loser.index], 'get_scene', sceneRef);
+    await call(clients[loser.index], 'patch_elements', input(loser.index, refreshed.sequence, `concurrent-${loser.index}-retry`));
+    for (const page of [owner, editor]) await expect.poll(async () => {
+      const current = await elements(page);
+      const shape = current.find((item: any) => item.id === targetId && !item.isDeleted);
+      return shape?.strokeColor === '#ff0000' && shape?.backgroundColor === '#0000ff';
+    }).toBe(true);
+    const projection = await call(clients[winner.index], 'get_scene', sceneRef);
+    expect(projection.content.elements.find((item: any) => item.id === targetId && !item.isDeleted))
+      .toMatchObject({ strokeColor: '#ff0000', backgroundColor: '#0000ff' });
+    expect((await stack.pool.query('SELECT request_id FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=ANY($2::text[]) ORDER BY sequence',
+      [scene.id, [...requests, `concurrent-${loser.index}-retry`]])).rows.map(row => row.request_id)).toEqual([requests[winner.index], `concurrent-${loser.index}-retry`]);
+  } finally {
+    await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]);
+  }
+});
+
+test('three keyed agents preserve independent patches across conflict retries and two browser reloads', async ({ browser, stack }) => {
+  const scene = await stack.scene('Three-agent collaboration');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1, 2].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const clients = keys.map((_, index) => new Client({ name: `three-agent-${index}`, version: '1' }));
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const initial = await call(clients[0], 'get_scene', sceneRef);
+    const seed = await call(clients[0], 'generate_diagram', {
+      sceneRef, preset: 'flowchart', instanceId: 'three-agent-seed', requestId: 'three-agent-seed', expectedSequence: initial.sequence,
+      data: { nodes: [{ id: 'node', label: 'Shared shape' }], edges: [] },
+    });
+    const reads = await Promise.all(clients.map(client => call(client, 'get_scene', sceneRef)));
+    expect(new Set(reads.map(read => read.sequence)).size).toBe(1);
+    expect(reads[0].sequence).toBe(seed.receipt.sequence);
+    const target = reads[0].content.elements.find((item: any) => item.type === 'rectangle' && !item.isDeleted);
+    expect(target).toBeTruthy();
+    const fields = [{ strokeColor: '#ff0000' }, { backgroundColor: '#0000ff' }, { opacity: 71 }];
+    const input = (index: number, expectedSequence: string, requestId: string) => ({
+      sceneRef, requestId, expectedSequence, patches: [{ id: target.id, fields: fields[index] }],
+    });
+    const attempts = await Promise.allSettled(clients.map((client, index) =>
+      call(client, 'patch_elements', input(index, reads[index].sequence, `three-agent-first-${index}`))));
+    const winners = attempts.flatMap((result, index) => result.status === 'fulfilled' ? [{ index, write: result.value }] : []);
+    const losers = attempts.flatMap((result, index) => result.status === 'rejected' ? [{ index, error: result.reason }] : []);
+    expect(winners).toHaveLength(1);
+    expect(losers).toHaveLength(2);
+    for (const loser of losers) expect(String(loser.error)).toContain('CONFLICT');
+    expect(winners[0].write.receipt.sequence).toBe((BigInt(seed.receipt.sequence) + 1n).toString());
+    const accepted = [{ ...winners[0], requestId: `three-agent-first-${winners[0].index}` }];
+    for (const loser of losers) {
+      const fresh = await call(clients[loser.index], 'get_scene', sceneRef);
+      const requestId = `three-agent-retry-${loser.index}`;
+      const write = await call(clients[loser.index], 'patch_elements', input(loser.index, fresh.sequence, requestId));
+      accepted.push({ index: loser.index, write, requestId });
+    }
+    const final = await call(clients[0], 'get_scene', sceneRef);
+    expect(final.sequence).toBe((BigInt(seed.receipt.sequence) + 3n).toString());
+    const finalTarget = final.content.elements.find((item: any) => item.id === target.id);
+    expect(finalTarget).toMatchObject({ strokeColor: '#ff0000', backgroundColor: '#0000ff', opacity: 71 });
+    const select = (page: typeof owner) => elements(page).then(items => {
+      const item = items.find((value: any) => value.id === target.id);
+      return item && { strokeColor: item.strokeColor, backgroundColor: item.backgroundColor, opacity: item.opacity };
+    });
+    for (const page of [owner, editor]) {
+      await expect.poll(() => select(page)).toEqual({ strokeColor: '#ff0000', backgroundColor: '#0000ff', opacity: 71 });
+      await page.reload();
+      await expect(page.getByRole('status')).toHaveText('Saved', { timeout: 30000 });
+      await expect.poll(() => select(page)).toEqual({ strokeColor: '#ff0000', backgroundColor: '#0000ff', opacity: 71 });
+    }
+    for (const { index, write, requestId } of accepted) {
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [write.callId, scene.id])).rows).toEqual([{ key_id: keys[index].id, tool: 'patch_elements', outcome: 'success' }]);
+      expect((await stack.pool.query('SELECT principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+        [scene.id, requestId])).rows).toEqual([{ principal_id: `agent:${keys[index].id}`, sequence: write.receipt.sequence }]);
+    }
+    for (const { index, error } of losers) {
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [(error as { callId?: string }).callId, scene.id])).rows).toEqual([{ key_id: keys[index].id, tool: 'patch_elements', outcome: 'failure' }]);
+      expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+        [scene.id, `three-agent-first-${index}`])).rows).toEqual([{ count: 0 }]);
+    }
+  } finally {
+    await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]);
+  }
+});
+
+test('agent export stays principal-bound and revision-frozen while another agent edits', async ({ browser, stack }) => {
+  const scene = await stack.scene('Agent export isolation');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write', 'scene:export'] })));
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const clients = [new Client({ name: 'export-agent', version: '1' }), new Client({ name: 'writer-agent', version: '1' })];
+  const download = (url: string, key: string) => fetch(url, { headers: { authorization: `Bearer ${key}` } });
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const initial = await call(clients[0], 'get_scene', sceneRef);
+    const oldArtifact = await call(clients[0], 'export_scene', { sceneRef, format: 'json' });
+    expect(oldArtifact.revision).toBe(initial.sequence);
+    expect((await download(oldArtifact.url, keys[1].key)).status).toBe(404);
+    const oldResponse = await download(oldArtifact.url, keys[0].key);
+    expect(oldResponse.status).toBe(200);
+    const oldContent = await oldResponse.json();
+    const write = await call(clients[1], 'generate_diagram', {
+      sceneRef, preset: 'flowchart', instanceId: 'agent-export-race', requestId: 'agent-export-writer',
+      expectedSequence: initial.sequence, data: { nodes: [{ id: 'start', label: 'After snapshot' }], edges: [] },
+    });
+    for (const page of [owner, editor]) await expect.poll(async () => {
+      const current = await elements(page);
+      return write.createdIds.every((id: string) => current.some((item: any) => item.id === id && !item.isDeleted));
+    }).toBe(true);
+    const retained = await download(oldArtifact.url, keys[0].key);
+    expect(retained.status).toBe(200);
+    expect(await retained.json()).toEqual(oldContent);
+    expect(oldContent.elements.some((item: any) => write.createdIds.includes(item.id))).toBe(false);
+    const freshArtifact = await call(clients[0], 'export_scene', { sceneRef, format: 'json' });
+    expect(freshArtifact.revision).toBe(write.receipt.sequence);
+    const freshResponse = await download(freshArtifact.url, keys[0].key);
+    expect(freshResponse.status).toBe(200);
+    const freshContent = await freshResponse.json();
+    expect(write.createdIds.every((id: string) => freshContent.elements.some((item: any) => item.id === id && !item.isDeleted))).toBe(true);
+    expect((await download(freshArtifact.url, keys[1].key)).status).toBe(404);
+    await stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys/${keys[0].id}`, stack.owner.token,
+      stack.owner.workspaceId, 'DELETE');
+    expect((await download(oldArtifact.url, keys[0].key)).status).toBe(401);
+    expect((await download(freshArtifact.url, keys[0].key)).status).toBe(401);
+    const surviving = await call(clients[1], 'export_scene', { sceneRef, format: 'json' });
+    expect(surviving.revision).toBe(write.receipt.sequence);
+    expect((await download(surviving.url, keys[1].key)).status).toBe(200);
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
+
+test('two agents move a nested frame group atomically across two browsers', async ({ browser, stack }) => {
+  const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1,
+    strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], roundness: null, seed: 1, version: 1,
+    versionNonce: 1, index: null, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false };
+  const originals = [
+    { ...base, id: 'outer-frame', type: 'frame', x: 0, y: 0, width: 360, height: 240, frameId: null, name: 'Outer' },
+    { ...base, id: 'outer-child', type: 'rectangle', x: 220, y: 100, width: 60, height: 50, frameId: 'outer-frame' },
+    { ...base, id: 'inner-frame', type: 'frame', x: 60, y: 60, width: 120, height: 100, frameId: 'outer-frame', name: 'Inner' },
+    { ...base, id: 'inner-child', type: 'rectangle', x: 80, y: 80, width: 40, height: 30, frameId: 'inner-frame' },
+  ];
+  const scene = await stack.json('/scenes', stack.owner.token, stack.owner.workspaceId, 'POST', {
+    title: 'Agent frame movement', content: { elements: originals, appState: {}, files: {}, presentationOrder: ['outer-frame'] },
+  });
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`, stack.owner.token,
+    stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const clients = [new Client({ name: 'frame-agent-one', version: '1' }), new Client({ name: 'frame-agent-two', version: '1' })];
+  const select = (items: any[]) => originals.map(original => {
+    const item = items.find(value => value.id === original.id && !value.isDeleted);
+    return item && { id: item.id, x: item.x, y: item.y, frameId: item.frameId };
+  });
+  const shifted = (dx: number, dy: number) => originals.map(item => ({ id: item.id, x: item.x + dx, y: item.y + dy, frameId: item.frameId }));
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const [firstRead, secondRead] = await Promise.all(clients.map(client => call(client, 'get_scene', sceneRef)));
+    expect(firstRead.sequence).toBe(secondRead.sequence);
+    const patch = (items: any[], dx: number, dy: number, requestId: string, expectedSequence: string) => ({
+      sceneRef, requestId, expectedSequence,
+      patches: items.filter(item => originals.some(original => original.id === item.id)).map(item => ({ id: item.id, fields: { x: item.x + dx, y: item.y + dy } })),
+    });
+    const firstWrite = await call(clients[0], 'patch_elements', patch(firstRead.content.elements, 100, 50, 'frame-agent-first', firstRead.sequence));
+    expect(firstWrite.receipt.sequence).toBe((BigInt(firstRead.sequence) + 1n).toString());
+    for (const page of [owner, editor]) await expect.poll(async () => select(await elements(page))).toEqual(shifted(100, 50));
+    await expect(call(clients[1], 'patch_elements', patch(secondRead.content.elements, 20, 10, 'frame-agent-stale', secondRead.sequence)))
+      .rejects.toThrow('CONFLICT');
+    const afterConflict = await call(clients[1], 'get_scene', sceneRef);
+    expect(afterConflict.sequence).toBe(firstWrite.receipt.sequence);
+    expect(select(afterConflict.content.elements)).toEqual(shifted(100, 50));
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'frame-agent-stale'])).rows[0].count).toBe(0);
+    const secondWrite = await call(clients[1], 'patch_elements', patch(afterConflict.content.elements, 20, 10, 'frame-agent-retry', afterConflict.sequence));
+    const final = shifted(120, 60);
+    for (const page of [owner, editor]) await expect.poll(async () => select(await elements(page))).toEqual(final);
+    expect(select((await call(clients[0], 'get_scene', sceneRef)).content.elements)).toEqual(final);
+    for (const [write, key, requestId] of [[firstWrite, keys[0], 'frame-agent-first'], [secondWrite, keys[1], 'frame-agent-retry']] as const) {
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [write.callId, scene.id])).rows).toEqual([{ key_id: key.id, tool: 'patch_elements', outcome: 'success' }]);
+      expect((await stack.pool.query('SELECT principal_type,principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+        [scene.id, requestId])).rows).toEqual([{ principal_type: 'agent', principal_id: `agent:${key.id}`, sequence: write.receipt.sequence }]);
+    }
+  } finally {
+    await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]);
+  }
+});
