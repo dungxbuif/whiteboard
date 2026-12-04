@@ -52,7 +52,7 @@ Policy lives in `docs/standards/VALIDATION.md`. This matrix is runtime project s
 
 | Requirement | Phase | Ticket/Bug | Contract/Behavior | Unit | Integration | E2E | UAT | Platform/Manual | Docs Review | Status | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Owner Whiteboard MCP | Collaboration v2 | WB-MCP-ADD-ELEMENTS | Scoped agents add complete native elements and frames with exact sequence, immutable replay, audit and saved slide order | yes | yes | local | pending | production pending | yes | in_progress | [Design](tickets/WB-MCP-ADD-ELEMENTS/DETAIL_DESIGN.md), [MCP proof](verification/2026-12-05-mcp-add-elements.md), [two stdio agents](verification/2026-12-05-two-stdio-agents.md) |
+| Owner Whiteboard MCP | Collaboration v2 | WB-MCP-ADD-ELEMENTS | Scoped agents add complete native elements and frames with exact sequence, immutable replay, audit and saved slide order | yes | yes | local 5/5 | pending | production pending | yes | in_progress | [Design](tickets/WB-MCP-ADD-ELEMENTS/DETAIL_DESIGN.md), [MCP proof](verification/2026-12-05-mcp-add-elements.md), [two stdio agents](verification/2026-12-05-two-stdio-agents.md) |
 | REQ-01 | 1 | EXC-001 | Go Backend Scaffold | yes | yes | no | no | no | no | implemented | [EXC-001](tickets/phase-01/EXC-001/EXC-001-go-backend-scaffold.md) |
 | REQ-01 | 1 | EXC-002 | Frontend Scaffold Vite+React | yes | no | no | no | no | no | implemented | [EXC-002](tickets/phase-01/EXC-002/EXC-002-frontend-scaffold-vite-react.md) |
 | REQ-02 | 1 | EXC-003 | DB Migrations & Multi-tenant Schema | yes | yes | no | no | no | yes | implemented | Migration assertions and `go test ./...` pass. |

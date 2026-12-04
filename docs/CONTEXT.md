@@ -10,6 +10,7 @@ updated: 2026-10-21
 
 ## Current Focus
 
+- **MCP release candidate (2026-12-05):** `feature/wb-mcp-add-elements` isolates the approved `add_elements` tool, audit migration and atomic frame order from the mixed source tree. Local MCP, Go, collab, frontend build, two-stdio-agent/browser and full five-case multi-agent checks pass. Next: review the branch, then run a production-origin canary with the owner-supplied external agent before marking the owner goal complete. The pinned SDK staged-write amendment remains a separate pending decision.
 - **Active Phase:** Dashboard management release candidate after enterprise parity rollout.
 - **Active Work:** Workspace/folder/scene management and durable projection passed local checks and are deployed on VM100. Credentialed role-by-role UAT and external provider checks remain operator follow-up.
 - **Next Work:** Complete the remaining [management release gate](operations/RELEASE_CHECKLIST.md) canaries without treating public HTTP or container health as proof of role/provider behavior.

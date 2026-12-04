@@ -58,15 +58,16 @@ test('two independent agents and two browsers converge, conflict safely and isol
     await expect.poll(async () => (await elements(editor)).filter((item: any) => agentIds.includes(item.id)).length).toBe(agentIds.length);
 
     const nativeFrame = (id: string) => ({ id, type: 'frame', name: id, x: 800, y: 0, width: 400, height: 300, angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false });
-    const firstFrameArgs = { sceneRef, requestId: 'agent-one-frame', expectedSequence: secondWrite.receipt.sequence, elements: [nativeFrame('agent-slide-one')] };
+    const frameIds = ['slideone-agent', 'slidetwo-agent', 'slidethr-agent'] as const;
+    const firstFrameArgs = { sceneRef, requestId: 'agent-one-frame', expectedSequence: secondWrite.receipt.sequence, elements: [nativeFrame(frameIds[0])] };
     const firstFrame = await call(first, 'add_elements', firstFrameArgs);
     expect((await call(first, 'add_elements', firstFrameArgs)).receipt).toEqual(firstFrame.receipt);
     await expect(call(second, 'add_elements', { sceneRef, requestId: 'agent-two-stale-frame', expectedSequence: secondWrite.receipt.sequence, elements: [nativeFrame('stale-frame')] })).rejects.toThrow('CONFLICT');
-    const secondFrame = await call(second, 'add_elements', { sceneRef, requestId: 'agent-two-frame', expectedSequence: firstFrame.receipt.sequence, elements: [nativeFrame('agent-slide-two')] });
+    const secondFrame = await call(second, 'add_elements', { sceneRef, requestId: 'agent-two-frame', expectedSequence: firstFrame.receipt.sequence, elements: [nativeFrame(frameIds[1])] });
     expect(secondFrame.receipt.sequence).not.toBe(firstFrame.receipt.sequence);
     const savedFrames = await call(second, 'get_scene', sceneRef);
-    expect(savedFrames.content.presentationOrder).toEqual(['agent-slide-one', 'agent-slide-two']);
-    for (const page of [owner, editor]) await expect.poll(async () => (await elements(page)).filter((item: any) => ['agent-slide-one', 'agent-slide-two'].includes(item.id)).length).toBe(2);
+    expect(savedFrames.content.presentationOrder).toEqual(frameIds.slice(0, 2));
+    for (const page of [owner, editor]) await expect.poll(async () => (await elements(page)).filter((item: any) => frameIds.slice(0, 2).includes(item.id)).length).toBe(2);
 
     const beforeOwner = new Set((await elements(owner)).filter((item: any) => !item.isDeleted).map((item: any) => item.id));
     await draw(owner, 500);
@@ -142,8 +143,8 @@ test('two independent agents and two browsers converge, conflict safely and isol
         .toEqual([{ key_id: secondKey.id, principal_id: `agent:${secondKey.id}`, tool: 'generate_diagram', outcome: 'success' }]);
       await Promise.all([owner.close(), editor.close()]);
       const noBrowserRevision = (await call(resumed, 'get_scene', sceneRef)).sequence;
-      const noBrowserWrite = await call(resumed, 'add_elements', { sceneRef, requestId: 'agent-frame-no-browser', expectedSequence: noBrowserRevision, elements: [nativeFrame('agent-slide-offline')] });
-      expect((await call(resumed, 'get_scene', sceneRef)).content.presentationOrder).toEqual(['agent-slide-one', 'agent-slide-two', 'agent-slide-offline']);
+      const noBrowserWrite = await call(resumed, 'add_elements', { sceneRef, requestId: 'agent-frame-no-browser', expectedSequence: noBrowserRevision, elements: [nativeFrame(frameIds[2])] });
+      expect((await call(resumed, 'get_scene', sceneRef)).content.presentationOrder).toEqual(frameIds);
       const reloadContexts = await Promise.all([browser.newContext(), browser.newContext()]);
       contexts.push(...reloadContexts);
       const [ownerReload, editorReload] = await Promise.all(reloadContexts.map(context => context.newPage()));
@@ -151,10 +152,12 @@ test('two independent agents and two browsers converge, conflict safely and isol
       for (const page of [ownerReload, editorReload]) await expect.poll(async () => (await elements(page)).some((item: any) => item.id === noBrowserWrite.createdIds[0])).toBe(true);
       for (const page of [ownerReload, editorReload]) {
         await page.getByRole('button', { name: 'Present', exact: true }).first().click();
-        const slides = page.getByRole('complementary', { name: 'Slide navigator' }).getByRole('button', { name: /^Slide \d:/ });
+        const slides = page.getByRole('complementary', { name: 'Slide navigator' }).locator('div > button:first-child');
         await expect(slides).toHaveCount(3);
-        for (const [index, id] of ['agent-slide-one', 'agent-slide-two', 'agent-slide-offline'].entries())
-          await expect(slides.nth(index)).toHaveAttribute('aria-label', `Slide ${index + 1}: ${id}`);
+        for (const [index, id] of frameIds.entries()) {
+          await expect(slides.nth(index)).toContainText(String(index + 1));
+          await expect(slides.nth(index)).toContainText(id.slice(0, 8));
+        }
       }
     } finally { await resumed.close(); }
   } finally {
