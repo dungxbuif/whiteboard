@@ -15,7 +15,7 @@ Implementation and local verification are recorded in [the release-candidate evi
 
 ## Trace and intent
 
-Owner request: an agent must be able to control the shared Whiteboard, including frames used as slides, while multiple agents and people edit together. The [goal audit](../../verification/2026-12-04-whiteboard-goal-audit.md), [integration inventory](../../verification/2026-12-04-excalidraw-integration-inventory.md), [backlog](../../BACKLOG.md) and [ADR 0011](../../../decisions/0011-native-mcp.md) show that the existing 13 tools can generate typed diagrams or patch/delete existing elements, but cannot add arbitrary supported Excalidraw elements. This blocks an external agent from drawing a frame, text or basic shape outside the preset diagram compiler.
+Owner request: an agent must be able to control the shared Whiteboard, including frames used as slides, while multiple agents and people edit together. The [backlog](../../BACKLOG.md) and [ADR 0011](../../../decisions/0011-native-mcp.md) record the existing 13-tool baseline: agents could generate typed diagrams or patch/delete existing elements, but could not add arbitrary supported Excalidraw elements. This blocked an external agent from drawing a frame, text or basic shape outside the preset diagram compiler.
 
 The proposed result is one new `add_elements` MCP tool that writes validated native elements into the same durable scene and audit path as human edits. No separate canvas service or Excalidraw+ account is required.
 
@@ -39,7 +39,7 @@ Agent guidance must include a stable, fetchable JSON schema resource for each su
 - Attach a community Excalidraw MCP server to the scene: rejected because it would create a second writer without Whiteboard's scope, revision fencing, Yjs convergence or Go audit.
 - Reuse `generate_diagram` for raw element insertion: rejected because audit scope and tool names would misrepresent user intent and the schema would no longer describe a diagram preset.
 - Add simplified skeleton inputs now: deferred. A converter would need shape-specific defaults, text metrics and stable ID handling; the complete native contract is already validated and avoids a second interpretation layer. A later helper may build skeletons and then call `add_elements`.
-- Implicitly move child elements when an agent patches only frame `x/y`: deferred to a separate reviewed group-transform tool. The current patch contract changes only named fields, so agents can already send frame and descendant coordinate patches together in one atomic mutation. [Native movement and current MCP gap proof](../../verification/2026-12-05-frame-move-clipping.md).
+- Implicitly move child elements when an agent patches only frame `x/y`: deferred to a separate reviewed group-transform tool. The current patch contract changes only named fields, so agents can already send frame and descendant coordinate patches together in one atomic mutation. The [multi-agent browser test](../../../../src/frontend/e2e/real-stack/multi-agent.spec.ts) verifies this existing path for a nested frame group; bound-arrow geometry across frame boundaries remains outside this ticket.
 
 ## Impact and failure modes
 
