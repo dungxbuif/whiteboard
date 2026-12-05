@@ -75,6 +75,15 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   const connect=async(key:string)=>{const c=new Client({name:'live',version:'1'});clients.push(c);await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+(mcp!.address() as {port:number}).port+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+key}}}));return c};
   const full=await connect(f.keys.full),write=await connect(f.keys.write),read=await connect(f.keys.read);
   const call=async(client:Client,name:string,args:Record<string,unknown>)=>{const r=await client.callTool({name,arguments:args});if(r.isError)throw new Error((r.content as {text:string}[])[0].text);return JSON.parse((r.content as {text:string}[])[0].text)};
+  for(const principal of [full,read]){
+   const listed=await call(principal,'list_scenes',{workspaceId:f.ref.workspaceId});
+   expect(JSON.stringify(listed.items)).toContain(f.ref.sceneId);
+   const types=await call(principal,'list_diagram_types',{});
+   expect(types.items).toHaveLength(19);
+   const compiled=await call(principal,'compile_mermaid',{source:'flowchart LR\nA[Start] --> B[Done]'});
+   expect(compiled.elements.some((element:{type:string})=>element.type==='text')).toBe(true);
+   expect(compiled.elements.every((element:{type:string})=>element.type!=='image')).toBe(true);
+  }
   const args={sceneRef:f.ref,preset:'flowchart',data:{nodes:[{id:'a',label:'Start'},{id:'b',label:'End'}],edges:[{id:'ab',from:'a',to:'b'}]},instanceId:'live-diagram',requestId:'generate-one',expectedSequence:'0'};
   const preview=await call(write,'generate_diagram',{...args,dryRun:true});expect(preview.dryRun).toBe(true);expect((await pool.query('SELECT count(*) FROM collab_documents')).rows[0].count).toBe('0');
   // A real browser-protocol socket consumes the same native IDs. Visual browser proof is B3/E1-owned.
