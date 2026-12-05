@@ -12,7 +12,7 @@ shared_fields: [status]
 
 ## Unreleased
 
-- Whiteboard MCP release candidate (2026-12-05): `add_elements` adds complete native shapes and frames through the scoped durable writer. Authenticated per-type JSON schemas and a frame-child example guide agents. Agent-created frames enter saved slide order atomically; Go audit migration `000030` retains the new operation history. Local MCP/Go/Node tests pass; production deployment remains pending.
+- Whiteboard MCP release candidate (2026-12-05): `add_elements` adds complete native shapes and frames through the scoped durable writer. Authenticated per-type JSON schemas and a frame-child example guide agents. Agent-created `frame` slides preserve older implicit order and append atomically; Go audit migration `000030` retains the new operation history, and both Go and adapter audit classify the tool. Local MCP/Go/Node/browser tests pass; production deployment remains pending.
 
 - Dashboard management VM100 release (2026-10-21): migration `000029` is clean
   at version `29`; five services, public health, root, and scene deep-link

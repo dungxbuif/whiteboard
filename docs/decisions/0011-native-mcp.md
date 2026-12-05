@@ -1,6 +1,6 @@
 # ADR 0011: Native MCP with scoped server-managed keys
 
-The 2026-12-05 approved extension adds `add_elements` through the same Go audit/authority and Node command writer. It uses complete strict native element schemas, one `add` command and exact sequence fencing. The writer appends newly added frames to saved presentation order in the same transaction. Migration `000030` extends the audit tool constraint; its down migration refuses to erase the value while matching rows exist.
+The 2026-12-05 approved extension adds `add_elements` through the same Go audit/authority and Node command writer. It uses complete strict native element schemas, one `add` command and exact sequence fencing. The writer persists any previously implicit `frame` order before appending new frames in the same transaction; `magicframe` is not a slide. Both Go and adapter audit classify the operation with `scene:write`. Migration `000030` extends the Go audit tool constraint; its down migration refuses to erase the value while matching rows exist.
 
 Status: accepted for collaboration v2; implementation validation in D1 report.
 

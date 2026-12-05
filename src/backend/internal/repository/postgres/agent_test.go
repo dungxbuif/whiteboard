@@ -52,16 +52,53 @@ func TestAgentAddElementsAuditConstraintPreservesRows(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
 	ctx := context.Background()
 	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	principal, err := s.AuthenticateAgent(ctx, key.Key)
-	if err != nil { t.Fatal(err) }
-	_, err = s.RunAuditedRemoteOperation(ctx, principal, "add_elements", ref, func(domain.Context) (any, error) { return map[string]string{"sequence":"1"}, nil })
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.RunAuditedRemoteOperation(ctx, principal, "add_elements", ref, func(domain.Context) (any, error) { return map[string]string{"sequence": "1"}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 	down, err := os.ReadFile("../../../migrations/000030_agent_add_elements.down.sql")
-	if err != nil { t.Fatal(err) }
-	if err = r.db.Exec(string(down)).Error; err == nil { t.Fatal("down migration erased the new audit tool value") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("down migration erased the new audit tool value")
+	}
 	var count int64
-	if err = r.db.Table("agent_operation_audit").Where("tool = ?", "add_elements").Count(&count).Error; err != nil || count != 1 { t.Fatalf("audit row lost after rejected down migration: count=%d err=%v", count, err) }
+	if err = r.db.Table("agent_operation_audit").Where("tool = ?", "add_elements").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("audit row lost after rejected down migration: count=%d err=%v", count, err)
+	}
+}
+func TestAgentAddElementsAuditConstraintUpDownWithExistingRows(t *testing.T) {
+	db := accessTestDB(t, 8)
+	auditMigration, err := os.ReadFile("../../../migrations/000013_agent_operation_audit.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, string(auditMigration))
+	keyID := uuid.New()
+	mustExec(t, db, "INSERT INTO agent_operation_audit(correlation_id,key_id,principal_id,workspace_id,tool,scope,outcome,latency_ms) VALUES (?,?,?,?,?,?,?,?)",
+		uuid.New(), keyID, "agent:"+keyID.String(), uuid.New(), "generate_diagram", domain.ScopeSceneWrite, "success", 1)
+	up, err := os.ReadFile("../../../migrations/000030_agent_add_elements.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, string(up))
+	down, err := os.ReadFile("../../../migrations/000030_agent_add_elements.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, string(down))
+	var count int64
+	if err := db.Table("agent_operation_audit").Where("tool = ?", "generate_diagram").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("existing audit row changed across up/down: count=%d err=%v", count, err)
+	}
 }
 func TestAgentScopeIntersection(t *testing.T) {
 	r, s, a, owner, ref := agentFixture(t)

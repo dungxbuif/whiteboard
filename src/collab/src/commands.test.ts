@@ -43,7 +43,21 @@ describe('native add command for a frame slide',()=>{
   const laterB={...rectangle('later-b'),type:'magicframe',name:'B'} as NativeElement;
   try{
    const accepted=await validateCandidate(source,commandUpdate(source,mutation([laterA,rectangle('shape'),laterB])));
-   expect(accepted.content.presentationOrder).toEqual(['existing-frame','later-a','later-b']);
+   expect(accepted.content.presentationOrder).toEqual(['existing-frame','later-a']);
+  }finally{source.destroy();}
+ });
+
+ it.each([
+  {saved:undefined,expected:['old-a','old-b','new-c']},
+  {saved:['old-b'],expected:['old-b','old-a','new-c']},
+ ])('materializes the browser order before appending a new frame when saved order is $saved',async({saved,expected})=>{
+  const oldA={...rectangle('old-a'),type:'frame',name:'A'} as NativeElement;
+  const oldB={...rectangle('old-b'),type:'frame',name:'B'} as NativeElement;
+  const source=createSceneDoc({elements:[oldA,oldB],appState:{},files:{},...(saved?{presentationOrder:saved}:{})});
+  const newC={...rectangle('new-c'),type:'frame',name:'C'} as NativeElement;
+  try{
+   const accepted=await validateCandidate(source,commandUpdate(source,mutation([newC])));
+   expect(accepted.content.presentationOrder).toEqual(expected);
   }finally{source.destroy();}
  });
 

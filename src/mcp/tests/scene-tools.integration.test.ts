@@ -138,6 +138,9 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   await expect(call(full,'add_elements',{...addArgs,requestId:'stale-add'})).rejects.toThrow('CONFLICT');
   await expect(call(full,'add_elements',{...addArgs,requestId:'bad-add',expectedSequence:'2',elements:[{...frame,id:'unsafe',html:'<script/>'}]})).rejects.toThrow();
   expect((await pool.query("SELECT count(*) FROM agent_operation_audit WHERE tool='add_elements' AND outcome='success'")).rows[0].count).toBe('2');
+  const adapterAddRows=readFileSync(join(dir,'audit.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.tool==='add_elements');
+  expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='success')).toBe(true);
+  expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='invalid'&&row.failureClass==='INVALID_INPUT')).toBe(true);
   await expect(call(full,'patch_elements',{sceneRef:f.ref,requestId:'immutable-id',expectedSequence:'4',patches:[{id,fields:{id:'changed-id'}}]})).rejects.toThrow('INVALID_UPDATE');
   // A second key cannot claim the first key's receipt; revoked keys cannot replay.
   await expect(call(full,'generate_diagram',args)).rejects.toThrow('REQUEST_ID_REUSED');

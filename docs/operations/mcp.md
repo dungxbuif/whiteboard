@@ -1,6 +1,6 @@
 # MCP rendering operations
 
-Release candidate `add_elements` adds a Go audit value through migration `000030`; deploy the additive constraint before the API/MCP adapter. The down migration refuses to proceed after any `add_elements` audit event, so application rollback must retain the expanded constraint and audit rows. The Node writer appends newly added frame IDs to durable slide order in the same command transaction. Verify agent-created frame order after restart before production promotion.
+Release candidate `add_elements` adds a Go audit value through migration `000030`; deploy the additive constraint before the API/MCP adapter. The down migration refuses to proceed after any `add_elements` audit event, so application rollback must retain the expanded constraint and audit rows. The Node writer preserves older implicit frame order before appending newly added `frame` IDs in the same command transaction. Verify agent-created frame order and `add_elements` attribution in both Go and adapter audits after restart before production promotion.
 
 D4 is implemented and deployed on VM100. The 2026-10-19 public HTTPS release
 checklist records MCP authentication, discovery, read/write/export and
