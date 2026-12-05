@@ -55,3 +55,14 @@ Review correction results on the same isolated branch:
 - Existing public agent and MCP guides, API, ADR and operations note now distinguish `frame` slides from `magicframe`, describe preserving old implicit order, and name adapter audit attribution. No ERD or deployment topology change was needed. The production canary and owner-supplied external agent remain open.
 
 The same independent reviewer rechecked the corrections and reported all three P2 findings resolved, including absent/partial order, magicframe exclusion and adapter journal classification. The reviewer did not rerun the full suites; the commands above are the executor's results.
+
+## Linux image baseline — 2026-12-05
+
+At branch commit `3038f69`, before the separate [dependency remediation](../tickets/WB-MCP-DEPENDENCIES/DETAIL_DESIGN.md), both existing Dockerfiles built locally with `--platform linux/amd64` on Docker Desktop's Linux builder:
+
+- `docker build --platform linux/amd64 -f src/collab/Dockerfile -t whiteboard-collab-wb-mcp-rc:3038f69 .` passed; image `sha256:97e962604b6cb5137dfd881da23b86785aff7b0c579d8b3cfc1128f608c5d35a`, runtime user `node`.
+- `docker run --rm --platform linux/amd64 --entrypoint node whiteboard-collab-wb-mcp-rc:3038f69 --input-type=module -e 'await import("/app/collab/dist/server.js"); console.log("collab module import ok")'` passed. It proves the compiled module imports resolve in the runtime image, including `ws`, but does not start its PostgreSQL-backed listeners.
+- `docker build --platform linux/amd64 -f src/mcp/Dockerfile -t whiteboard-mcp-wb-mcp-rc:3038f69 .` passed; image `sha256:ce6b84b353fdac1dc6fb5ca3b2c51fa569a00eef8d586e8745628f8436f20f86`, runtime user `pwuser`.
+- MCP image module import of `/app/mcp/dist/server.js` passed. A disposable `--network none` container launched the image's normal HTTP command with dummy loopback API/public URLs and a writable audit journal; `docker exec ... node -e 'fetch("http://127.0.0.1:3002/no-route")...'` returned expected `404 {"error":"NOT_FOUND"}`. The container was stopped and removed. No authority, database, mutation, export, or production endpoint was exercised by this image smoke.
+
+These local image IDs are diagnostic artifacts, not promoted immutable release digests. Rebuild and rerun the image gate after any approved lockfile change.
