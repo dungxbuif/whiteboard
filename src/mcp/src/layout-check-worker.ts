@@ -1,10 +1,16 @@
 import {assertSerializable, validateSceneContent, type SceneContent} from '@collab/contracts';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {createRequire} from 'node:module';
+import {chromium} from 'playwright';
 
-export const LAYOUT_LIMITS=Object.freeze({sceneBytes:256*1024,elements:500,outputBytes:256*1024,defaultIssues:50,maxIssues:100});
+export const LAYOUT_LIMITS=Object.freeze({sceneBytes:25*1024*1024,elements:5000,outputBytes:256*1024,defaultIssues:50,maxIssues:100,deadlineMs:10_000});
 export type LayoutCheckOptions={frameId?:string;maxIssues?:number};
 export type LayoutIssue={type:string;severity:'warning'|'error';message:string;elementIds:string[]};
 export type LayoutCheckResult={issues:LayoutIssue[];total:number;truncated:boolean};
-export type LayoutCheckErrorCode='LAYOUT_INVALID_INPUT'|'LAYOUT_LIMIT'|'LAYOUT_FRAME_NOT_FOUND'|'LAYOUT_SCOPE_UNSUPPORTED'|'LAYOUT_ASSETS_UNSUPPORTED'|'LAYOUT_UNSUPPORTED'|'LAYOUT_FAILED';
+export type LayoutCheckErrorCode='LAYOUT_INVALID_INPUT'|'LAYOUT_LIMIT'|'LAYOUT_FRAME_NOT_FOUND'|'LAYOUT_SCOPE_UNSUPPORTED'|'LAYOUT_ASSETS_UNSUPPORTED'|'LAYOUT_FAILED';
 export class LayoutCheckError extends Error {
  constructor(readonly code:LayoutCheckErrorCode,message:string){super(message);this.name='LayoutCheckError';}
 }
@@ -55,20 +61,47 @@ function prepare(content:SceneContent,options:LayoutCheckOptions){
  return {ids,maxIssues:options.maxIssues??LAYOUT_LIMITS.defaultIssues};
 }
 
-/**
- * Fail-closed boundary for the planned account-free CLI 1.3.0 worker.
- * No subprocess, temporary file, network access or durable scene write occurs.
- *
- * BLOCKED: CLI owns browser startup and its Node font loader can fetch remotely.
- * No reviewed OS/container network + resource sandbox or complete offline font
- * policy is provisioned here. `--fonts-url none` changes text metrics and is not
- * approved production font coverage. Do not replace this error with npx or the
- * existing renderer: neither establishes the required CLI isolation contract.
- * Parent owns runtime provisioning, authority/revision checks and documentation.
- */
+const require=createRequire(import.meta.url);
+const cliPath=require.resolve('@excalidraw/cli/dist/main.js');
+const localFonts=join(dirname(cliPath),'fonts');
+let active=false;
+function signalGroup(pid:number|undefined){
+ if(!pid)return;
+ try{process.kill(-pid,'SIGKILL');}catch{try{process.kill(pid,'SIGKILL');}catch{}}
+}
+
+/** Pinned, account-free CLI check with bundled local fonts and one bounded job. */
 export async function checkLayout(content:SceneContent,options?:{frameId?:string;maxIssues?:number}):Promise<LayoutCheckResult>{
- prepare(content,options??{});
- return fail('LAYOUT_UNSUPPORTED','CLI 1.3.0 layout execution requires a reviewed offline network/resource sandbox and font policy; no CLI was run.');
+ const input=options??{};
+ const {maxIssues}=prepare(content,input);
+ if(active)fail('LAYOUT_FAILED','Layout checker is busy.');
+ active=true;
+ let directory:string|undefined;
+ try{
+  directory=await mkdtemp(join(tmpdir(),'wb-layout-'));
+  const scene=JSON.stringify({type:'excalidraw',version:2,source:'whiteboard',...content});
+  const args=['--max-old-space-size=256',cliPath,'check','-','--strict','--max-issues',String(maxIssues),
+   '--fonts-url',localFonts,'--browser-path',chromium.executablePath(),'--timeout',String(LAYOUT_LIMITS.deadlineMs)];
+  if(input.frameId)args.push('--frame-id',input.frameId);
+  const result=await new Promise<{stdout:string;code:number|null}>((resolve,reject)=>{
+   const child=spawn(process.execPath,args,{detached:true,stdio:['pipe','pipe','pipe'],env:{
+    PATH:process.env.PATH??'/usr/bin:/bin',HOME:directory!,TMPDIR:directory!,LANG:'C.UTF-8',
+    EXCALIDRAW_FONTS_URL:localFonts,
+   }});
+   let output='',outputBytes=0,failure:LayoutCheckError|undefined;
+   const timer=setTimeout(()=>{failure=new LayoutCheckError('LAYOUT_FAILED','Layout checker timed out.');signalGroup(child.pid);},LAYOUT_LIMITS.deadlineMs+1000);
+   child.stdout.on('data',(chunk:Buffer)=>{outputBytes+=chunk.byteLength;if(outputBytes>LAYOUT_LIMITS.outputBytes){failure=new LayoutCheckError('LAYOUT_LIMIT','Layout checker output exceeds 256 KiB.');signalGroup(child.pid);}else output+=chunk.toString('utf8');});
+   child.stderr.on('data',()=>{});
+   child.on('error',()=>{failure=new LayoutCheckError('LAYOUT_FAILED','Layout checker could not start.');});
+   child.on('close',code=>{clearTimeout(timer);signalGroup(child.pid);if(failure)reject(failure);else resolve({stdout:output,code});});
+   child.stdin.on('error',()=>{});
+   child.stdin.end(scene);
+  });
+  return decodeLayoutCheckResult(result.stdout,result.code,content,input);
+ }finally{
+  if(directory)await rm(directory,{recursive:true,force:true,maxRetries:2,retryDelay:10});
+  active=false;
+ }
 }
 
 /** Decode captured CLI 1.3.0 output only; this never executes the CLI. */

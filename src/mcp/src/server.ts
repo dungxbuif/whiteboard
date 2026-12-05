@@ -11,6 +11,7 @@ import {sceneTools,callSceneTool,elementResources,readElementResource,elementRes
 import {diagramTools,callDiagramTool,diagramResources,readDiagramResource} from './diagram-tools.js';
 import {ExportService} from './export-tools.js';
 import {exportTools,callExportTool,exportAuthority,renderAccessError} from './export-api.js';
+import {layoutTools,callLayoutTool} from './layout-api.js';
 import { auditToolEnvelopes } from './transport-audit.js';
 
 const page = { cursor: z.uuid().optional(), limit: z.number().int().min(1).max(50).default(50) };
@@ -46,7 +47,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
   const server = new Server({ name: 'whiteboard', version: '0.1.0' }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await client.authenticate();
-    return { tools: [...tools,...sceneTools,...diagramTools,...exportTools] };
+    return { tools: [...tools,...sceneTools,...diagramTools,...exportTools,...layoutTools] };
   });
   server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...elementResources()]};});
   server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
@@ -92,7 +93,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             break;
           }
           default: {
-            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL);
+            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callLayoutTool(name,args,api);
             if(!extra)throw new AccessError(400,'UNKNOWN_TOOL');
             result=extra;
           }

@@ -24,6 +24,7 @@ shared_fields: [status, trace]
 | Coturn | STUN/TURN relay for WebRTC voice | TURN REST credentials issued after current scene authorization | Homelab gateway operator | active release candidate; tested gateway IP required until split DNS is fixed |
 | OpenAI-compatible provider | Chat, diagram generation, image reasoning and diagram-to-code | Backend-only OpenAI-compatible HTTP API | Product owner | provider endpoint and bounded completion probe passed at VM100 cutover; authenticated app-level AI UAT remains unverified |
 | Chromium renderer | Isolated PNG/SVG export for MCP | Local Playwright CDP process with network denial and bounded lifecycle | Whiteboard MCP service | deployed; public authenticated MCP write/export passed during collaboration-v2 canary |
+| Excalidraw CLI 1.3.0 layout checker | Revision-bound agent diagnostics on a native scene or frame | Pinned account-free CLI process, bundled local fonts, Go `scene:export` projection and bounded MCP output | Whiteboard MCP service | local candidate; image/nested-frame and VM100 acceptance open |
 
 ## Credentials And Secrets
 

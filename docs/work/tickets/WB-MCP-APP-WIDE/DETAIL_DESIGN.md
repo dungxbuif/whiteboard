@@ -21,7 +21,7 @@ The preceding `src/mcp/src/server.ts` baseline exposes 14 tools; its four top-le
 | Sharing/invitations/members | scene links, guest policy, invites, roles | none | Distinct admin/share scopes, revocation, negative role tests, no self-escalation. |
 | Comments/activity/versions | threads, notifications, activity, checkpoints | scene activity metadata only | Read/write scopes per domain; history restore must use current revision and authority. |
 | Workspace settings | domains, SSO, SCIM, retention, feature policy | none | Last wave with owner-only admin actions and independent canary; never expose provider secrets in tool results. |
-| Search and previews | workspace search, scene content, screenshots, in-chat cards | bounded get_scene, export | Bounded searchable projection, layout issues and frame screenshot with current export authority. |
+| Search and previews | workspace search, scene content, screenshots, in-chat cards | bounded get_scene, export, local check_layout candidate | Bounded searchable projection and frame screenshot with current export authority; finish image/nested-frame layout support and production acceptance. |
 
 The linked [Plus catalog audit](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md) is a reference for capability coverage, not a contract to copy its proprietary server or use the same tool names. The separate [ecosystem inventory](../../verification/2026-12-04-excalidraw-integration-inventory.md) records open-source candidates and compatibility probes. Its findings are now merged into this implementation line so the backlog has one reviewable source of truth.
 
@@ -38,6 +38,8 @@ For each group, compare the tool list with actual Go routes and frontend actions
 ## Implemented first slice
 
 `list_folders` pages folder ID, workspace ID, parent ID and name with a UUID cursor and 50-row maximum. Go agent bearer authority requires `workspace:read` on a workspace-wide key and denies scene-targeted keys. Migration `000031` extends the operation-audit tool constraint; no application data table or key scope changes. MCP exposes the same bounded read tool, with Go and adapter audit. Remaining groups above are open.
+
+The follow-up real-stack regression exercises four independent MCP clients against folder pagination, repeated scene moves, restricted-key denials, a foreign folder and audit attribution. `check_layout` now supplies read-only local CLI diagnostics via `scene:export`, with explicit asset/nested-frame limits; see [integration evidence](../../verification/2026-12-05-layout-check-integration.md). These candidates do not complete the app-wide control matrix.
 
 ## Scene move slice decision (2026-12-05)
 

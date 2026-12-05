@@ -96,6 +96,9 @@ func (b *AgentBridge) Projection(ctx domain.Context, p domain.Principal, ref dom
 	}
 	return b.read(ctx, p, ref, tool, action, operation, map[string]any{}, limit)
 }
+func (b *AgentBridge) LayoutProjection(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (json.RawMessage, error) {
+	return b.read(ctx, p, ref, "check_layout", domain.ActionSceneExport, "export-projection", map[string]any{}, agentExportBytes)
+}
 func (b *AgentBridge) Activity(ctx domain.Context, p domain.Principal, ref domain.SceneRef, cursor string, limit int) (json.RawMessage, error) {
 	if cursor == "" {
 		cursor = "0"

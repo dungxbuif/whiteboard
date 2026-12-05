@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- App-wide MCP candidate (2026-12-05): `list_folders` and `move_scene` expose audited folder navigation/scene placement; pinned Excalidraw CLI 1.3.0 adds `check_layout` for revision-bound diagnostics under `scene:export`. Local Go/MCP and multi-agent tests pass; broader dashboard control and production acceptance remain open. [Verification](../work/verification/2026-12-05-layout-check-integration.md).
+
 - Embedded figure assistant candidate (2026-12-05): editors can ask the AI panel for a matrix, threshold, funnel or causal loop, review the typed plan and apply native elements to the board. Stale previews disable Apply. Server-side AI configuration remains required. Local tests/build pass; no production release or live provider acceptance yet. [Guide](../user/diagram-catalog.md) · [proof](../work/verification/2026-12-05-embedded-figure-agent.md).
 
 - Native explanatory figure candidate (2026-12-05): MCP's existing diagram tools now discover and generate editable matrix 2×2, threshold, funnel and causal-loop figures from bounded typed data. A dry run previews native elements; a scoped write uses the durable scene command. Local compiler, pinned browser and live Go/Node/PostgreSQL tests pass. [Catalog](../user/diagram-catalog.md) · [verification](../work/verification/2026-12-05-native-explanatory-figures.md). Production release remains pending.

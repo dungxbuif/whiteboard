@@ -66,6 +66,11 @@ func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]
 	e := q.Order("id").Limit(n).Find(&out).Error
 	return out, e
 }
+func (r *AgentRepository) Folder(ctx domain.Context, w, id uuid.UUID) (domain.AgentFolder, error) {
+	var out domain.AgentFolder
+	e := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name").Where("workspace_id=? AND id=?", w, id).First(&out).Error
+	return out, accessError(e)
+}
 func (r *AgentRepository) Scenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentScene, error) {
 	out := []domain.AgentScene{}
 	q := r.dbFor(ctx).Model(&domain.Scene{}).Select("id,workspace_id,title,content_version").Where("workspace_id=?", k.WorkspaceID)

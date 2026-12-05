@@ -20,6 +20,8 @@ it('discovers native mutation tools with truthful destructive and idempotent hin
   expect(tools.find(t=>t.name==='delete_elements')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true,destructiveHint:true}});
   expect(tools.find(t=>t.name==='add_elements')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true,destructiveHint:false}});
   expect(tools.find(t=>t.name==='get_scene_activity')).toMatchObject({annotations:{readOnlyHint:true}});
+  expect(tools.find(t=>t.name==='check_layout')).toMatchObject({annotations:{readOnlyHint:true,destructiveHint:false}});
+  expect(tools.find(t=>t.name==='move_scene')).toMatchObject({annotations:{readOnlyHint:false,idempotentHint:true}});
   const resources=await client.listResources();expect(resources.resources.length).toBeGreaterThan(20);
   expect(resources.resources.some(r=>r.uri==='whiteboard://elements/frame')).toBe(true);
   const frameSchema=await client.readResource({uri:'whiteboard://elements/frame'});
@@ -74,7 +76,7 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   runtime=await startServer(new Persistence(pool,authority,{promoteV2:true}),config);
   mcp=createMcpHTTP({apiURL:f.api,allowedOrigins:[],audit:new AuditJournal(join(dir,'audit.jsonl'))});await new Promise<void>(r=>mcp!.listen(0,'127.0.0.1',r));
   const connect=async(key:string)=>{const c=new Client({name:'live',version:'1'});clients.push(c);await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+(mcp!.address() as {port:number}).port+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+key}}}));return c};
-  const full=await connect(f.keys.full),write=await connect(f.keys.write),read=await connect(f.keys.read);
+  const full=await connect(f.keys.full),write=await connect(f.keys.write),read=await connect(f.keys.read),exporter=await connect(f.keys.export);
   const call=async(client:Client,name:string,args:Record<string,unknown>)=>{const r=await client.callTool({name,arguments:args});if(r.isError)throw new Error((r.content as {text:string}[])[0].text);return JSON.parse((r.content as {text:string}[])[0].text)};
   for(const principal of [full,read]){
    const listed=await call(principal,'list_scenes',{workspaceId:f.ref.workspaceId});
@@ -92,6 +94,11 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   socket.on('message',(raw,binary)=>{if(binary)Y.applyUpdate(browserDoc,decodeFrame(new Uint8Array(raw as Buffer)).payload);else{const frame=JSON.parse(raw.toString());controls.push(frame);if(frame.type==='sync_chunk')Y.applyUpdate(browserDoc,Buffer.from(frame.payload.data,'base64'));}});
   await new Promise<void>(r=>socket!.once('open',r));socket.send(JSON.stringify({type:'auth',requestId:'auth',payload:{token:f.roomToken}}));await until(()=>controls.some(x=>x.type==='ready'));
   const generated=await call(write,'generate_diagram',args);expect(generated.receipt.sequence).toBe('1');expect(generated.createdIds).toEqual(preview.createdIds);
+  const layout=await call(exporter,'check_layout',{sceneRef:f.ref});
+  expect(layout.revision).toBe(generated.receipt.sequence);
+  expect(Array.isArray(layout.issues)).toBe(true);
+  await expect(call(read,'check_layout',{sceneRef:f.ref})).rejects.toThrow('ACCESS_DENIED');
+  expect((await pool.query("SELECT scope FROM agent_operation_audit WHERE tool='check_layout' AND outcome='success'")).rows).toEqual([{scope:'scene:export'}]);
   await until(()=>generated.createdIds.every((id:string)=>browserDoc.getMap('elements').has(id)));
   expect(await call(write,'generate_diagram',args)).toEqual(generated);expect((await pool.query('SELECT count(*) FROM collab_mutation_audit')).rows[0].count).toBe('1');
   await expect(call(write,'generate_diagram',{...args,data:{...args.data,nodes:[{id:'a',label:'Changed'},{id:'b',label:'End'}]}})).rejects.toThrow('REQUEST_ID_REUSED');
@@ -109,7 +116,6 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   const activity=await call(read,'get_scene_activity',{sceneRef:f.ref,limit:2});expect(activity.items).toHaveLength(2);expect(activity.nextCursor).toBe('2');expect(JSON.stringify(activity)).not.toMatch(/payloadHash|principalId|grant|elements|wb_agent/);expect((await call(read,'get_scene_activity',{sceneRef:f.ref,cursor:activity.nextCursor,limit:2})).items).toHaveLength(2);
   const route=f.api+`/api/v1/agent/workspaces/${f.ref.workspaceId}/scenes/${f.ref.sceneId}`;
   expect((await fetch(route+'/export-projection',{headers:{authorization:'Bearer '+f.keys.export}})).status).toBe(200);expect((await fetch(route,{headers:{authorization:'Bearer '+f.keys.export}})).status).toBe(403);expect((await fetch(route+'/export-projection',{headers:{authorization:'Bearer '+f.keys.read}})).status).toBe(403);
-  const exporter=await connect(f.keys.export);
   await expect(call(read,'export_scene',{sceneRef:f.ref,format:'json'})).rejects.toThrow('ACCESS_DENIED');
   const base='http://127.0.0.1:'+(mcp!.address() as {port:number}).port;
   const grants=[];

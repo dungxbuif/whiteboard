@@ -10,10 +10,14 @@ const content=scene([element('a'),element('b')]);
 const issue=(extra:Record<string,unknown>={})=>({type:'shape_overlap',severity:'warning',message:'untrusted CLI text',elementIds:['a','b'],...extra});
 const output=(issues:unknown[],total=issues.length)=>JSON.stringify({issues,total});
 
-test('exports the async parent interface and fails closed rather than returning a clean diagnostic',async()=>{
- await expect(checkLayout(content)).rejects.toMatchObject({code:'LAYOUT_UNSUPPORTED'});
- await expect(checkLayout(scene())).rejects.toMatchObject({code:'LAYOUT_UNSUPPORTED'});
- await expect(checkLayout(content,{frameId:undefined,maxIssues:undefined})).rejects.toMatchObject({code:'LAYOUT_UNSUPPORTED'});
+test('executes pinned local CLI and returns a clean empty-scene diagnostic',async()=>{
+ await expect(checkLayout(scene())).resolves.toEqual({issues:[],total:0,truncated:false});
+});
+test('reports a real overlap from the pinned CLI with native element IDs',async()=>{
+ const text=element('label',{type:'text',x:25,y:25,width:80,height:30,fontSize:20,fontFamily:1,text:'Overlap',textAlign:'left',verticalAlign:'top',containerId:null,originalText:'Overlap',autoResize:false,lineHeight:1.25});
+ const result=await checkLayout(scene([element('a'),element('b',{x:65,y:40}),text]));
+ expect(result.total).toBeGreaterThan(0);
+ expect(result.issues.every(issue=>issue.elementIds.every(id=>['a','b','label'].includes(id)))).toBe(true);
 });
 test.each([0,101,1.5,NaN])('rejects invalid maxIssues %s',async maxIssues=>{
  await expect(checkLayout(content,{maxIssues})).rejects.toMatchObject({code:'LAYOUT_INVALID_INPUT'});
@@ -27,7 +31,7 @@ test('rejects image metadata instead of claiming image-layout coverage',async()=
  await expect(checkLayout(scene([image]))).rejects.toMatchObject({code:'LAYOUT_ASSETS_UNSUPPORTED'});
 });
 test('enforces input element and byte ceilings before execution',async()=>{
- await expect(checkLayout(scene(Array.from({length:501},(_,i)=>element(`e${i}`))))).rejects.toMatchObject({code:'LAYOUT_LIMIT'});
+ await expect(checkLayout(scene(Array.from({length:5001},(_,i)=>element(`e${i}`))))).rejects.toMatchObject({code:'LAYOUT_LIMIT'});
  await expect(checkLayout(scene([element('a',{customData:{note:'x'.repeat(LAYOUT_LIMITS.sceneBytes)}})]))).rejects.toMatchObject({code:'LAYOUT_LIMIT'});
 });
 test('does not invoke accessors or accept invalid native content',async()=>{

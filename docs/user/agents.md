@@ -29,11 +29,11 @@ must never be placed in a URL, source file, prompt, or chat transcript.
 
 Scopes are `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:trash`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes. Current owner permissions also apply.
 
-MCP exposes `list_workspaces`, `list_folders`, `list_scenes`, `get_scene`, `create_scene`, native diagram discovery/validation, `generate_diagram`, `add_elements`, `patch_elements`, `delete_elements`, and `get_scene_activity`. Lists return at most 50 results and a cursor, without global totals. Scene projection returns at most 500 elements and 256 KiB. Oversized projection is rejected rather than silently truncated.
+MCP exposes workspace/folder/scene discovery, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB; the separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **16 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **17 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ This table is the agent-readable inventory of the **16 tools in this release can
 | `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
 | `create_scene` | `scene:create` | Create an empty scene with a workspace-wide key. Creation is not automatically idempotent. |
 | `move_scene` | `scene:move` | Set a scene destination folder, or `null` for root; requires current edit access. Repeating the same destination converges to the same folder. |
+| `check_layout` | `scene:export` | Diagnose the current scene or a native frame without editing it. Returns revision, bounded issue IDs, total and truncation. |
 | `list_diagram_types` | none beyond authentication | Discover supported native diagram presets. |
 | `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
 | `validate_diagram` | none beyond authentication | Validate typed preset input without writing. |

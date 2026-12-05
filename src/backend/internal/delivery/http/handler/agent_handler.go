@@ -342,6 +342,23 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/layout-projection", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		if h.bridge == nil {
+			writeSharingError(w, r, 503, "UNAVAILABLE", "Durable scene service unavailable")
+			return
+		}
+		out, e := h.bridge.LayoutProjection(r.Context(), agentPrincipal(r), ref)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/export-assets/{fileId}", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

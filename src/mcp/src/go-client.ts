@@ -42,6 +42,10 @@ export class GoClient {
     if(!/\/export-(projection$|assets\/)/.test(path))throw new Error('Invalid export path');
     return this.requestJSON(path,'GET',undefined,26*1024*1024);
   }
+  async layoutProjection(path:string):Promise<Record<string,unknown>> {
+    if(!/\/layout-projection$/.test(path))throw new Error('Invalid layout projection path');
+    return this.requestJSON(path,'GET',undefined,26*1024*1024);
+  }
   async request(path: string, method = 'GET', body?: unknown): Promise<Record<string, unknown>> {return this.requestJSON(path,method,body,256*1024);}
   private async requestJSON(path:string,method:string,body:unknown,maxBytes:number,remoteExport=false):Promise<Record<string,unknown>> {
     if (!(path.startsWith('/api/v1/agent/') || remoteExport&&path==='/mcp/exports')) throw new Error('Invalid agent API path');

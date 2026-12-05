@@ -51,6 +51,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(moveMigration))
+	layoutMigration, e := os.ReadFile("../../../migrations/000033_agent_check_layout.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(layoutMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -244,8 +249,8 @@ func TestAgentMoveScene(t *testing.T) {
 	otherWorkspace := uuid.New()
 	mustExec(t, r.db, "INSERT INTO workspaces(id,name,owner_id) VALUES (?,'Other',?)", otherWorkspace, owner)
 	mustExec(t, r.db, "INSERT INTO folders(id,workspace_id,name,path) VALUES (?,?,?,?)", foreign, otherWorkspace, "Foreign", "/Foreign")
-	if _, e := s.MoveScene(ctx, p, ref, &foreign); e == nil {
-		t.Fatal("foreign folder accepted")
+	if _, e := s.MoveScene(ctx, p, ref, &foreign); e != domain.ErrInaccessible {
+		t.Fatalf("foreign folder: %v", e)
 	}
 	readOnly, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
 	if e != nil {
@@ -452,6 +457,37 @@ func TestAgentHTTP(t *testing.T) {
 	request("GET", base, "", login, 200)
 	request("DELETE", base+"/"+k.ID.String(), "", login, 204)
 	request("GET", "/api/v1/agent/auth", "", k.Key, 401)
+}
+
+func TestAgentLayoutAuditScope(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	key, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := s.AuthenticateAgent(ctx, key.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = s.RunAuditedRemoteOperation(ctx, p, "check_layout", ref, func(ctx domain.Context) (any, error) {
+		return map[string]bool{"projected": true}, s.RequireScope(ctx, p, ref, domain.ScopeSceneExport)
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var event domain.AgentOperationAudit
+	if e = r.db.Where("key_id=? AND tool='check_layout'", key.ID).First(&event).Error; e != nil || event.Scope != domain.ScopeSceneExport || event.Outcome != "success" {
+		t.Fatalf("layout audit: %+v %v", event, e)
+	}
+	if e = s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.RunAuditedRemoteOperation(ctx, p, "check_layout", ref, func(ctx domain.Context) (any, error) {
+		return nil, s.RequireScope(ctx, p, ref, domain.ScopeSceneExport)
+	}); e == nil {
+		t.Fatal("revoked layout key accepted")
+	}
 }
 
 func TestAgentManagementAndAudit(t *testing.T) {

@@ -39,6 +39,7 @@ Do not put a key in a URL, source file, prompt, or logs.
 - `delete_elements({sceneRef,ids,requestId,expectedSequence})` writes tombstones.
 - `get_scene_activity({sceneRef,cursor?,limit?})` returns at most50 metadata events.
 - `move_scene({workspaceId,sceneId,folderId})` sets the scene folder; use `null` for workspace root. Requires `scene:move`, target membership and current edit access. Repeating the same destination is safe; audit and timestamps may advance.
+- `check_layout({sceneRef,frameId?,maxIssues?})` diagnoses the current durable scene or one native frame with the pinned local Excalidraw CLI. It requires `scene:export`, does not write, and returns `{revision,issues,total,truncated}`. `maxIssues` defaults to 50 and caps at 100. Input is capped at 5,000 elements/25 MiB; images and nested frame selection return explicit unsupported errors. Layout checks can miss text overflow; use the returned revision when planning a fix.
 - `list_folders({workspaceId,cursor?,limit?})` returns at most 50 folder IDs, names and parent IDs per page. Requires `workspace:read` on a workspace-wide key; scene-targeted keys are denied.
 - `get_scene({workspaceId,sceneId})` returns current durable `sequence`, content and document identity; maximum500 elements/256KiB.
 - `expectedSequence` is a decimal string, not contentVersion. New empty scenes start at `"0"`. A write-only key can write with a supplied sequence; it cannot read content/activity.

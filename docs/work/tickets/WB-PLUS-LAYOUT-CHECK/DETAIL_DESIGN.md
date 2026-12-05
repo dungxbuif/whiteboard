@@ -1,10 +1,10 @@
 ---
 artifact_type: detail_design
 id: WB-PLUS-LAYOUT-CHECK
-status: draft
+status: in_progress
 owner: shared
 updated: 2026-12-05
-approval: pending_specific_design_review
+approval: owner_authorized_autonomous_implementation
 ---
 
 # Scoped agent layout diagnostics
@@ -13,15 +13,15 @@ approval: pending_specific_design_review
 
 The owner's Whiteboard goal includes agents that can inspect their work and collaborate on native frame slides. The [official CLI](https://github.com/excalidraw/cli) offers local `check`, and the [disposable v1.3.0 probe](../../verification/2026-12-05-layout-check-cli-probe.md) found `shape_overlap` and `text_overlap` with usable element IDs and a working native `--frame-id` filter. It did not flag one artificially compressed bound-text fixture. This is useful diagnostic evidence, not proof of full text-fit coverage or a paid-only feature.
 
-Whiteboard's current MCP has `get_scene` bounded to 500 elements and 256 KiB, and `export_scene` backed by Go's `export-projection` with separate `scene:export` authority. There is no layout tool. This design adds a public MCP contract and a browser process path, so repository `AGENTS.md` Rule 6 requires specific design approval before implementation.
+Whiteboard's current MCP has `get_scene` bounded to 500 elements and 256 KiB, and `export_scene` backed by Go's `export-projection` with separate `scene:export` authority. A local `check_layout` MCP candidate is now implemented; production acceptance remains open. This design adds a public MCP contract and a browser process path, and the owner has already authorized autonomous Whiteboard/Plus integration; acceptance evidence remains separate.
 
 ## Contract
 
-Add read-only `check_layout` with `{sceneRef, frameId?, maxIssues?}`. `sceneRef` is the current workspace/scene UUID pair; `frameId` is an exact live native frame ID; `maxIssues` defaults to 50 and caps at 100. The first release supports the whole authorized scene or one frame. An unknown/deleted frame returns a bounded not-found code. Element-ID filtering is deferred until its intersection semantics with frames are specified. Use `scene:export`, because the existing Go export projection is the authoritative bounded scene read available to the MCP renderer; do not accept client-supplied `.excalidraw` content or cross-workspace references.
+Add read-only `check_layout` with `{sceneRef, frameId?, maxIssues?}`. `sceneRef` is the current workspace/scene UUID pair; `frameId` is an exact live native frame ID; `maxIssues` defaults to 50 and caps at 100. The current local candidate supports the whole authorized scene or one nonnested frame. An unknown/deleted frame returns a bounded not-found code. Element-ID filtering is deferred until its intersection semantics with frames are specified. Use `scene:export`, because the existing Go export projection is the authoritative bounded scene read available to the MCP renderer; do not accept client-supplied `.excalidraw` content or cross-workspace references.
 
 Return `{revision, issues, total, truncated}` as structured JSON within the existing 256 KiB MCP response cap. Each issue contains a validated stable type, severity, message and only native IDs present in the selected scope. The public response treats CLI `--strict` exit 1 with parsed findings as success, while malformed JSON, unexpected process exits, timeouts and browser failures are tool errors. The result is a diagnostic for that frozen revision and does not reserve a scene lock. It creates no mutation, sequence advance, writer receipt or downloadable artifact. The MCP call is recorded by the existing redacted adapter audit journal with `scene:export` scope, correlation ID and final outcome.
 
-**Go audit attribution correction:** the current `export-projection` route calls `AgentBridge.Projection(..., exporting=true)`, which records `export_scene` in authoritative Go audit. Reusing it unchanged would mislabel `check_layout` as an export, and Go would report the projection read as success even if the later CLI failed. Add a dedicated agent `layout-projection` route that invokes the same `scene:export` authorization and collab projection operation but records `check_layout` for that read stage. Add `check_layout` to the Go tool allowlist/scope map and audit-table check constraint in the next available migration, coordinated with `WB-MCP-ADD-ELEMENTS`'s proposed `000030`. The adapter audit remains the source for the *final* CLI outcome; Go audit is the authoritative record of credentialed projection access, not a claim that the layout checker completed. Correlate the two with the existing per-call ID. Document this two-stage meaning in operations guidance.
+**Go audit attribution correction:** the current `export-projection` route calls `AgentBridge.Projection(..., exporting=true)`, which records `export_scene` in authoritative Go audit. Reusing it unchanged would mislabel `check_layout` as an export, and Go would report the projection read as success even if the later CLI failed. Add a dedicated agent `layout-projection` route that invokes the same `scene:export` authorization and collab projection operation but records `check_layout` for that read stage. Add `check_layout` to the Go tool allowlist/scope map and audit-table check constraint in migration `000033`, after the committed `000032` scene-move audit extension. The adapter audit remains the source for the *final* CLI outcome; Go audit is the authoritative record of credentialed projection access, not a claim that the layout checker completed. Correlate the two with the existing per-call ID. Document this two-stage meaning in operations guidance.
 
 ## Execution and authority
 
@@ -45,6 +45,6 @@ Known risks are false negatives for text fit, font mismatch, false positives on 
 3. Real-stack acceptance: two independent scoped agents and two browser principals edit a frame, check the same committed revision, one agent fixes an issue through the durable writer, the other observes the new revision and a changed diagnostic. Verify stale write conflict/retry and authority revocation. Repeat with the owner-supplied external agent and current production origin before a release claim.
 4. After implementation, reconcile internal architecture/operations and the human [agent guide](../../../user/agents.md) plus agent-readable [MCP reference](../../../../src/frontend/public/docs/mcp.md); update the tool catalog, [backlog](../../BACKLOG.md), [validation matrix](../../VALIDATION_MATRIX.md), context and release record. No public feature claim before integration and production proof.
 
-## Decision requested
+## Outstanding acceptance
 
-Review the dedicated `check_layout` contract using `scene:export`, a separately attributed Go projection read, bounded pinned CLI worker and read-only revision-bound issues. In particular, confirm whether the higher `scene:export` scope is acceptable for geometry-only diagnostics; this draft ships whole-scene and frame modes first, with element filtering deferred.
+The local candidate uses `scene:export`, a separately attributed Go projection read, pinned CLI 1.3.0 and revision-bound issues. Simple whole-scene/frame behavior and scope denial pass locally. It intentionally rejects image scenes and nested-frame selection. Its process has a private temporary home, stripped environment, bundled local fonts, bounded output and a deadline; OS-level network isolation and representative fonts/assets on VM100 remain unverified. Do not promote this candidate as full Plus layout parity until those gaps and the owner-supplied external-agent scenario are tested. Element-ID selection remains deferred.

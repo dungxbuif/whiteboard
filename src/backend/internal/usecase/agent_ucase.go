@@ -232,6 +232,11 @@ func (s *AgentService) moveScene(ctx domain.Context, p domain.Principal, ref dom
 	if decision.Access != domain.AccessEdit {
 		return out, domain.ErrAccessDenied
 	}
+	if folderID != nil {
+		if _, e := s.repo.Folder(ctx, ref.WorkspaceID, *folderID); e != nil {
+			return out, e
+		}
+	}
 	updated, e := s.scenes.Update(ctx, ref.WorkspaceID, k.OwnerID, ref.SceneID, nil, &folderID, nil)
 	if e != nil {
 		return out, e

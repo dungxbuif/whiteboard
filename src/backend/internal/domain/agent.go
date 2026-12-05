@@ -76,6 +76,7 @@ type AgentRepository interface {
 	Revoke(Context, uuid.UUID, uuid.UUID) error
 	Workspace(Context, uuid.UUID) (AgentWorkspace, error)
 	Folders(Context, uuid.UUID, uuid.UUID, int) ([]AgentFolder, error)
+	Folder(Context, uuid.UUID, uuid.UUID) (AgentFolder, error)
 	Scenes(Context, AgentKey, uuid.UUID, int) ([]AgentScene, error)
 	Scene(Context, SceneRef) (AgentScene, error)
 	CreateScene(Context, *Scene) error

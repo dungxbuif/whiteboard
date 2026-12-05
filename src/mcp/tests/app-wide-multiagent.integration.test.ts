@@ -168,6 +168,7 @@ it('attributes two independent agents moving one scene through folders/root and 
     await call(reader, 'read', 'move_scene', { ...f.ref, folderId: folderB }, 'ACCESS_DENIED');
     await call(targeted, 'export', 'list_folders', { workspaceId: f.ref.workspaceId }, 'ACCESS_DENIED');
     await call(targeted, 'export', 'move_scene', { ...f.ref, sceneId: unrelatedScene, folderId: folderA }, 'NOT_FOUND');
+    await call(agentB, 'write', 'move_scene', { ...f.ref, folderId: foreignFolder }, 'NOT_FOUND');
     await call(agentB, 'write', 'list_folders', { workspaceId: foreignWorkspace }, 'ACCESS_DENIED');
     expect(await snapshot(f.ref.sceneId)).toEqual(beforeDenied);
     await assertState(null);
