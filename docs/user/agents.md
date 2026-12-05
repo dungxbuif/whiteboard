@@ -27,13 +27,13 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `folder:manage`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes or manage folders. Current owner permissions also apply.
+Scopes are `workspace:read`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes or manage folders. Current owner permissions also apply.
 
 MCP exposes workspace/folder/scene discovery, owner-scoped folder rename/move/star, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB; the separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **26 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **33 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -52,6 +52,13 @@ This table is the agent-readable inventory of the **26 tools in this release can
 | `list_trashed_scenes` | `scene:trash` | Page up to 50 trashed scene metadata rows, filtered by key targets and current workspace owner authority. |
 | `trash_scene` | `scene:trash` | Move one scene to trash. Repeating the call leaves it trashed. |
 | `restore_scene` | `scene:trash` | Restore one trashed scene. Repeating the call leaves it active. |
+| `list_comment_threads` | `comment:read` | Page up to 50 thread metadata rows in one authorized scene; use `get_comment_thread` for messages. |
+| `get_comment_thread` | `comment:read` | Read one thread with up to 50 messages per page, subject to a 240 KiB projection cap. |
+| `create_comment_thread` | `comment:write` | Create an anchored thread with `requestId`, `{x,y,elementId?}` and body (1–4000 characters); creator must currently edit the scene. |
+| `reply_comment_thread` | `comment:write` | Reply to a thread using an exact `requestId` and body. |
+| `edit_comment_message` | `comment:write` | Edit this agent key's own message using `requestId` and decimal `expectedRevision`. |
+| `delete_comment_message` | `comment:write` | Delete this agent key's own message using `requestId` and decimal `expectedRevision`. |
+| `set_comment_thread_resolved` | `comment:write` | Set resolved/open using `requestId` and decimal `expectedRevision`; current scene edit access required. |
 | `check_layout` | `scene:export` | Diagnose the current scene or a native frame without editing it. Returns revision, bounded issue IDs, total and truncation. |
 | `list_diagram_types` | none beyond authentication | Discover supported native diagram presets. |
 | `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
@@ -120,7 +127,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 26-tool MCP catalog still does not manage every dashboard action (for example, membership, collections or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 33-tool MCP catalog still does not manage every dashboard action (for example, membership, collections or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

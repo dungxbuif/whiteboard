@@ -46,7 +46,7 @@ func validCommentAnchor(anchor domain.CommentAnchor) bool {
 }
 
 func validCommentPrincipal(principal domain.Principal) bool {
-	return principal.ID != "" && (principal.Kind == domain.PrincipalUser && principal.UserID != nil || principal.Kind == domain.PrincipalPublic && principal.UserID == nil)
+	return principal.ID != "" && (principal.Kind == domain.PrincipalUser && principal.UserID != nil || principal.Kind == domain.PrincipalPublic && principal.UserID == nil || principal.Kind == domain.PrincipalAgent && principal.UserID == nil)
 }
 
 func commentSubscriber(principal domain.Principal) *uuid.UUID {
@@ -60,6 +60,9 @@ func commentSubscriber(principal domain.Principal) *uuid.UUID {
 func commentActor(principal domain.Principal) domain.EventActorKind {
 	if principal.Kind == domain.PrincipalPublic {
 		return domain.EventActorPublic
+	}
+	if principal.Kind == domain.PrincipalAgent {
+		return domain.EventActorAgent
 	}
 	return domain.EventActorUser
 }
@@ -282,11 +285,15 @@ func (s *CommentService) UpdateThread(ctx domain.Context, principal domain.Princ
 			return domain.StoredFeatureResponse{}, domain.ErrRevisionConflict
 		}
 		if input.Resolved != nil {
-			decision, err := s.access.Resolve(txCtx, principal, ref)
-			if err != nil {
-				return domain.StoredFeatureResponse{}, err
-			}
-			if principal.Kind != domain.PrincipalUser || decision.Access != domain.AccessEdit {
+			if principal.Kind == domain.PrincipalUser {
+				decision, err := s.access.Resolve(txCtx, principal, ref)
+				if err != nil {
+					return domain.StoredFeatureResponse{}, err
+				}
+				if decision.Access != domain.AccessEdit {
+					return domain.StoredFeatureResponse{}, domain.ErrAccessDenied
+				}
+			} else if principal.Kind != domain.PrincipalAgent {
 				return domain.StoredFeatureResponse{}, domain.ErrAccessDenied
 			}
 			thread, err = s.repo.UpdateThread(txCtx, ref, threadID, input.ExpectedRevision, input.Resolved)
@@ -362,6 +369,33 @@ func (s *CommentService) GetThread(ctx domain.Context, principal domain.Principa
 		return domain.CommentThread{}, err
 	}
 	return s.repo.ThreadPage(ctx, ref, threadID, principal, cursorID, limit)
+}
+
+func (s *CommentService) ListSummaries(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, cursor string, limit int) (domain.CommentPage, error) {
+	if limit < 1 || limit > maxCommentPageSize {
+		return domain.CommentPage{}, domain.ErrInvalidCommentInput
+	}
+	var cursorID *uuid.UUID
+	if cursor != "" {
+		id, err := uuid.Parse(cursor)
+		if err != nil {
+			return domain.CommentPage{}, domain.ErrInvalidCommentInput
+		}
+		cursorID = &id
+	}
+	if err := s.features.Require(ctx, principal, ref, domain.FeatureCommentRead); err != nil {
+		return domain.CommentPage{}, err
+	}
+	items, err := s.repo.ListThreadSummaries(ctx, ref, cursorID, limit+1)
+	if err != nil {
+		return domain.CommentPage{}, err
+	}
+	page := domain.CommentPage{Items: items}
+	if len(items) > limit {
+		page.Items = items[:limit]
+		page.NextCursor = page.Items[len(page.Items)-1].ID.String()
+	}
+	return page, nil
 }
 
 var _ domain.CommentUsecase = (*CommentService)(nil)

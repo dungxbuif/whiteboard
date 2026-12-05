@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "rename_folder", "move_folder", "set_folder_star", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "rename_folder", "move_folder", "set_folder_star", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -23,6 +23,16 @@ func agentAuditOutcome(err error) (string, string) {
 		return "denied", "NOT_FOUND"
 	case errors.Is(err, domain.ErrAgentInput), errors.Is(err, domain.ErrInvalidShareInput):
 		return "invalid", "INVALID_INPUT"
+	case errors.Is(err, domain.ErrInvalidCommentInput):
+		return "invalid", "INVALID_INPUT"
+	case errors.Is(err, domain.ErrRequestIDReused):
+		return "invalid", "REQUEST_ID_REUSED"
+	case errors.Is(err, domain.ErrRevisionConflict):
+		return "invalid", "REVISION_CONFLICT"
+	case errors.Is(err, domain.ErrCommentRateLimited):
+		return "denied", "RATE_LIMITED"
+	case errors.Is(err, domain.ErrFeatureDisabled):
+		return "denied", "FEATURE_DISABLED"
 	case errors.Is(err, domain.ErrAgentProjection):
 		return "invalid", "PROJECTION_TOO_LARGE"
 	default:
@@ -195,6 +205,10 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeWorkspaceRead
 	case "rename_folder", "move_folder", "set_folder_star":
 		return domain.ScopeFolderManage
+	case "list_comment_threads", "get_comment_thread":
+		return domain.ScopeCommentRead
+	case "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved":
+		return domain.ScopeCommentWrite
 	case "list_scenes", "search_scenes", "get_scene", "get_scene_activity":
 		return domain.ScopeSceneRead
 	case "create_scene":

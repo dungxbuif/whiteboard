@@ -142,7 +142,9 @@ func TestFeatureActionPolicyMatrix(t *testing.T) {
 		{"viewer", domain.FeatureVersionRestore, false},
 		{"public", domain.FeatureCommentWrite, true},
 		{"public", domain.FeatureActivityRead, false},
-		{"agent", domain.FeatureCommentRead, false},
+		{"agent", domain.FeatureCommentRead, true},
+		{"agent", domain.FeatureCommentWrite, true},
+		{"agent", domain.FeatureCommentModerate, false},
 	}
 	for _, tc := range cases {
 		allowed, enforceErr := policy.Enforce(tc.role, string(tc.action))

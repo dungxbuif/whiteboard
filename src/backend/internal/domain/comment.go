@@ -101,6 +101,7 @@ type CommentRepository interface {
 	UpdateThread(Context, SceneRef, uuid.UUID, int64, *bool) (CommentThread, error)
 	SetSubscription(Context, SceneRef, uuid.UUID, uuid.UUID, bool) error
 	ListThreads(Context, SceneRef, Principal, *uuid.UUID, int) ([]CommentThread, error)
+	ListThreadSummaries(Context, SceneRef, *uuid.UUID, int) ([]CommentThread, error)
 	RecentWrites(Context, Principal, SceneRef, time.Time) (int, error)
 	DisplayName(Context, Principal) (string, error)
 }
@@ -113,4 +114,10 @@ type CommentUsecase interface {
 	UpdateThread(Context, Principal, SceneRef, uuid.UUID, ThreadEditInput) (CommentThread, error)
 	List(Context, Principal, SceneRef, string, int) (CommentPage, error)
 	GetThread(Context, Principal, SceneRef, uuid.UUID, string, int) (CommentThread, error)
+}
+
+// CommentSummaryUsecase is an agent-facing bounded metadata projection.
+// Existing human comment handlers continue to use the complete thread list.
+type CommentSummaryUsecase interface {
+	ListSummaries(Context, Principal, SceneRef, string, int) (CommentPage, error)
 }

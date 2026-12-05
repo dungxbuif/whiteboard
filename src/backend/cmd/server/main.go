@@ -181,6 +181,7 @@ func main() {
 	featureHandler := handler.NewFeatureHandler(features)
 	events := usecase.NewEventService(postgresrepo.NewEventRepository(db), accessService)
 	comments := usecase.NewCommentService(postgresrepo.NewCommentRepository(db), features, accessService, events)
+	agents.SetCommentUsecase(comments)
 	commentHandler := handler.NewCommentHandler(comments, rooms, accessService)
 	var collabRemote domain.AgentCollabRepository
 	agentHandler.SetExportAssets(usecase.NewExportAssets(agents, sceneAssetRepo, s3Repo.(domain.ExportObjectReader)))

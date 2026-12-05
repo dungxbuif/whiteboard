@@ -42,7 +42,7 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 	case errors.Is(e, domain.ErrAgentInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid agent request")
 	case errors.Is(e, domain.ErrAgentProjection):
-		writeSharingError(w, r, 413, "PROJECTION_TOO_LARGE", "Scene exceeds 500 elements or 256 KiB")
+		writeSharingError(w, r, 413, "PROJECTION_TOO_LARGE", "Agent projection exceeds its limit; request a smaller page")
 	default:
 		middleware.WriteAccessError(w, r, e)
 	}
@@ -580,6 +580,7 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	h.registerCommentRoutes(r)
 	return r
 }
 

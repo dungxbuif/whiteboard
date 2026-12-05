@@ -14,6 +14,8 @@ var ErrAgentProjection = errors.New("scene projection exceeds limit")
 const (
 	ScopeWorkspaceRead = "workspace:read"
 	ScopeFolderManage  = "folder:manage"
+	ScopeCommentRead   = "comment:read"
+	ScopeCommentWrite  = "comment:write"
 	ScopeSceneRead     = "scene:read"
 	ScopeSceneCreate   = "scene:create"
 	ScopeSceneWrite    = "scene:write"

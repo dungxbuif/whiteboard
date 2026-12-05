@@ -11,6 +11,8 @@ import type { GoClient } from './go-client.js';
 const scopes: Record<string, string> = {
   list_workspaces: 'workspace:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', get_scene: 'scene:read',
   rename_folder: 'folder:manage', move_folder: 'folder:manage', set_folder_star: 'folder:manage',
+  list_comment_threads:'comment:read',get_comment_thread:'comment:read',
+  create_comment_thread:'comment:write',reply_comment_thread:'comment:write',edit_comment_message:'comment:write',delete_comment_message:'comment:write',set_comment_thread_resolved:'comment:write',
   move_scene: 'scene:move',
   rename_scene: 'scene:manage', set_scene_star: 'scene:manage',
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
@@ -20,7 +22,7 @@ const scopes: Record<string, string> = {
 };
 const failureClasses = new Set([
   'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',
-  'INVALID_INPUT', 'PROJECTION_TOO_LARGE', 'UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND',
+  'INVALID_INPUT', 'PROJECTION_TOO_LARGE', 'UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'FEATURE_DISABLED', 'REVISION_CONFLICT',
   'UNKNOWN_TOOL', 'AGENT_API_ERROR', 'INVALID_API_RESPONSE', 'UPSTREAM_UNAVAILABLE',
   'CONFLICT', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT',
   'SESSION_NOT_FOUND', 'SESSION_PRINCIPAL_MISMATCH', 'INITIALIZE_REQUIRED', 'SESSION_LIMIT', 'INVALID_SESSION',
@@ -103,7 +105,7 @@ function classified(error: unknown): { code: string; status: number; outcome: st
   const code = error instanceof ZodError ? 'INVALID_INPUT'
     : error instanceof AccessError && failureClasses.has(error.code) ? error.code : 'UPSTREAM_UNAVAILABLE';
   const outcome = ['UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND'].includes(code) ? 'denied'
-    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'PROJECTION_TOO_LARGE'].includes(code) ? 'invalid' : 'failure';
+    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'PROJECTION_TOO_LARGE', 'REQUEST_ID_REUSED', 'REVISION_CONFLICT'].includes(code) ? 'invalid' : 'failure';
   return { code, status: error instanceof AccessError ? error.status : 503, outcome };
 }
 

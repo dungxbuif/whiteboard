@@ -36,6 +36,13 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(auditMigration))
+	for _, number := range []string{"000014_enterprise_feature_policy", "000015_workspace_events", "000016_feature_jobs", "000017_comments"} {
+		migration, err := os.ReadFile("../../../migrations/" + number + ".up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, string(migration))
+	}
 	// The agent fixture starts from a minimal schema rather than migration 29.
 	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS pending_duplicate boolean NOT NULL DEFAULT false")
 	addElementsMigration, e := os.ReadFile("../../../migrations/000030_agent_add_elements.up.sql")
@@ -78,6 +85,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(folderManageMigration))
+	commentMigration, e := os.ReadFile("../../../migrations/000038_agent_comments.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(commentMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -86,6 +98,9 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	s := usecase.NewAgentService(r, a)
 	s.SetSceneUsecase(usecase.NewSceneUsecase(NewSceneRepository(db), NewFolderRepository(db)))
 	s.SetFolderUsecase(usecase.NewFolderUsecase(NewFolderRepository(db)))
+	features := usecase.NewFeatureService(NewFeatureRepository(db), a)
+	events := usecase.NewEventService(NewEventRepository(db), a)
+	s.SetCommentUsecase(usecase.NewCommentService(NewCommentRepository(db), features, a, events))
 	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
 }
 func TestAgentAddElementsAuditConstraintPreservesRows(t *testing.T) {
@@ -501,6 +516,145 @@ func TestAgentFolderDiscovery(t *testing.T) {
 	}
 	if _, e := s.ListFolders(ctx, tp, ref.WorkspaceID, "", 50); e != domain.ErrAccessDenied {
 		t.Fatalf("scene-targeted key: %v", e)
+	}
+}
+func TestAgentCommentWorkflow(t *testing.T) {
+	r, s, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET comments_enabled=TRUE WHERE workspace_id=?", ref.WorkspaceID)
+	principal := func(scopes []string, targets []uuid.UUID) domain.Principal {
+		t.Helper()
+		key, err := s.CreateAgentKey(ctx, owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: targets})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := principal([]string{domain.ScopeCommentRead, domain.ScopeCommentWrite}, []uuid.UUID{ref.SceneID})
+	b := principal([]string{domain.ScopeCommentRead, domain.ScopeCommentWrite}, []uuid.UUID{ref.SceneID})
+	reader := principal([]string{domain.ScopeCommentRead}, []uuid.UUID{ref.SceneID})
+	writer := principal([]string{domain.ScopeCommentWrite}, []uuid.UUID{ref.SceneID})
+	rooms, err := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, commentOnly := range []domain.Principal{reader, writer} {
+		if _, err := rooms.MintRoomToken(ctx, commentOnly, ref); err != domain.ErrAccessDenied {
+			t.Fatalf("comment scope minted canvas room: %v", err)
+		}
+		if _, err := access.Resolve(ctx, commentOnly, ref); err != domain.ErrAccessDenied {
+			t.Fatalf("comment scope resolved canvas access: %v", err)
+		}
+	}
+	request := uuid.New()
+	in := domain.CreateThreadInput{RequestID: request, Anchor: domain.CommentAnchor{X: 12, Y: 34}, Body: "Review this diagram"}
+	thread, err := s.CreateCommentThread(ctx, a, ref, in)
+	if err != nil || thread.CreatorKind != domain.PrincipalAgent || len(thread.Messages) != 1 {
+		t.Fatalf("create: %+v %v", thread, err)
+	}
+	repeat, err := s.CreateCommentThread(ctx, a, ref, in)
+	if err != nil || repeat.ID != thread.ID || repeat.Messages[0].ID != thread.Messages[0].ID {
+		t.Fatalf("retry: %+v %v", repeat, err)
+	}
+	changed := in
+	changed.Body = "Different body"
+	if _, err := s.CreateCommentThread(ctx, a, ref, changed); err != domain.ErrRequestIDReused {
+		t.Fatalf("request reuse: %v", err)
+	}
+	if _, err := s.CreateCommentThread(ctx, reader, ref, domain.CreateThreadInput{RequestID: uuid.New(), Anchor: in.Anchor, Body: "Denied"}); err != domain.ErrAccessDenied {
+		t.Fatalf("read-only: %v", err)
+	}
+	if _, err := s.ListCommentThreads(ctx, writer, ref, "", 50); err != domain.ErrAccessDenied {
+		t.Fatalf("write-only list: %v", err)
+	}
+	reply, err := s.ReplyCommentThread(ctx, b, ref, thread.ID, domain.ReplyInput{RequestID: uuid.New(), Body: "I can revise it"})
+	if err != nil || reply.AuthorKind != domain.PrincipalAgent {
+		t.Fatalf("reply: %+v %v", reply, err)
+	}
+	if _, err := s.EditCommentMessage(ctx, a, ref, thread.ID, reply.ID, domain.CommentEditInput{RequestID: uuid.New(), ExpectedRevision: 1, Body: "Impersonate"}); err != domain.ErrAccessDenied {
+		t.Fatalf("cross-agent edit: %v", err)
+	}
+	edited, err := s.EditCommentMessage(ctx, b, ref, thread.ID, reply.ID, domain.CommentEditInput{RequestID: uuid.New(), ExpectedRevision: 1, Body: "Revised"})
+	if err != nil || edited.Revision != 2 {
+		t.Fatalf("edit: %+v %v", edited, err)
+	}
+	if _, err := s.EditCommentMessage(ctx, b, ref, thread.ID, reply.ID, domain.CommentEditInput{RequestID: uuid.New(), ExpectedRevision: 1, Body: "Stale"}); err != domain.ErrRevisionConflict {
+		t.Fatalf("revision conflict: %v", err)
+	}
+	if _, err := s.DeleteCommentMessage(ctx, b, ref, thread.ID, reply.ID, domain.RevisionInput{RequestID: uuid.New(), ExpectedRevision: 2}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	resolved := true
+	updated, err := s.SetCommentThreadResolved(ctx, a, ref, thread.ID, domain.ThreadEditInput{RequestID: uuid.New(), ExpectedRevision: 1, Resolved: &resolved})
+	if err != nil || updated.Status != domain.CommentStatusResolved {
+		t.Fatalf("resolve: %+v %v", updated, err)
+	}
+	page, err := s.ListCommentThreads(ctx, reader, ref, "", 50)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != thread.ID {
+		t.Fatalf("list: %+v %v", page, err)
+	}
+	loaded, err := s.GetCommentThread(ctx, b, ref, thread.ID, "", 50)
+	if err != nil || len(loaded.Messages) != 2 || loaded.Messages[1].DeletedAt == nil {
+		t.Fatalf("get: %+v %v", loaded, err)
+	}
+	if _, err := s.ListCommentThreads(ctx, a, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: uuid.New()}, "", 50); err != domain.ErrInaccessible {
+		t.Fatalf("target: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET comments_enabled=FALSE WHERE workspace_id=?", ref.WorkspaceID)
+	if _, err := s.ListCommentThreads(ctx, reader, ref, "", 50); err != domain.ErrFeatureDisabled {
+		t.Fatalf("disabled: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET comments_enabled=TRUE WHERE workspace_id=?", ref.WorkspaceID)
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, uuid.MustParse(b.GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetCommentThread(ctx, b, ref, thread.ID, "", 50); err != domain.ErrAgentCredential {
+		t.Fatalf("revoked: %v", err)
+	}
+	var actorKinds []string
+	if err := r.db.Raw("SELECT actor_kind FROM workspace_events WHERE workspace_id=? AND kind LIKE 'comment.%' ORDER BY id", ref.WorkspaceID).Scan(&actorKinds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(actorKinds) < 4 {
+		t.Fatalf("missing comment events: %v", actorKinds)
+	}
+	for _, kind := range actorKinds {
+		if kind != "agent" {
+			t.Fatalf("wrong event actor: %v", actorKinds)
+		}
+	}
+}
+func TestAgentCommentProjectionBound(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET comments_enabled=TRUE WHERE workspace_id=?", ref.WorkspaceID)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeCommentRead, domain.ScopeCommentWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.CreateCommentThread(ctx, p, ref, domain.CreateThreadInput{RequestID: uuid.New(), Anchor: domain.CommentAnchor{X: 1, Y: 1}, Body: "Start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		mustExec(t, r.db, "INSERT INTO comments(id,workspace_id,scene_id,thread_id,author_kind,author_id,author_name,body) VALUES (?,?,?,?,'agent',?,'Agent',?)", uuid.New(), ref.WorkspaceID, ref.SceneID, thread.ID, p.ID, strings.Repeat("💡", 4000))
+	}
+	if _, err := s.GetCommentThread(ctx, p, ref, thread.ID, "", 50); err != domain.ErrAgentProjection {
+		t.Fatalf("oversized projection: %v", err)
+	}
+	if one, err := s.GetCommentThread(ctx, p, ref, thread.ID, "", 1); err != nil || len(one.Messages) != 1 {
+		t.Fatalf("bounded page: %+v %v", one, err)
+	}
+	if page, err := s.ListCommentThreads(ctx, p, ref, "", 50); err != nil || len(page.Items) != 1 || len(page.Items[0].Messages) != 0 {
+		t.Fatalf("metadata page: %+v %v", page, err)
 	}
 }
 func TestAgentFolderManagement(t *testing.T) {

@@ -278,6 +278,40 @@ test('two agents manage folders and two fresh dashboards load the same tree', as
   } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });
 
+test('two agents discuss one scene and two fresh browsers read the thread', async ({ browser, stack }) => {
+  const scene=await stack.scene('Agent comment discussion');
+  const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
+  await stack.pool.query('UPDATE workspace_feature_policies SET comments_enabled=TRUE WHERE workspace_id=$1',[sceneRef.workspaceId]);
+  const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,
+    stack.owner.token,sceneRef.workspaceId,'POST',{scopes:['comment:read','comment:write'],sceneIds:[scene.id]})));
+  const clients=[new Client({name:'comment-agent-a',version:'1'}),new Client({name:'comment-agent-b',version:'1'})];
+  const contexts=[] as Awaited<ReturnType<typeof browser.newContext>>[];
+  try {
+    await Promise.all(clients.map((client,index)=>client.connect(new StreamableHTTPClientTransport(
+      new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[index].key}`}}}))));
+    const before=(await stack.pool.query('SELECT content,content_version FROM scenes WHERE id=$1',[scene.id])).rows[0];
+    const created=await call(clients[0],'create_comment_thread',{
+      ...sceneRef,requestId:randomUUID(),anchor:{x:10,y:20},body:'Agent A reviewed this scene',
+    });
+    expect(created).toMatchObject({creatorKind:'agent',creatorName:'Agent',revision:'1'});
+    const reply=await call(clients[1],'reply_comment_thread',{
+      ...sceneRef,threadId:created.id,requestId:randomUUID(),body:'Agent B suggests a change',
+    });
+    expect(reply).toMatchObject({authorKind:'agent',authorName:'Agent'});
+    const after=(await stack.pool.query('SELECT content,content_version FROM scenes WHERE id=$1',[scene.id])).rows[0];
+    expect(after).toEqual(before);
+    contexts.push(await browser.newContext(),await browser.newContext());
+    const pages=await Promise.all(contexts.map(context=>context.newPage()));
+    await Promise.all([openScene(pages[0],stack,scene),openScene(pages[1],stack,scene,stack.editor)]);
+    for(const page of pages){
+      await page.getByRole('button',{name:'Open comments'}).click();
+      await expect(page.getByText('Agent A reviewed this scene')).toBeVisible();
+      await expect(page.getByText('Agent B suggests a change')).toBeVisible();
+      await expect(page.getByRole('status')).toHaveText('Saved',{timeout:30000});
+    }
+  } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('two agents trash and restore a scene before two browsers reopen it', async ({ browser, stack }) => {
   const scene=await stack.scene('Agent restore scene');
   const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};

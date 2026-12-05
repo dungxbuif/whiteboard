@@ -278,6 +278,28 @@ func (r *CommentRepository) ListThreads(ctx domain.Context, ref domain.SceneRef,
 	return items, nil
 }
 
+// ListThreadSummaries uses the same cursor order as ListThreads without
+// loading up to fifty message bodies for every listed thread.
+func (r *CommentRepository) ListThreadSummaries(ctx domain.Context, ref domain.SceneRef, cursor *uuid.UUID, limit int) ([]domain.CommentThread, error) {
+	db := accessDB(ctx, r.db).Where("workspace_id=? AND scene_id=?", ref.WorkspaceID, ref.SceneID)
+	if cursor != nil {
+		var row commentThreadRow
+		if err := db.Where("id=?", *cursor).First(&row).Error; err != nil {
+			return nil, accessError(err)
+		}
+		db = accessDB(ctx, r.db).Where("workspace_id=? AND scene_id=? AND (created_at,id) < (?,?)", ref.WorkspaceID, ref.SceneID, row.CreatedAt, row.ID)
+	}
+	rows := []commentThreadRow{}
+	if err := db.Order("created_at DESC,id DESC").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	items := make([]domain.CommentThread, len(rows))
+	for i, row := range rows {
+		items[i] = threadFromRow(row)
+	}
+	return items, nil
+}
+
 func (r *CommentRepository) RecentWrites(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, since time.Time) (int, error) {
 	var count int64
 	err := accessDB(ctx, r.db).Table("feature_mutation_receipts").Where("workspace_id=? AND scene_id=? AND principal_kind=? AND principal_id=? AND action IN ? AND created_at>=?", ref.WorkspaceID, ref.SceneID, principal.Kind, principal.ID, []domain.FeatureAction{domain.FeatureCommentRead, domain.FeatureCommentWrite}, since).Count(&count).Error
@@ -285,6 +307,9 @@ func (r *CommentRepository) RecentWrites(ctx domain.Context, principal domain.Pr
 }
 
 func (r *CommentRepository) DisplayName(ctx domain.Context, principal domain.Principal) (string, error) {
+	if principal.Kind == domain.PrincipalAgent && principal.UserID == nil {
+		return "Agent", nil
+	}
 	if principal.Kind == domain.PrincipalPublic {
 		if principal.DisplayName == "" {
 			return "", domain.ErrAccessDenied
