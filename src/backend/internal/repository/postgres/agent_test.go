@@ -160,6 +160,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(memberMigration))
+	memberManageMigration, e := os.ReadFile("../../../migrations/000050_agent_member_manage.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(memberManageMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -2460,6 +2465,77 @@ func TestAgentWorkspaceMemberRoster(t *testing.T) {
 	}
 	if err := r.db.Exec(string(down)).Error; err == nil {
 		t.Fatal("downgrade discarded member-read audit")
+	}
+}
+
+func TestAgentWorkspaceMemberManagement(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	member := uuid.New()
+	mustExec(t, r.db, "INSERT INTO users(id,email,name) VALUES (?,?,?)", member, member.String()+"@example.test", "Member")
+	mustExec(t, r.db, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')", ref.WorkspaceID, member)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceMembersManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.SetWorkspaceMemberRole(ctx, p, ref.WorkspaceID, member, domain.WorkspaceRoleEditor)
+	if err != nil || result.Role != domain.WorkspaceRoleEditor {
+		t.Fatalf("set member: %+v %v", result, err)
+	}
+	repeat, err := s.SetWorkspaceMemberRole(ctx, p, ref.WorkspaceID, member, domain.WorkspaceRoleEditor)
+	if err != nil || repeat != result {
+		t.Fatalf("repeat member role: %+v %v", repeat, err)
+	}
+	var role string
+	if err := r.db.Raw("SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, member).Scan(&role).Error; err != nil || role != "editor" {
+		t.Fatalf("role not persisted: %s %v", role, err)
+	}
+	if _, err := s.SetWorkspaceMemberRole(ctx, p, ref.WorkspaceID, owner, domain.WorkspaceRoleViewer); !errors.Is(err, domain.ErrOwnerProtected) {
+		t.Fatalf("owner demotion: %v", err)
+	}
+	if _, err := s.RemoveWorkspaceMember(ctx, p, ref.WorkspaceID, owner); !errors.Is(err, domain.ErrOwnerProtected) {
+		t.Fatalf("owner removal: %v", err)
+	}
+	if _, err := s.SetWorkspaceMemberRole(ctx, p, ref.WorkspaceID, member, domain.WorkspaceRoleOwner); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("invalid role: %v", err)
+	}
+	if _, err := s.SetWorkspaceMemberRole(ctx, p, uuid.New(), member, domain.WorkspaceRoleViewer); err == nil {
+		t.Fatal("foreign workspace mutation")
+	}
+	if _, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceMembersManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}}); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("targeted manage key: %v", err)
+	}
+	read, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp, _ := s.AuthenticateAgent(ctx, read.Key)
+	if _, err := s.RemoveWorkspaceMember(ctx, rp, ref.WorkspaceID, member); err == nil {
+		t.Fatal("read key removed member")
+	}
+	removed, err := s.RemoveWorkspaceMember(ctx, p, ref.WorkspaceID, member)
+	if err != nil || !removed.Removed {
+		t.Fatalf("remove member: %+v %v", removed, err)
+	}
+	if _, err := s.RemoveWorkspaceMember(ctx, p, ref.WorkspaceID, member); err == nil {
+		t.Fatal("repeat remove should report missing member")
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetWorkspaceMemberRole(ctx, p, ref.WorkspaceID, member, domain.WorkspaceRoleViewer); err == nil {
+		t.Fatal("revoked key changed member")
+	}
+	down, err := os.ReadFile("../../../migrations/000050_agent_member_manage.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded member-management audit")
 	}
 }
 

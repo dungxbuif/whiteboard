@@ -313,6 +313,50 @@ func (h *AgentHandler) Routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSONResponse(w, 200, out)
 	})
+	r.Put("/workspaces/{workspaceId}/members/{userId}/role", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+		if err != nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			Role domain.WorkspaceRole `json:"role"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		out, err := h.agents.SetWorkspaceMemberRole(r.Context(), agentPrincipal(r), ref.WorkspaceID, userID, in.Role)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, 200, out)
+	})
+	r.Post("/workspaces/{workspaceId}/members/{userId}/remove", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+		if err != nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, err := h.agents.RemoveWorkspaceMember(r.Context(), agentPrincipal(r), ref.WorkspaceID, userID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, 200, out)
+	})
 	r.Get("/workspaces/{workspaceId}/collections", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil {

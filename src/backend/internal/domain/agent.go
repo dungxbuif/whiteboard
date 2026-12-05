@@ -14,21 +14,22 @@ var ErrAgentDuplicateInProgress = errors.New("agent scene duplicate in progress"
 var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 
 const (
-	ScopeWorkspaceRead    = "workspace:read"
-	ScopeCollectionRead   = "collection:read"
-	ScopeCollectionManage = "collection:manage"
-	ScopeFolderManage     = "folder:manage"
-	ScopeCommentRead      = "comment:read"
-	ScopeCommentWrite     = "comment:write"
-	ScopeSceneRead        = "scene:read"
-	ScopeSceneCreate      = "scene:create"
-	ScopeSceneWrite       = "scene:write"
-	ScopeSceneMove        = "scene:move"
-	ScopeSceneManage      = "scene:manage"
-	ScopeSceneTrash       = "scene:trash"
-	ScopeSceneExport      = "scene:export"
-	ScopeSceneDuplicate   = "scene:duplicate"
-	ScopeSceneShare       = "scene:share"
+	ScopeWorkspaceRead          = "workspace:read"
+	ScopeWorkspaceMembersManage = "workspace:members:manage"
+	ScopeCollectionRead         = "collection:read"
+	ScopeCollectionManage       = "collection:manage"
+	ScopeFolderManage           = "folder:manage"
+	ScopeCommentRead            = "comment:read"
+	ScopeCommentWrite           = "comment:write"
+	ScopeSceneRead              = "scene:read"
+	ScopeSceneCreate            = "scene:create"
+	ScopeSceneWrite             = "scene:write"
+	ScopeSceneMove              = "scene:move"
+	ScopeSceneManage            = "scene:manage"
+	ScopeSceneTrash             = "scene:trash"
+	ScopeSceneExport            = "scene:export"
+	ScopeSceneDuplicate         = "scene:duplicate"
+	ScopeSceneShare             = "scene:share"
 )
 
 type AgentTargets struct {
@@ -52,6 +53,16 @@ type KeyOnce struct {
 type AgentPage[T any] struct {
 	Items      []T    `json:"items"`
 	NextCursor string `json:"nextCursor,omitempty"`
+}
+type AgentMemberRoleResult struct {
+	WorkspaceID uuid.UUID     `json:"workspaceId"`
+	UserID      uuid.UUID     `json:"userId"`
+	Role        WorkspaceRole `json:"role"`
+}
+type AgentMemberRemovalResult struct {
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	UserID      uuid.UUID `json:"userId"`
+	Removed     bool      `json:"removed"`
 }
 type AgentWorkspace struct {
 	ID   uuid.UUID `json:"id"`

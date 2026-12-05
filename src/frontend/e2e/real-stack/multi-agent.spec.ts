@@ -11,6 +11,33 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { ...JSON.parse((result.content as { text: string }[])[0].text), callId };
 }
 
+test('two member agents update the owner roster and an active editor browser',async({browser,stack})=>{
+ const scene=await stack.scene('Member authority browser scene');
+ const workspaceId=stack.owner.workspaceId,userId=stack.editor.id;
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['workspace:members:manage']})));
+ const clients=keys.map((_,i)=>new Client({name:`member-agent-${i}`,version:'1'}));
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const owner=await contexts[0].newPage(),editor=await contexts[1].newPage();
+  await login(owner,stack);
+  await owner.goto(stack.baseURL+'/w/'+workspaceId+'/settings/members');
+  await expect(owner.getByLabel(`Role for ${userId}`)).toHaveValue('editor');
+  await openScene(editor,stack,scene,stack.editor);
+  expect(await call(clients[0],'set_member_role',{workspaceId,userId,role:'viewer'})).toMatchObject({userId,role:'viewer'});
+  await owner.reload();await expect(owner.getByLabel(`Role for ${userId}`)).toHaveValue('viewer');
+  await editor.reload();await expect(editor.getByTitle('Rectangle — R or 2',{exact:true})).toHaveCount(0);
+  expect(await call(clients[1],'set_member_role',{workspaceId,userId,role:'editor'})).toMatchObject({userId,role:'editor'});
+  await owner.reload();await expect(owner.getByLabel(`Role for ${userId}`)).toHaveValue('editor');
+  await editor.reload();await expect(editor.getByRole('status')).toHaveText('Saved');
+  expect(await call(clients[0],'remove_member',{workspaceId,userId})).toMatchObject({userId,removed:true});
+  await owner.reload();await expect(owner.getByLabel(`Role for ${userId}`)).toHaveCount(0);
+  expect((await stack.request('/scenes/'+scene.id,stack.editor.token,workspaceId)).status).toBe(404);
+  const audits=(await stack.pool.query("SELECT key_id,tool,scope,outcome FROM agent_operation_audit WHERE tool IN ('set_member_role','remove_member')")).rows;
+  expect(audits).toEqual(expect.arrayContaining([{key_id:keys[0].id,tool:'set_member_role',scope:'workspace:members:manage',outcome:'success'},{key_id:keys[1].id,tool:'set_member_role',scope:'workspace:members:manage',outcome:'success'},{key_id:keys[0].id,tool:'remove_member',scope:'workspace:members:manage',outcome:'success'}]));
+ }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('two share agents and fresh owner/guest browsers enforce link revocation', async ({browser,stack})=>{
   const scene=await stack.scene('Agent shared browser scene');
   const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};

@@ -39,7 +39,7 @@ func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRe
 }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeWorkspaceMembersManage, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}
@@ -50,7 +50,7 @@ func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scope
 		}
 		seen[v] = true
 	}
-	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeFolderManage) || slices.Contains(scopes, domain.ScopeCollectionRead) || slices.Contains(scopes, domain.ScopeCollectionManage)) {
+	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeWorkspaceMembersManage) || slices.Contains(scopes, domain.ScopeFolderManage) || slices.Contains(scopes, domain.ScopeCollectionRead) || slices.Contains(scopes, domain.ScopeCollectionManage)) {
 		return out, domain.ErrAgentInput
 	}
 	e := s.access.WithWorkspaceLock(ctx, targets.WorkspaceID, owner, func(ctx domain.Context) error {

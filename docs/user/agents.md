@@ -1,6 +1,6 @@
 # Agent access
 
-Owners can create a workspace-bound bearer key with selected scopes and optional scene targets. Copy the key once; only its SHA-256 digest is stored. Revoking a key or removing/deactivating its owner prevents subsequent requests. Agents can manage scene-wide share links only with `scene:share`; they cannot manage members, workspace permissions or agent keys.
+Owners can create a workspace-bound bearer key with selected scopes and optional scene targets. Copy the key once; only its SHA-256 digest is stored. Revoking a key or removing/deactivating its owner prevents subsequent requests. Agents can manage scene-wide share links only with `scene:share`; member changes require a separate workspace-wide `workspace:members:manage` scope; keys cannot change workspace permissions or other agent keys.
 
 ## Personal agent quick start
 
@@ -27,15 +27,15 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, and `scene:share`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key cannot create arbitrary scenes, read or manage collections, or manage folders. Current owner permissions also apply.
+Scopes are `workspace:read`, `workspace:members:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, and `scene:share`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key cannot create arbitrary scenes, read or manage collections, manage folders or manage members. Current owner permissions also apply.
 
-In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage and scene duplicate. Selecting specific scenes disables workspace-wide collection/folder scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
+In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage, member management and scene duplicate. Selecting specific scenes disables workspace-wide member/collection/folder scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
 
 MCP exposes workspace, shared collection, folder and scene discovery, owner-scoped folder create/rename/move/star/trash/restore, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB. On larger scenes, use `search_scene_content` with a text, type or frame locator; it returns matched native elements without image bytes. The separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **59 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **61 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -43,6 +43,8 @@ This table is the agent-readable inventory of the **59 tools in this local relea
 | `get_workspace` | `workspace:read` | Read workspace ID and name with a workspace-wide key whose creator remains owner. |
 | `get_workspace_policy` | `workspace:read` | Read current feature booleans and decimal revision with the same authority; no provider credentials. |
 | `list_workspace_members` | `workspace:read` | Page up to 50 member IDs, roles and join times. Requires a workspace-wide key whose creator remains owner; no email or identity provider details. |
+| `set_member_role` | `workspace:members:manage` | Set an existing member's role to editor or viewer. Current owner and a workspace-wide key required; owner/self cannot be changed. |
+| `remove_member` | `workspace:members:manage` | Remove an existing non-owner member. A second removal reports not found; list the roster after an uncertain response. |
 | `list_collections` | `collection:read` | Page at most 50 workspace-visible collections by UUID. Private collections are excluded. Requires a workspace-wide key, enabled collections and the key creator's current owner role. |
 | `get_collection` | `collection:read` | Read one workspace-visible collection and at most 100 active scenes. Larger collections return `PROJECTION_TOO_LARGE`; private collections are unavailable. |
 | `create_collection` | `collection:manage` | Create a shared collection with UUID `requestId` and a trimmed name of 1–100 characters. The key creator remains owner; the agent is the recorded actor. |
@@ -117,6 +119,8 @@ Use Streamable HTTP `/mcp` with `Authorization: Bearer <key>` in clients that su
 
 Owner management: GET/POST `/api/v1/workspaces/{id}/agent-keys`, DELETE `/api/v1/workspaces/{id}/agent-keys/{keyId}` using normal login authentication. Creation body: `{ "scopes": ["workspace:read", "scene:read"], "sceneIds": [] }`. Empty sceneIds permits the workspace; an explicit list narrows scene tools. The response `key` is shown once.
 
+To let an agent maintain existing workspace members, create a separate workspace-wide key with `workspace:members:manage` and no scene targets. Use `set_member_role({workspaceId,userId,role:"viewer"})` or `"editor"` to change an existing member's role, and `remove_member({workspaceId,userId})` to remove one. The owner cannot be demoted or removed. A repeated role set converges; after an uncertain removal, read `list_workspace_members` with a `workspace:read` key to check whether the user is still present. These tools do not create invitations or change workspace policy.
+
 To let an agent manage public links for one scene, create a key with `scene:share` and that scene ID in `sceneIds`. Call `list_share_links({sceneRef,limit:50})` for metadata, `create_share_link({sceneRef,requestId,access:"view",allowComments:false,password?,expiresAt?})` to receive a link token, or `revoke_share_link({sceneRef,linkId})` to close it. `access` may be `view` or `edit`; password is 6–72 UTF-8 bytes and `expiresAt` must be a future ISO timestamp. Build the guest URL from your configured public origin as `<public-origin>/p/<token>`. The token is a bearer secret: send the URL to the intended guest through a trusted channel, never in a prompt or log. Retrying the exact create call with the same key and UUID returns the same token while its link is active; changed input returns `REQUEST_ID_REUSED`. After revocation, retrying creation with that request ID returns `NOT_FOUND`; create a new link with a new ID if needed. List never shows raw tokens or password hashes. The key creator must remain workspace owner, and a scene-targeted key cannot operate on other scenes. This is scene-wide sharing; slide-only links and live-presentation invitations use separate controls.
 
 Implementation verification: isolated PostgreSQL tests check scope/target
@@ -165,7 +169,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The local 59-tool MCP candidate now includes scene-wide share links and read-only member roster; member/invitation changes, workspace settings and live presentation controls remain outside its agent contract. See [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The local 61-tool MCP candidate includes scene-wide share links, a bounded member roster, and separately scoped member role/removal. Invitation changes, workspace settings and live presentation controls remain outside its agent contract. See [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

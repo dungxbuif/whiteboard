@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 
 const scopeOptions = [
   ['workspace:read', 'Discover this workspace'],
+  ['workspace:members:manage', 'Manage members'],
   ['collection:read', 'Read shared collections'],
   ['collection:manage', 'Manage shared collections'],
   ['folder:manage', 'Manage folders'],
@@ -21,7 +22,7 @@ const scopeOptions = [
   ['scene:export', 'Export scenes'],
   ['scene:share', 'Manage share links'],
 ] as const;
-const workspaceWideScopes = new Set(['collection:read','collection:manage','folder:manage','scene:create']);
+const workspaceWideScopes = new Set(['workspace:members:manage','collection:read','collection:manage','folder:manage','scene:create']);
 type KeyMetadata = { id: string; scopes: string[]; sceneIds: string[]; createdAt: string; revokedAt: string | null };
 type Props = { workspaceId: string; isOwner: boolean; scenes?: { id: string; title: string }[] };
 
@@ -88,7 +89,7 @@ function AgentKeyEditor({ workspaceId, scenes }: Omit<Props, 'isOwner'>) {
     <Card>
       <CardHeader>
         <CardTitle>Agent keys</CardTitle>
-        <CardDescription>Connect an agent to this workspace with only the access it needs. Share links require their own scope; keys cannot manage members or workspace permissions.</CardDescription>
+        <CardDescription>Connect an agent to this workspace with only the access it needs. Member changes and share links require separate scopes; keys cannot change workspace permissions.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

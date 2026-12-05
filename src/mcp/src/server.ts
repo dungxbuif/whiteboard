@@ -27,6 +27,8 @@ const schemas = {
   get_workspace: z.object({workspaceId:z.uuid()}).strict(),
   get_workspace_policy: z.object({workspaceId:z.uuid()}).strict(),
   list_workspace_members: workspace,
+  set_member_role: z.object({workspaceId:z.uuid(),userId:z.uuid(),role:z.enum(['editor','viewer'])}).strict(),
+  remove_member: z.object({workspaceId:z.uuid(),userId:z.uuid()}).strict(),
   list_collections: workspace,
   get_collection: z.object({workspaceId:z.uuid(),collectionId:z.uuid()}).strict(),
   list_folders: workspace,
@@ -54,6 +56,8 @@ const descriptions = {
   get_workspace: 'Read workspace ID and name. Requires workspace:read, a workspace-wide key and current owner authority.',
   get_workspace_policy: 'Read current feature policy booleans and revision. Requires workspace:read, a workspace-wide key and current owner authority.',
   list_workspace_members: 'Page up to 50 member IDs, roles and join times. Requires workspace:read, a workspace-wide key and current owner authority; no email or identity details.',
+  set_member_role: 'Set an existing editor/viewer member role. Requires workspace:members:manage on a workspace-wide key whose creator remains owner. Owner role is protected.',
+  remove_member: 'Remove an existing non-owner member. Requires workspace:members:manage on a workspace-wide key whose creator remains owner; repeat after removal reports missing.',
   list_collections: 'List workspace-visible collections only. Requires collection:read, a workspace-wide key, enabled collections and current owner authority.',
   get_collection: 'Read a workspace-visible collection and up to 100 scenes. Private collections are unavailable. Requires collection:read and current owner authority.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
@@ -81,7 +85,7 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene'||name==='trash_folder',
+    readOnlyHint: !['set_member_role','remove_member','create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='remove_member'||name==='trash_scene'||name==='trash_folder',
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -122,6 +126,16 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a=schemas.list_workspace_members.parse(args);
             const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/members?${query}`);
+            break;
+          }
+          case 'set_member_role': {
+            const a=schemas.set_member_role.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/members/${a.userId}/role`,'PUT',{role:a.role});
+            break;
+          }
+          case 'remove_member': {
+            const a=schemas.remove_member.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/members/${a.userId}/remove`,'POST');
             break;
           }
           case 'list_collections': {
