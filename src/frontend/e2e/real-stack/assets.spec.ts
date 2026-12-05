@@ -1,5 +1,7 @@
 import { test, expect } from './fixtures';
 import { openScene, elements } from './browser';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTRsAAAAASUVORK5CYII=';
 test('native image clipboard uploads actual Blob bytes; second browser reload fetches scoped S3 object',async({browser,stack},info)=>{
   const scene=await stack.scene();const a=await browser.newContext(),b=await browser.newContext();
@@ -37,3 +39,92 @@ test('real failed signed PUT retains local Blob; fresh compatible capability kee
 async function assertNativeImage(page:import('@playwright/test').Page){
  await expect.poll(async()=>{const screenshot=await page.screenshot();return page.evaluate(async base64=>{const image=new Image();image.src='data:image/png;base64,'+base64;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d')!;context.drawImage(image,0,0);const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;let red=0,blue=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>240&&pixels[i+1]<10&&pixels[i+2]<10)red++;if(pixels[i]<10&&pixels[i+1]<10&&pixels[i+2]>240)blue++;}return red>500&&blue>500;},screenshot.toString('base64'));}).toBe(true);
 }
+
+test('two MCP agents reuse a granted image asset across two browser reloads', async ({ browser, stack }) => {
+  const scene = await stack.scene('Agent image asset');
+  const ref = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = [new Client({ name: 'image-agent-one', version: '1' }), new Client({ name: 'image-agent-two', version: '1' })];
+  const call = async (client: Client, name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    if (result.isError) throw new Error((result.content as { text: string }[])[0].text);
+    return { ...JSON.parse((result.content as { text: string }[])[0].text), callId: result._meta?.agentCallId };
+  };
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    const canvasBox = await owner.locator('canvas').first().boundingBox();
+    await owner.mouse.click(canvasBox!.x + 300, canvasBox!.y + 200);
+    await owner.evaluate(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 40;
+      const context = canvas.getContext('2d')!; context.fillStyle = '#ff0000'; context.fillRect(0, 0, 32, 40);
+      context.fillStyle = '#0000ff'; context.fillRect(32, 0, 32, 40);
+      const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'));
+      const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'agent-asset.png', { type: 'image/png' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }));
+    });
+    await expect.poll(async () => (await elements(owner)).filter((item: any) => item.type === 'image' && !item.isDeleted).length,
+      { timeout: 15_000 }).toBe(1);
+    await expect(owner.getByRole('status')).toHaveText('Saved', { timeout: 20_000 });
+    await expect.poll(async () => (await elements(editor)).filter((item: any) => item.type === 'image' && !item.isDeleted).length).toBe(1);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const before = await call(clients[0], 'get_scene', ref);
+    const original = before.content.elements.find((item: any) => item.type === 'image' && !item.isDeleted);
+    expect(original.fileId).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(before.content.files[original.fileId]).toBeTruthy();
+    const duplicate = { ...original, id: 'agent-granted-image', x: original.x + 150, index: null,
+      version: 1, versionNonce: 1, updated: 1 };
+    const added = await call(clients[0], 'add_elements', {
+      sceneRef: ref, requestId: 'agent-image-add', expectedSequence: before.sequence, elements: [duplicate],
+    });
+    expect(added.createdIds).toEqual(['agent-granted-image']);
+    expect(added.receipt.sequence).toBe((BigInt(before.sequence) + 1n).toString());
+    const after = await call(clients[1], 'get_scene', ref);
+    expect(after.content.elements.find((item: any) => item.id === duplicate.id)?.fileId).toBe(original.fileId);
+    await expect(call(clients[1], 'add_elements', {
+      sceneRef: ref, requestId: 'agent-image-missing-file', expectedSequence: after.sequence,
+      elements: [{ ...duplicate, id: 'agent-image-invalid', fileId: 'missing-asset' }],
+    })).rejects.toThrow('INVALID_UPDATE');
+    expect((await call(clients[1], 'get_scene', ref)).sequence).toBe(after.sequence);
+    const patched = await call(clients[1], 'patch_elements', {
+      sceneRef: ref, requestId: 'agent-image-patch', expectedSequence: after.sequence,
+      patches: [{ id: duplicate.id, fields: { x: duplicate.x + 20 } }],
+    });
+    const selected = (items: any[]) => items.filter(item => item.type === 'image' && !item.isDeleted)
+      .map(item => ({ id: item.id, fileId: item.fileId, x: item.x })).sort((a, b) => a.id.localeCompare(b.id));
+    const authoritative = selected((await call(clients[0], 'get_scene', ref)).content.elements);
+    expect(authoritative).toHaveLength(2);
+    expect(authoritative.find((item: any) => item.id === duplicate.id)?.x).toBe(duplicate.x + 20);
+    for (const page of [owner, editor]) {
+      await expect.poll(async () => selected(await elements(page))).toEqual(authoritative);
+      await page.reload();
+      await expect(page.getByRole('status')).toHaveText('Saved', { timeout: 30_000 });
+      await expect.poll(async () => selected(await elements(page))).toEqual(authoritative);
+    }
+    const assetRows = (await stack.pool.query('SELECT file_id,byte_size,mime_type FROM scene_assets WHERE scene_id=$1', [scene.id])).rows;
+    expect(assetRows).toHaveLength(1);
+    expect(assetRows[0].file_id).toBe(original.fileId);
+    const view = await stack.json('/assets/presign-view', stack.editor.token, stack.owner.workspaceId, 'POST',
+      { sceneId: scene.id, fileIds: [original.fileId] });
+    const response = await fetch(view.urls[original.fileId].viewUrl);
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(bytes.length).toBe(Number(assetRows[0].byte_size));
+    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(bytes.readUInt32BE(16)).toBe(64);
+    expect(bytes.readUInt32BE(20)).toBe(40);
+    for (const [write, key, tool, requestId] of [[added, keys[0], 'add_elements', 'agent-image-add'],
+      [patched, keys[1], 'patch_elements', 'agent-image-patch']] as const) {
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [write.callId, scene.id])).rows).toEqual([{ key_id: key.id, tool, outcome: 'success' }]);
+      expect((await stack.pool.query('SELECT principal_type,principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+        [scene.id, requestId])).rows).toEqual([{ principal_type: 'agent', principal_id: `agent:${key.id}`, sequence: write.receipt.sequence }]);
+    }
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'agent-image-missing-file'])).rows[0].count).toBe(0);
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
