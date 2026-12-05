@@ -1,8 +1,11 @@
 # MCP live scene tools
 
-Status: collaboration v2 is deployed on VM100. Public MCP authentication,
-discovery, workspace/scene reads and revoked-key rejection pass; native
-production write/export remains a final release canary.
+Release-candidate addition: `add_elements({sceneRef,requestId,expectedSequence,elements})` adds 1–100 complete native shapes, text and frames with `scene:write`. Read the authenticated `whiteboard://elements/<type>` schema resources and `whiteboard://elements/frame-child-example` before constructing elements. Obtain the decimal `expectedSequence` from `get_scene` (`scene:read`), submit one batch, then use the returned receipt and `createdIds`. `type: "frame"` becomes a slide; `magicframe` does not. The writer preserves the existing visible slide order, even when the old saved order was absent or incomplete, before appending new frames. On `CONFLICT`, read again and submit a new request ID; if the outcome is uncertain, retry the exact prior arguments. The command limit is 1 MiB, IDs must be unique and absent from the scene, and images need existing authorized assets.
+
+Status: collaboration v2 is deployed on VM100. The 2026-10-19 public HTTPS
+release checklist records MCP authentication, discovery, read/write/export and
+revoked-key denial passing for that baseline. Owner-supplied external-agent
+acceptance and proposed new tools remain open.
 
 ## Personal agent quick start
 
@@ -41,8 +44,9 @@ Do not put a key in a URL, source file, prompt, or logs.
 Read the human agent guide for setup, scopes, audit retention and failure
 handling. Real MCP → Go → Node → PostgreSQL integration, live socket
 convergence, restart, native browser IDs, rendered export and revoked downloads
-pass locally. VM100 authentication/read/revocation verification also passes;
-native production write/export remains a release gate.
+pass locally. The 2026-10-19 public HTTPS release checklist also records native
+MCP write/export passing on VM100; the owner-supplied agent and future tools
+need separate acceptance.
 
 ## Export a scene
 

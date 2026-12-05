@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_scenes", "get_scene", "create_scene", "generate_diagram", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene"}
+var agentAuditTools = []string{"list_workspaces", "list_scenes", "get_scene", "create_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -150,7 +150,7 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneRead
 	case "create_scene":
 		return domain.ScopeSceneCreate
-	case "generate_diagram", "patch_elements", "delete_elements":
+	case "generate_diagram", "add_elements", "patch_elements", "delete_elements":
 		return domain.ScopeSceneWrite
 	case "export_scene":
 		return domain.ScopeSceneExport

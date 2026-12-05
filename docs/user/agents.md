@@ -29,7 +29,32 @@ must never be placed in a URL, source file, prompt, or chat transcript.
 
 Scopes are `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:trash`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes. Current owner permissions also apply.
 
-MCP exposes `list_workspaces`, `list_scenes`, `get_scene`, `create_scene`, native diagram discovery/validation, `generate_diagram`, `patch_elements`, `delete_elements`, and `get_scene_activity`. Lists return at most 50 results and a cursor, without global totals. Scene projection returns at most 500 elements and 256 KiB. Oversized projection is rejected rather than silently truncated.
+MCP exposes `list_workspaces`, `list_scenes`, `get_scene`, `create_scene`, native diagram discovery/validation, `generate_diagram`, `add_elements`, `patch_elements`, `delete_elements`, and `get_scene_activity`. Lists return at most 50 results and a cursor, without global totals. Scene projection returns at most 500 elements and 256 KiB. Oversized projection is rejected rather than silently truncated.
+
+### Current tool catalog
+
+This table is the agent-readable inventory of the **14 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+
+| Tool | Required key scope | Purpose |
+| --- | --- | --- |
+| `list_workspaces` | `workspace:read` | Discover workspaces allowed by the key. |
+| `list_scenes` | `scene:read` | Page scene metadata within an allowed workspace. |
+| `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
+| `create_scene` | `scene:create` | Create an empty scene with a workspace-wide key. Creation is not automatically idempotent. |
+| `list_diagram_types` | none beyond authentication | Discover supported native diagram presets. |
+| `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
+| `validate_diagram` | none beyond authentication | Validate typed preset input without writing. |
+| `compile_mermaid` | none beyond authentication | Compile the documented Mermaid subset to editable elements without writing. |
+| `generate_diagram` | `scene:write` when saving | Compile a preset and commit it with an exact sequence; `dryRun` only previews. |
+| `add_elements` | `scene:write` | Add 1–100 complete native elements in one durable mutation, including frames and children. |
+| `patch_elements` | `scene:write` | Update named fields of existing element IDs. |
+| `delete_elements` | `scene:write` | Tombstone existing element IDs. |
+| `get_scene_activity` | `scene:read` | Page bounded, redacted committed activity. |
+| `export_scene` | `scene:export` | Export the current scene as JSON, SVG or PNG through a short-lived authenticated artifact URL. |
+
+For two agents, issue **two different keys** with the least scopes and scene targets they need. Each agent should retain its own key, request IDs and observed sequence. On `CONFLICT`, refresh with `get_scene` using a read-scoped key, inspect the new scene, then submit a deliberate new mutation with a new request ID and current sequence. If a response is uncertain, retry only the **same** mutation bytes and request ID; changing the body while keeping that ID is rejected. Revoking one key should stop only that agent's future calls. Browser edits use the same durable scene and may advance the sequence between an agent's read and write.
+
+To draw a slide, call `get_scene` with a read-scoped key to obtain its `sequence`. Read `whiteboard://elements/frame`, `whiteboard://elements/rectangle` and `whiteboard://elements/frame-child-example` for complete element schemas and an example. Submit `add_elements` with `sceneRef`, a stable `requestId`, `expectedSequence` and `elements`. IDs must be unique and unused; a child may reference a frame created in the same batch. A native element with `type: "frame"` becomes a slide; `magicframe` remains an element but does not appear in the slide navigator. Before appending a new frame, the writer saves the existing visible frame order if an older scene had no or only partial saved order. The command is limited to 1 MiB; an image needs an existing authorized asset reference. A write-only key needs the sequence supplied separately. On `CONFLICT`, refresh the scene and use a new request ID; on an uncertain result, retry the identical request.
 
 Use Streamable HTTP `/mcp` with `Authorization: Bearer <key>` in clients that support explicit headers. For stdio clients, run the remote adapter with `WHITEBOARD_API_URL`, `WHITEBOARD_PUBLIC_URL` and `WHITEBOARD_AGENT_KEY` in protected client environment/configuration. It does not start a database. Keep credentials out of arguments, URLs, logs, and source control. This is PAT-compatible access; OAuth discovery and PKCE are a separate extension, not implemented OAuth compliance.
 
@@ -41,9 +66,11 @@ revocation. Real MCP HTTP and stdio tests check initialization, tool discovery,
 authentication on each call, origin validation, principal-bound sessions and
 bounded tenant-filtered pagination. Owner dashboard routing and local
 MCP-to-browser mutation/export acceptance passes locally. The production HTTP
-adapter authenticates and exposes the expected 13 tools; public workspace and
-scene reads pass with a short-lived key, and the revoked key returns HTTP 401.
-Native production write/export remains a final release canary.
+adapter authenticates and exposes the expected 13 tools. The 2026-10-19
+Collaboration v2 public HTTPS release checklist records native MCP read/write/
+export and revoked-key denial as passing. The newer owner goal still needs
+acceptance with the owner-supplied external agent and the proposed new tools;
+the historical canary does not prove those additions.
 
 
 ### Remote stdio setup
@@ -58,8 +85,9 @@ dedicated tools. Export uses its independent scope and separately authorized
 projection; rendering and downloads use the bounded export service described
 below. A projection error means the scene is too large for this discovery
 response; it is not a partial or empty scene. Dashboard route integration is
-implemented and deployed on VM100. Production native write/export remains a
-final release canary.
+implemented and deployed on VM100. The 2026-10-19 release checklist records
+production native write/export passing for that baseline; external-agent and
+new-tool acceptance remain open.
 
 `get_scene` returns the live durable projection with `sequence`, `documentId`, `stateVector` and `content`. The sequence is a decimal string and is independent of the older materialized `contentVersion`. If the durable service is unavailable, reads fail; they do not substitute a potentially stale snapshot.
 
@@ -77,6 +105,24 @@ If the initial journal write fails, the tool returns `AUDIT_UNAVAILABLE` without
 Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepare native editable diagrams. Create an empty scene with `create_scene` if needed, then call `generate_diagram` with its `sceneRef`, preset/data, stable `instanceId`, stable `requestId` and decimal `expectedSequence`. New empty scenes start at sequence `"0"`. `dryRun:true` compiles a preview without saving. `get_scene` returns the current durable sequence; write scope does not imply read scope. A write-only key can use a revision supplied by the user.
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
+
+When moving a frame through MCP, patching only the frame's `x/y` **does not move its children**. Read the frame and all descendant elements, calculate the same coordinate delta for each, and send their `x/y` patches together in one `patch_elements` call with the current sequence. The native editor moves frame children when a person drags the frame; MCP currently exposes field patches, not a group-transform tool. Respect the 500-patch limit and refresh on `CONFLICT` before recalculating.
+
+For example, if a frame is at `(0, 0)` and its child is at `(60, 60)`, moving both by `(100, 50)` uses one call:
+
+```json
+{
+  "sceneRef": { "workspaceId": "<workspace UUID>", "sceneId": "<scene UUID>" },
+  "requestId": "move-frame-001",
+  "expectedSequence": "42",
+  "patches": [
+    { "id": "frame-a", "fields": { "x": 100, "y": 50 } },
+    { "id": "child-a", "fields": { "x": 160, "y": 110 } }
+  ]
+}
+```
+
+For nested frames, follow `frameId` recursively and include each live descendant once. Calculate coordinates from the latest `get_scene` response; if it is too large to project or the group exceeds the patch limit, stop and use a reviewed group-transform workflow. A local two-agent/two-browser test covers simple nested frames, conflict/retry and audit, but bound arrows crossing a frame boundary need separate geometry acceptance.
 
 Verification uses real MCP calls, Go authorization/audit, Node private ingress, PostgreSQL and a live WebSocket replica. It covers retry receipts, conflicts, tombstones, preserved human fields, scoped reads/export, activity pages and restart. Browser visual acceptance and deployment remain separate programme gates.
 
@@ -98,6 +144,6 @@ Do not share the bearer key. A URL without authentication will not download the 
 
 Stdio forwards exports to authenticated `POST /mcp/exports` at `WHITEBOARD_PUBLIC_URL`; the HTTP service returns its temporary download URL. When Go is served through the frontend reverse proxy, set both URL variables to that public origin; otherwise keep the separately configured trusted HTTPS API origin. HTTP deployment may set `WHITEBOARD_API_URL` to private Go, but must set `WHITEBOARD_PUBLIC_URL` to the frontend origin serving scene and `/mcp` routes. No internal service secrets are required by clients.
 
-Rendering is bounded to 10 seconds, 50,000 input characters, 500 nodes/1,000 edges, 4,096 pixels per axis and 20 MiB per artifact. PNG/JPEG/GIF/WebP assets are embedded after authorization; unsupported legacy SVG/AVIF, missing images or excessive dimensions fail explicitly. Shrink the scene or split a large diagram before retrying a limit error. A busy renderer asks you to retry after the active job. Generated elements always remain native; raster output is only the explicitly requested PNG export.
+Rendering is bounded to 10 seconds, 50,000 input characters, 500 nodes/1,000 edges, 4,096 pixels per axis and 20 MiB per artifact. PNG/JPEG/GIF/WebP assets are embedded after authorization; unsupported legacy SVG/AVIF, missing images or excessive dimensions fail explicitly. Shrink the scene or split a large diagram before retrying a limit error. `RENDER_BUSY` means the single renderer is occupied **before this diagram write was submitted**: wait briefly, then retry the same request ID and exact arguments. If the retry returns `CONFLICT`, refresh the scene sequence and deliberately submit a new request. Generated elements always remain native; raster output is only the explicitly requested PNG export.
 
 Render timeouts terminate the job's browser and worker. The adapter removes temporary browser files before admitting another job. If cleanup itself fails, that renderer remains unavailable until the service operator restarts it; do not keep retrying a cleanup failure.
