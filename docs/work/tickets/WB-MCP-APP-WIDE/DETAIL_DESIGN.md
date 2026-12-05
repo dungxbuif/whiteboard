@@ -1,6 +1,6 @@
 # App-wide MCP control: capability gap
 
-Status: in_progress (folder discovery implemented on this branch; remaining app-wide groups open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
+Status: in_progress (folder discovery and scene move implemented on this branch; remaining app-wide groups open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
 
 The preceding MCP baseline has 14 tools centered on workspace/scene listing, scene creation, native drawing, activity and export. The browser app also manages workspace membership, folders, scene moves/trash, collections, sharing, comments, versions, presentation and settings. These actions do not all have agent MCP tools today. Do not describe the current catalog as full-app control.
 
@@ -13,8 +13,8 @@ The preceding `src/mcp/src/server.ts` baseline exposes 14 tools; its four top-le
 | Group | Human app surface observed in router/Plus audit | Agent MCP today | Next API/tool boundary |
 | --- | --- | --- | --- |
 | Workspace discovery | list, rename, policy, member roster | list only | Read workspace detail/policy under `workspace:read`; mutations need a distinct owner-only admin scope. |
-| Folders and navigation | list/create/rename/move/restore/star/trash | none | Add folder read/list with workspace-wide key; then explicit folder management scope and audited idempotent mutations. Scene-targeted keys must not infer folder-wide access. |
-| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get | Use existing `scene:move` and `scene:trash` only where authorized by `AgentService`; add explicit metadata operations and receipts. |
+| Folders and navigation | list/create/rename/move/restore/star/trash | list | Add explicit folder management scope and audited idempotent mutations. Scene-targeted keys must not infer folder-wide access. |
+| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get/move | Use existing `scene:move` and `scene:trash` only where authorized by `AgentService`; add explicit metadata operations and receipts. |
 | Scene content | native editor, typed diagrams, images, undo | get, generate, add/patch/delete, export | Fix bound-text order first; add binding-aware transform and authorized image upload; keep exact sequence fencing. |
 | Presentation | frames, order, live host/guest controls, slide links | frame elements only | Separate saved slide composition from ephemeral host control; do not grant live host powers to a scene-write key. |
 | Collections/libraries | workspace/private collections and libraries | none | Preserve private versus workspace authority; create separate collection/library scopes and revisioned mutations. |
@@ -38,3 +38,7 @@ For each group, compare the tool list with actual Go routes and frontend actions
 ## Implemented first slice
 
 `list_folders` pages folder ID, workspace ID, parent ID and name with a UUID cursor and 50-row maximum. Go agent bearer authority requires `workspace:read` on a workspace-wide key and denies scene-targeted keys. Migration `000031` extends the operation-audit tool constraint; no application data table or key scope changes. MCP exposes the same bounded read tool, with Go and adapter audit. Remaining groups above are open.
+
+## Scene move slice decision (2026-12-05)
+
+Add `move_scene` with `{workspaceId,sceneId,folderId}`. `folderId` is a UUID or explicit `null` for the workspace root. The operation requires the existing `scene:move` scope, target membership, and current edit authority on the scene; a scene-targeted key may move only its allowed scene. Run under the existing audited workspace transaction and call `SceneUsecase.Update` with content and title absent, so its folder ownership check remains authoritative. Return only the updated scene/folder IDs, never the document. The operation sets an absolute destination: repeating the same call converges to the same folder, though audit and `updatedAt` can advance. No new key scope is introduced. Migration `000032` adds the Go audit tool value. Test null/root, valid folder, foreign folder denial, scene-targeted denial and two-key MCP calls.

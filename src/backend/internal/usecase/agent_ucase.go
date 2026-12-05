@@ -13,11 +13,13 @@ import (
 type AgentService struct {
 	repo   domain.AgentRepository
 	access domain.AccessService
+	scenes domain.SceneUsecase
 }
 
 func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *AgentService {
-	return &AgentService{repo, access}
+	return &AgentService{repo: repo, access: access}
 }
+func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase) { s.scenes = scenes }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
 	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneTrash, domain.ScopeSceneExport}
@@ -210,6 +212,31 @@ func (s *AgentService) RequireScope(ctx domain.Context, p domain.Principal, ref 
 	}
 	_, e = s.access.Resolve(ctx, domain.UserPrincipal(k.OwnerID), ref)
 	return e
+}
+func (s *AgentService) moveScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, folderID *uuid.UUID) (domain.AgentSceneLocation, error) {
+	out := domain.AgentSceneLocation{}
+	if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil || (folderID != nil && *folderID == uuid.Nil) || s.scenes == nil {
+		return out, domain.ErrAgentInput
+	}
+	k, e := s.key(ctx, p, ref.WorkspaceID, domain.ScopeSceneMove)
+	if e != nil {
+		return out, e
+	}
+	if len(k.SceneIDs) > 0 && !slices.Contains(k.SceneIDs, ref.SceneID) {
+		return out, domain.ErrInaccessible
+	}
+	decision, e := s.access.Resolve(ctx, domain.UserPrincipal(k.OwnerID), ref)
+	if e != nil {
+		return out, e
+	}
+	if decision.Access != domain.AccessEdit {
+		return out, domain.ErrAccessDenied
+	}
+	updated, e := s.scenes.Update(ctx, ref.WorkspaceID, k.OwnerID, ref.SceneID, nil, &folderID, nil)
+	if e != nil {
+		return out, e
+	}
+	return domain.AgentSceneLocation{SceneID: updated.ID, WorkspaceID: updated.WorkspaceID, FolderID: updated.FolderID}, nil
 }
 func (s *AgentService) getScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentScene, error) {
 	var out domain.AgentScene

@@ -33,7 +33,7 @@ MCP exposes `list_workspaces`, `list_folders`, `list_scenes`, `get_scene`, `crea
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **15 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **16 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -42,6 +42,7 @@ This table is the agent-readable inventory of the **15 tools in this release can
 | `list_scenes` | `scene:read` | Page scene metadata within an allowed workspace. |
 | `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
 | `create_scene` | `scene:create` | Create an empty scene with a workspace-wide key. Creation is not automatically idempotent. |
+| `move_scene` | `scene:move` | Set a scene destination folder, or `null` for root; requires current edit access. Repeating the same destination converges to the same folder. |
 | `list_diagram_types` | none beyond authentication | Discover supported native diagram presets. |
 | `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
 | `validate_diagram` | none beyond authentication | Validate typed preset input without writing. |

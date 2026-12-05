@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "get_scene", "create_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "get_scene", "create_scene", "move_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -143,6 +143,11 @@ func (s *AgentService) ListFolders(ctx domain.Context, p domain.Principal, w uui
 func (s *AgentService) GetScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentScene, error) {
 	return auditedAgentResult(s, ctx, p, "get_scene", ref, func(ctx domain.Context) (domain.AgentScene, error) { return s.getScene(ctx, p, ref) })
 }
+func (s *AgentService) MoveScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, folderID *uuid.UUID) (domain.AgentSceneLocation, error) {
+	return auditedAgentResult(s, ctx, p, "move_scene", ref, func(ctx domain.Context) (domain.AgentSceneLocation, error) {
+		return s.moveScene(ctx, p, ref, folderID)
+	})
+}
 func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uuid.UUID, title string) (domain.AgentScene, error) {
 	return auditedAgentResult(s, ctx, p, "create_scene", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentScene, error) { return s.createScene(ctx, p, w, title) })
 }
@@ -155,6 +160,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneRead
 	case "create_scene":
 		return domain.ScopeSceneCreate
+	case "move_scene":
+		return domain.ScopeSceneMove
 	case "generate_diagram", "add_elements", "patch_elements", "delete_elements":
 		return domain.ScopeSceneWrite
 	case "export_scene":

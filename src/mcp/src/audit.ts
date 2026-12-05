@@ -10,6 +10,7 @@ import type { GoClient } from './go-client.js';
 
 const scopes: Record<string, string> = {
   list_workspaces: 'workspace:read', list_folders: 'workspace:read', list_scenes: 'scene:read', get_scene: 'scene:read',
+  move_scene: 'scene:move',
   create_scene: 'scene:create', generate_diagram: 'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',

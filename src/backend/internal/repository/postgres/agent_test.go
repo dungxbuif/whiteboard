@@ -46,12 +46,19 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(folderMigration))
+	moveMigration, e := os.ReadFile("../../../migrations/000032_agent_move_scene.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(moveMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
 	}
 	r := NewAgentRepository(db)
-	return r, usecase.NewAgentService(r, a), a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
+	s := usecase.NewAgentService(r, a)
+	s.SetSceneUsecase(usecase.NewSceneUsecase(NewSceneRepository(db), NewFolderRepository(db)))
+	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
 }
 func TestAgentAddElementsAuditConstraintPreservesRows(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
@@ -194,6 +201,62 @@ func TestAgentRoomAndExactScopes(t *testing.T) {
 	}
 	if _, e = rooms.MintRoomToken(ctx, identity.Principal, ref); e == nil {
 		t.Fatal("revoked agent room renewed")
+	}
+}
+func TestAgentMoveScene(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	folder := uuid.New()
+	mustExec(t, r.db, "INSERT INTO folders(id,workspace_id,name,path) VALUES (?,?,?,?)", folder, ref.WorkspaceID, "Destination", "/Destination")
+	key, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneMove}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := s.AuthenticateAgent(ctx, key.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := 0; i < 2; i++ {
+		out, e := s.MoveScene(ctx, p, ref, &folder)
+		if e != nil || out.FolderID == nil || *out.FolderID != folder {
+			t.Fatalf("move %d: %+v %v", i, out, e)
+		}
+	}
+	root, e := s.MoveScene(ctx, p, ref, nil)
+	if e != nil || root.FolderID != nil {
+		t.Fatalf("root: %+v %v", root, e)
+	}
+	second, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneMove}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	secondPrincipal, e := s.AuthenticateAgent(ctx, second.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if out, e := s.MoveScene(ctx, secondPrincipal, ref, &folder); e != nil || out.FolderID == nil || *out.FolderID != folder {
+		t.Fatalf("second key: %+v %v", out, e)
+	}
+	if _, e := s.MoveScene(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: uuid.New()}, &folder); e != domain.ErrInaccessible {
+		t.Fatalf("scene target: %v", e)
+	}
+	foreign := uuid.New()
+	otherWorkspace := uuid.New()
+	mustExec(t, r.db, "INSERT INTO workspaces(id,name,owner_id) VALUES (?,'Other',?)", otherWorkspace, owner)
+	mustExec(t, r.db, "INSERT INTO folders(id,workspace_id,name,path) VALUES (?,?,?,?)", foreign, otherWorkspace, "Foreign", "/Foreign")
+	if _, e := s.MoveScene(ctx, p, ref, &foreign); e == nil {
+		t.Fatal("foreign folder accepted")
+	}
+	readOnly, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	rp, e := s.AuthenticateAgent(ctx, readOnly.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.MoveScene(ctx, rp, ref, &folder); e != domain.ErrAccessDenied {
+		t.Fatalf("scope denial: %v", e)
 	}
 }
 func TestAgentFolderDiscovery(t *testing.T) {
@@ -378,6 +441,14 @@ func TestAgentHTTP(t *testing.T) {
 	}
 
 	request("POST", "/api/v1/agent/workspaces/"+ref.WorkspaceID.String()+"/scenes", `{"title":"Denied"}`, k.Key, 403)
+	moveKey, e := s.CreateAgentKey(context.Background(), owner, []string{domain.ScopeSceneMove}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	movePath := "/api/v1/agent/workspaces/" + ref.WorkspaceID.String() + "/scenes/" + ref.SceneID.String() + "/folder"
+	request("PUT", movePath, `{"folderId":null}`, moveKey.Key, 200)
+	request("PUT", movePath, `{}`, moveKey.Key, 400)
+	request("PUT", movePath, `{"folderId":null}`, k.Key, 403)
 	request("GET", base, "", login, 200)
 	request("DELETE", base+"/"+k.ID.String(), "", login, 204)
 	request("GET", "/api/v1/agent/auth", "", k.Key, 401)

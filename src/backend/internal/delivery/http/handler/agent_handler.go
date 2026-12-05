@@ -246,6 +246,38 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/folder", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			FolderID json.RawMessage `json:"folderId"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.FolderID == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var folderID *uuid.UUID
+		if string(in.FolderID) != "null" {
+			var id uuid.UUID
+			if e = json.Unmarshal(in.FolderID, &id); e != nil || id == uuid.Nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+			folderID = &id
+		}
+		out, e := h.agents.MoveScene(r.Context(), agentPrincipal(r), ref, folderID)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/commands", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

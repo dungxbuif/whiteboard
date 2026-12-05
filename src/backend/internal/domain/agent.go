@@ -53,6 +53,11 @@ type AgentFolder struct {
 	ParentID    *uuid.UUID `json:"parentId"`
 	Name        string     `json:"name"`
 }
+type AgentSceneLocation struct {
+	SceneID     uuid.UUID  `json:"sceneId"`
+	WorkspaceID uuid.UUID  `json:"workspaceId"`
+	FolderID    *uuid.UUID `json:"folderId"`
+}
 type AgentScene struct {
 	ID             uuid.UUID       `json:"id"`
 	WorkspaceID    uuid.UUID       `json:"workspaceId"`
