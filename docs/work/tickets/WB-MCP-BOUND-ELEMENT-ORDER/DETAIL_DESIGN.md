@@ -1,10 +1,10 @@
 ---
 artifact_type: detail_design
 id: WB-MCP-BOUND-ELEMENT-ORDER
-status: draft
+status: validated-local
 owner: shared
 updated: 2026-12-05
-approval: pending
+approval: owner-authorized
 ---
 
 # Bound text order in native element batches
@@ -19,9 +19,15 @@ The same gap is reachable through **patch**, not only `add_elements`. A no-datab
 
 A subsequent [disposable real-stack browser probe](../../verification/2026-12-05-mcp-main-integration.md#disposable-binding-patch-browser-probe--2026-12-05) directly tested the patch path. With no browsers open during the agent writes, `get_scene` returned `["probe-label","probe-rect"]` at sequence `"2"` after `patch_elements`. Two independent runs then opened two fresh browser principals and failed the intended `Saved` assertion: the first emitted one `InvalidFractionalIndexError`; the second emitted two. The number of affected sessions varied, but the durable bad order and at least one fresh-browser failure reproduced twice. When browsers were already open during the writes, both reached `Saved`, so that variant was not a valid isolation of the persisted bad order. The add-path failure remains separately established by the earlier two-browser reload trace.
 
-## Proposed contract and decision needed
+## Decision
 
-The pinned `@excalidraw/excalidraw@0.18.1` implementation of `validateFractionalIndices` **reports an error when** `text.index <= container.index` with bound-text validation enabled; it does **not** require adjacency. Thus a bound text must follow its container in scene order. The decision must cover all shared writer commands, including multiple `add` commands in one mutation and `patch` of `containerId` or `boundElements` on existing elements. Normalizing new additions while rejecting a patch that newly creates an invalid existing-element order is one option. Reordering existing elements on patch is another, but it changes z-order and may affect collaborators. Rejecting all invalid `add` batches is narrower for the writer, but makes the public tool contract caller-order-dependent. The exact policy for existing invalid scenes also needs definition. Do not silently change IDs or create a partial mutation. This shared-writer/API choice needs owner approval under Rule 6 before implementation.
+## Implementation decision (2026-12-05)
+
+The owner has authorized autonomous implementation. The shared command writer will normalize newly added bound text after its container once the complete command batch is applied, including cross-command adds. It will reject a patch that newly binds an existing earlier text to a later container with `INVALID_UPDATE` and leave sequence/content unchanged. Existing legacy invalid order is not repaired as a side effect of unrelated commands. This keeps existing element z-order stable while making fresh agent adds independent of caller order. `get_scene` exposes the resulting canonical order. No schema or deployment change is needed. Human and machine MCP guides must document this behavior.
+
+Verification covers text-first add, cross-command add, and rejected patch with an unchanged original document. A dedicated legacy-scene regression and production acceptance remain open.
+
+The pinned `@excalidraw/excalidraw@0.18.1` implementation of `validateFractionalIndices` **reports an error when** `text.index <= container.index` with bound-text validation enabled; it does **not** require adjacency. Thus a bound text must follow its container in scene order. The chosen policy normalizes new bound text and rejects newly invalid bindings of existing text atomically, preserving the latter's z-order.
 
 ## Verification plan
 
@@ -31,4 +37,12 @@ The pinned `@excalidraw/excalidraw@0.18.1` implementation of `validateFractional
 
 ## Documentation and rollout
 
-This changes shared writer behavior or public tool rejection semantics, so repository Rule 6 requires owner approval of a detailed design before product code changes. Update the human MCP guide, JSON schema/example and agent-readable guide to describe the approved `add` and `patch` behavior. Reconcile the internal API/validation matrix and recovery runbook. No production deployment is included in this ticket.
+This changes shared writer behavior and public tool rejection semantics. The human MCP guide and agent-readable index now describe the `add` and `patch` behavior; command schema shape and database schema did not change. No production deployment is included in this ticket.
+
+## Local verification result
+
+- Shared writer: three focused tests cover text-first add, cross-command add and atomic patch rejection.
+- Collaboration: 28 suites / 210 tests passed on disposable PostgreSQL 16. Four separate recovery tests require a fixed `127.0.0.1:55439/devtool_a1_test` and refused this database; they did not exercise the change.
+- MCP scene integration: 5/5 tests passed through the Go/Node/PostgreSQL path.
+- Real browser: an existing two-agent native-elements case passed with bound text first in the request. A new case sent a text-first batch without browsers open, checked saved order, rejected an invalid existing-text patch without advancing sequence or writing a collab receipt, and then opened two fresh browser principals; both reached `Saved` and retained the binding. Both focused Playwright cases passed 1/1.
+- Production and owner-provided external-agent acceptance remain open. Legacy invalid saved scenes are not repaired by unrelated commands.

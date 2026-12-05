@@ -12,6 +12,8 @@ export function parseMutation(bytes:Uint8Array):SceneMutation {
 }
 export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
  const doc=new Y.Doc({gc:false});Y.applyUpdate(doc,Y.encodeStateAsUpdate(current));const vector=Y.encodeStateVector(doc);
+ const original=materializeScene(current);
+ const originalById=new Map(original.elements.map(element=>[element.id,element]));
  let seededFrameOrder=false;
  const seedFrameOrder=()=>{
   if(seededFrameOrder)return;
@@ -34,6 +36,32 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
     for(const id of command.ids){const element=elements.get(id);if(!element)throw new Error('Unknown element');element.set('isDeleted',true);}
    }else throw new Error('Unknown command');
   }
+  // Excalidraw requires bound text to follow its container in scene order.
+  // Normalize only new text; changing existing z-order on patch is rejected.
+  const order=doc.getArray<string>('order');
+  const ids=order.toArray();
+  const normalized:string[]=[];
+  const deferred=new Map<string,string[]>();
+  const allIds=new Set(ids);
+  const originalPositions=new Map(original.elements.map((element,index)=>[element.id,index]));
+  for(const id of ids){
+   const element=elements.get(id);
+   if(!element)continue;
+   const containerId=element.get('containerId');
+   if(element.get('type')==='text'&&typeof containerId==='string'&&allIds.has(containerId)&&ids.indexOf(containerId)>ids.indexOf(id)){
+    const prior=originalById.get(id);
+    if(prior){
+     const priorContainer=prior.containerId;
+     const priorInvalid=priorContainer===containerId&&typeof priorContainer==='string'&&(originalPositions.get(priorContainer)??-1)>(originalPositions.get(id)??-1);
+     if(!priorInvalid)throw new Error('Bound text must follow its container');
+    }else{
+     const waiting=deferred.get(containerId)??[];waiting.push(id);deferred.set(containerId,waiting);continue;
+    }
+   }
+   normalized.push(id,...(deferred.get(id)??[]));deferred.delete(id);
+  }
+  if(deferred.size)throw new Error('Unresolved bound text container');
+  if(normalized.some((id,index)=>id!==ids[index])){order.delete(0,order.length);order.push(normalized);}
  });return Y.encodeStateAsUpdate(doc,vector);}catch(error){throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid command',400);}finally{doc.destroy();}
 }
 /** Preserve original bytes; callers must not parse and reserialize signed commands. */

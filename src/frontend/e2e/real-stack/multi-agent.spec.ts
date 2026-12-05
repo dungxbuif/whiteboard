@@ -165,6 +165,54 @@ test('two independent agents and two browsers converge, conflict safely and isol
   }
 });
 
+test('fresh browsers load text-first agent writes and reject invalid existing-text binding', async ({ browser, stack }) => {
+  const scene = await stack.scene('Bound text order');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = [new Client({ name: 'bound-agent-a', version: '1' }), new Client({ name: 'bound-agent-b', version: '1' })];
+  const contexts = [] as Awaited<ReturnType<typeof browser.newContext>>[];
+  const base = { x: 0, y: 0, width: 120, height: 60, angle: 0, strokeColor: '#111111',
+    backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid',
+    roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,
+    version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null,
+    updated: 1, link: null, locked: false };
+  const text = (id: string, containerId: string | null) => ({ ...base, id, type: 'text',
+    text: id, originalText: id, fontSize: 20, fontFamily: 1, textAlign: 'center',
+    verticalAlign: 'middle', autoResize: true, lineHeight: 1.25, containerId });
+  try {
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(
+      new URL(stack.baseURL + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } } }))));
+    const input = { sceneRef, requestId: 'text-first-add', expectedSequence: '0', elements: [
+      text('bound-label', 'bound-box'),
+      { ...base, id: 'bound-box', type: 'rectangle', boundElements: [{ id: 'bound-label', type: 'text' }] },
+      text('early-label', null),
+      { ...base, id: 'later-box', type: 'rectangle', x: 200 },
+    ] };
+    const added = await call(clients[0], 'add_elements', input);
+    expect((await call(clients[0], 'add_elements', input)).receipt).toEqual(added.receipt);
+    const before = await call(clients[1], 'get_scene', sceneRef);
+    expect(before.content.elements.map((item: any) => item.id)).toEqual([
+      'bound-box', 'bound-label', 'early-label', 'later-box']);
+    await expect(call(clients[1], 'patch_elements', { sceneRef, requestId: 'invalid-late-bind',
+      expectedSequence: before.sequence, patches: [
+        { id: 'early-label', fields: { containerId: 'later-box' } },
+        { id: 'later-box', fields: { boundElements: [{ id: 'early-label', type: 'text' }] } },
+      ] })).rejects.toThrow('INVALID_UPDATE');
+    expect((await call(clients[1], 'get_scene', sceneRef)).sequence).toBe(before.sequence);
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'invalid-late-bind'])).rows[0].count).toBe(0);
+    contexts.push(await browser.newContext(), await browser.newContext());
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(pages[0], stack, scene), openScene(pages[1], stack, scene, stack.editor)]);
+    for (const page of pages) {
+      await expect(page.getByRole('status')).toHaveText('Saved', { timeout: 30_000 });
+      await expect.poll(async () => (await elements(page)).find((item: any) => item.id === 'bound-label')?.containerId)
+        .toBe('bound-box');
+    }
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
+
 test('agent frame append preserves legacy implicit slide order for two fresh browsers', async ({ browser, stack }) => {
   const base = { angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1,
     strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,
@@ -452,10 +500,10 @@ test('two agents preserve native bindings and strokes across two browser reloads
   const shape = (id: string, type: string, x: number, y: number, width: number, height: number, extra = {}) =>
     ({ ...base, id, type, x, y, width, height, frameId: 'native-frame', ...extra });
   const native = [
-    shape('native-rect', 'rectangle', 50, 50, 120, 80, { boundElements: [{ id: 'native-label', type: 'text' }, { id: 'native-arrow', type: 'arrow' }] }),
     shape('native-label', 'text', 60, 70, 100, 40, { fontSize: 20, fontFamily: 1, text: 'Agent label',
       textAlign: 'left', verticalAlign: 'middle', containerId: 'native-rect', originalText: 'Agent label',
       autoResize: true, lineHeight: 1.25 }),
+    shape('native-rect', 'rectangle', 50, 50, 120, 80, { boundElements: [{ id: 'native-label', type: 'text' }, { id: 'native-arrow', type: 'arrow' }] }),
     shape('native-ellipse', 'ellipse', 400, 50, 120, 80, { boundElements: [{ id: 'native-arrow', type: 'arrow' }] }),
     shape('native-arrow', 'arrow', 170, 90, 230, 0, { points: [[0, 0], [230, 0]], lastCommittedPoint: null,
       startBinding: { elementId: 'native-rect', focus: 0, gap: 2 }, endBinding: { elementId: 'native-ellipse', focus: 0, gap: 2 },
@@ -490,6 +538,8 @@ test('two agents preserve native bindings and strokes across two browser reloads
     expect(added.receipt.sequence).toBe((BigInt(before.sequence) + 1n).toString());
     const after = await call(clients[1], 'get_scene', sceneRef);
     expect(inspect(after.content.elements)).toEqual(expected);
+    expect(after.content.elements.findIndex((item: any) => item.id === 'native-rect')).toBeLessThan(
+      after.content.elements.findIndex((item: any) => item.id === 'native-label'));
     expect(after.content.presentationOrder).toEqual(['native-frame']);
     for (const page of [owner, editor]) await expect.poll(async () => inspect(await elements(page))).toEqual(expected);
 
