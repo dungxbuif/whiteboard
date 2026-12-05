@@ -76,6 +76,8 @@ func (s *AgentService) duplicateScene(ctx domain.Context, principal domain.Princ
 	if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil || requestID == uuid.Nil || title == "" || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 || (folderID != nil && *folderID == uuid.Nil) {
 		return empty, domain.ErrAgentInput
 	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
 	repo, ok := s.repo.(domain.AgentDuplicateReceiptRepository)
 	if !ok {
 		return empty, domain.ErrInaccessible
@@ -150,7 +152,54 @@ func (s *AgentService) duplicateScene(ctx domain.Context, principal domain.Princ
 		return *receipt.Response, nil
 	}
 	if receipt.State == "repair" {
-		return empty, domain.ErrAgentDuplicateRepair
+		if receipt.UpdatedAt.IsZero() || time.Since(receipt.UpdatedAt) < 2*time.Minute {
+			return empty, domain.ErrAgentDuplicateRepair
+		}
+		err = s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, uuid.Nil, func(locked domain.Context) error {
+			if _, _, err := s.duplicateAuthority(locked, principal, ref, folderID); err != nil {
+				return err
+			}
+			claimed, err := repo.ClaimStaleDuplicateRepair(locked, ref.WorkspaceID, key.ID, requestID)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				return domain.ErrAgentDuplicateRepair
+			}
+			return nil
+		})
+		if err != nil {
+			return empty, err
+		}
+		if err = s.completeDuplicateRepair(repo, key, receipt, domain.ErrAgentDuplicateRepair); err != nil {
+			return empty, err
+		}
+		receipt.State = "retryable"
+	}
+	if !owned && receipt.State == "pending" && receipt.LeaseUntil != nil && time.Now().After(*receipt.LeaseUntil) {
+		if receipt.LeaseToken == nil {
+			return empty, domain.ErrAgentDuplicateRepair
+		}
+		err = s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, uuid.Nil, func(locked domain.Context) error {
+			if _, _, err := s.duplicateAuthority(locked, principal, ref, folderID); err != nil {
+				return err
+			}
+			claimed, err := repo.BeginExpiredDuplicateCleanup(locked, ref.WorkspaceID, key.ID, requestID, *receipt.LeaseToken)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				return domain.ErrAgentDuplicateInProgress
+			}
+			return nil
+		})
+		if err != nil {
+			return empty, err
+		}
+		if err = s.completeDuplicateRepair(repo, key, receipt, domain.ErrAgentDuplicateInProgress); err != nil {
+			return empty, err
+		}
+		receipt.State = "retryable"
 	}
 	if !owned {
 		err = s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, uuid.Nil, func(locked domain.Context) error {
@@ -241,20 +290,61 @@ func (s *AgentService) duplicateFailure(repo domain.AgentDuplicateReceiptReposit
 	if !claimed {
 		return empty, domain.ErrAgentDuplicateInProgress
 	}
-	scene, reconcileErr := s.duplicate.reconcileDuplicateFailure(domain.SceneRef{WorkspaceID: receipt.WorkspaceID, SceneID: receipt.TargetSceneID}, receipt.RequestID, cause)
+	if err = s.completeDuplicateRepair(repo, key, receipt, cause); err != nil {
+		return empty, err
+	}
+	return empty, cause
+}
+
+func (s *AgentService) completeDuplicateRepair(repo domain.AgentDuplicateReceiptRepository, key domain.AgentKey, receipt domain.AgentDuplicateReceipt, cause error) error {
+	scene, reconcileErr := s.reconcileAgentDuplicateRepair(receipt, cause)
 	var cleanup *domain.DuplicateCleanupError
 	var uncertain *domain.DuplicateStateError
 	if errors.As(reconcileErr, &cleanup) || errors.As(reconcileErr, &uncertain) {
-		return empty, reconcileErr
+		return reconcileErr
 	}
 	if scene != nil || reconcileErr == nil {
-		return empty, &domain.DuplicateStateError{SceneID: receipt.TargetSceneID, Cause: cause, Verification: domain.ErrInaccessible}
+		return &domain.DuplicateStateError{SceneID: receipt.TargetSceneID, Cause: cause, Verification: domain.ErrInaccessible}
 	}
 	if !errors.Is(reconcileErr, cause) {
-		return empty, reconcileErr
+		return reconcileErr
 	}
-	if err = repo.MarkDuplicateRetryable(ctx, receipt.WorkspaceID, key.ID, receipt.RequestID); err != nil {
-		return empty, &domain.DuplicateStateError{SceneID: receipt.TargetSceneID, Cause: cause, Verification: err}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := repo.MarkDuplicateRetryable(ctx, receipt.WorkspaceID, key.ID, receipt.RequestID); err != nil {
+		return &domain.DuplicateStateError{SceneID: receipt.TargetSceneID, Cause: cause, Verification: err}
 	}
-	return empty, cause
+	return nil
+}
+
+func (s *AgentService) reconcileAgentDuplicateRepair(receipt domain.AgentDuplicateReceipt, cause error) (*domain.Scene, error) {
+	target := domain.SceneRef{WorkspaceID: receipt.WorkspaceID, SceneID: receipt.TargetSceneID}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	state, err := s.duplicate.scenes.FindDuplicateState(ctx, target.WorkspaceID, target.SceneID)
+	if err != nil {
+		return nil, &domain.DuplicateStateError{SceneID: target.SceneID, Cause: cause, Verification: err}
+	}
+	if state == nil {
+		return nil, cause
+	}
+	if !state.PendingDuplicate {
+		return state, nil
+	}
+	if !state.DuplicateCleanupStarted {
+		return s.duplicate.reconcileDuplicateFailure(target, receipt.RequestID, cause)
+	}
+	if err = s.duplicate.stager.CleanupSceneCopy(ctx, target, receipt.RequestID); err != nil {
+		return nil, &domain.DuplicateCleanupError{SceneID: target.SceneID, Phase: "asset", Cause: cause, Cleanup: err}
+	}
+	if err = s.duplicate.scenes.HardDelete(ctx, target.WorkspaceID, target.SceneID); err != nil {
+		if errors.Is(err, domain.ErrInaccessible) {
+			remaining, verifyErr := s.duplicate.scenes.FindDuplicateState(ctx, target.WorkspaceID, target.SceneID)
+			if verifyErr == nil && remaining == nil {
+				return nil, cause
+			}
+		}
+		return nil, &domain.DuplicateCleanupError{SceneID: target.SceneID, Phase: "scene", Cause: cause, Cleanup: err}
+	}
+	return nil, cause
 }

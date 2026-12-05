@@ -173,6 +173,7 @@ type AgentDuplicateReceipt struct {
 	State            string
 	LeaseUntil       *time.Time
 	LeaseToken       *uuid.UUID
+	UpdatedAt        time.Time
 	Response         *AgentDuplicateResult
 }
 
@@ -182,6 +183,8 @@ type AgentDuplicateReceiptRepository interface {
 	ClaimDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 	MarkDuplicateRetryable(Context, uuid.UUID, uuid.UUID, uuid.UUID) error
 	BeginDuplicateCleanup(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	BeginExpiredDuplicateCleanup(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	ClaimStaleDuplicateRepair(Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 	MarkDuplicatePublished(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, AgentDuplicateResult) error
 }
 

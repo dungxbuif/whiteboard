@@ -23,10 +23,11 @@ func (r *AgentRepository) FindDuplicateReceipt(ctx domain.Context, workspaceID, 
 		State            string
 		LeaseUntil       *time.Time
 		LeaseToken       *uuid.UUID
+		UpdatedAt        time.Time
 		Response         json.RawMessage
 	}
 	result := r.dbFor(ctx).Raw(`SELECT workspace_id,key_id,request_id,source_scene_id,target_scene_id,folder_id,title,payload_hash,
-		source_writer_mode,source_content,state,lease_until,lease_token,response FROM agent_scene_duplicate_requests
+		source_writer_mode,source_content,state,lease_until,lease_token,updated_at,response FROM agent_scene_duplicate_requests
 		WHERE workspace_id=? AND key_id=? AND request_id=?`, workspaceID, keyID, requestID).Scan(&row)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return domain.AgentDuplicateReceipt{}, false, result.Error
@@ -36,7 +37,7 @@ func (r *AgentRepository) FindDuplicateReceipt(ctx domain.Context, workspaceID, 
 		SourceSceneID: row.SourceSceneID, TargetSceneID: row.TargetSceneID,
 		FolderID: row.FolderID, Title: row.Title, PayloadHash: row.PayloadHash,
 		SourceWriterMode: row.SourceWriterMode, SourceContent: row.SourceContent,
-		State: row.State, LeaseUntil: row.LeaseUntil, LeaseToken: row.LeaseToken,
+		State: row.State, LeaseUntil: row.LeaseUntil, LeaseToken: row.LeaseToken, UpdatedAt: row.UpdatedAt,
 	}
 	if len(row.Response) > 0 {
 		var response domain.AgentDuplicateResult
@@ -62,7 +63,7 @@ func (r *AgentRepository) ClaimDuplicateReceipt(ctx domain.Context, workspaceID,
 	result := r.dbFor(ctx).Exec(`UPDATE agent_scene_duplicate_requests SET state='pending',
 		lease_until=clock_timestamp()+interval '2 minutes',lease_token=?,updated_at=clock_timestamp()
 		WHERE workspace_id=? AND key_id=? AND request_id=?
-		AND (state='retryable' OR (state='pending' AND lease_until<clock_timestamp()))`, leaseToken, workspaceID, keyID, requestID)
+		AND state='retryable'`, leaseToken, workspaceID, keyID, requestID)
 	return result.RowsAffected == 1, result.Error
 }
 
@@ -81,6 +82,20 @@ func (r *AgentRepository) MarkDuplicateRetryable(ctx domain.Context, workspaceID
 func (r *AgentRepository) BeginDuplicateCleanup(ctx domain.Context, workspaceID, keyID, requestID, leaseToken uuid.UUID) (bool, error) {
 	result := r.dbFor(ctx).Exec(`UPDATE agent_scene_duplicate_requests SET state='repair',lease_until=NULL,lease_token=NULL,
 		updated_at=clock_timestamp() WHERE workspace_id=? AND key_id=? AND request_id=? AND state='pending' AND lease_token=?`, workspaceID, keyID, requestID, leaseToken)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *AgentRepository) BeginExpiredDuplicateCleanup(ctx domain.Context, workspaceID, keyID, requestID, leaseToken uuid.UUID) (bool, error) {
+	result := r.dbFor(ctx).Exec(`UPDATE agent_scene_duplicate_requests SET state='repair',lease_until=NULL,lease_token=NULL,
+		updated_at=clock_timestamp() WHERE workspace_id=? AND key_id=? AND request_id=?
+		AND state='pending' AND lease_token=? AND lease_until<clock_timestamp()`, workspaceID, keyID, requestID, leaseToken)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *AgentRepository) ClaimStaleDuplicateRepair(ctx domain.Context, workspaceID, keyID, requestID uuid.UUID) (bool, error) {
+	result := r.dbFor(ctx).Exec(`UPDATE agent_scene_duplicate_requests SET updated_at=clock_timestamp()
+		WHERE workspace_id=? AND key_id=? AND request_id=? AND state='repair'
+		AND updated_at<clock_timestamp()-interval '2 minutes'`, workspaceID, keyID, requestID)
 	return result.RowsAffected == 1, result.Error
 }
 
