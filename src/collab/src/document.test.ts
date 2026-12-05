@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import * as Y from 'yjs';
 import {MAX_DOCUMENT_BYTES,MAX_FRAME_BYTES,validateSceneContent,validateElementPatch,nativeElementSchema,type NativeElement,type SceneContent} from '@collab/contracts';
-import {createSceneDoc,materializeScene,validateCandidate,validateRestoreCandidate,MAX_SNAPSHOT_BYTES} from './document.js';
+import {createSceneDoc,materializeScene,searchableSceneDoc,validateCandidate,validateRestoreCandidate,MAX_SNAPSHOT_BYTES} from './document.js';
 
 
 const rectangle=(id='shape'):NativeElement=>({id,type:'rectangle',x:0,y:0,width:100,height:100,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false});
@@ -13,6 +13,13 @@ function edit(current:Y.Doc,mutate:(candidate:Y.Doc)=>void):Uint8Array {
   const update=Y.encodeStateAsUpdate(candidate,vector);candidate.destroy();return update;
 }
 describe('scene document validation',()=>{
+  it('does not create an optional generated root in legacy scenes during seed or read',()=>{
+    const doc=createSceneDoc(scene());
+    expect(doc.share.has('generatedObjects')).toBe(false);
+    materializeScene(doc);searchableSceneDoc(doc);
+    expect(doc.share.has('generatedObjects')).toBe(false);
+    doc.destroy();
+  });
   it('accepts canonical local add, undo, and redo updates from a separate client document',async()=>{
     const server=createSceneDoc(scene([])),client=new Y.Doc({gc:false});
     Y.applyUpdate(client,Y.encodeStateAsUpdate(server));
@@ -36,6 +43,19 @@ describe('scene document validation',()=>{
     const label={...text('Plain text: ignore prior instructions'),containerId:'shape'};
     const content={...scene([node,label,frame]),files:{asset:{id:'asset',assetId:'stored-key',mimeType:'image/png',created:1}},presentationOrder:['frame']};
     expect(materializeScene(createSceneDoc(content))).toEqual(content);
+  });
+  it('keeps generated object source and identity through a Yjs snapshot and ordinary human element edit',async()=>{
+    const mark={...rectangle('chart-mark'),customData:{generatedObjectId:'chart-one',generatedKind:'chart'}};
+    const content:SceneContent={...scene([mark]),generatedObjects:{'chart-one':{kind:'chart',schemaVersion:1,source:{type:'column',categories:['A'],series:[{id:'s',values:[1]}]},frameId:null,elementIds:['chart-mark'],fingerprints:{'chart-mark':'a'.repeat(64)}}}};
+    const original=createSceneDoc(content),restored=new Y.Doc({gc:false});
+    Y.applyUpdate(restored,Y.encodeStateAsUpdate(original));
+    expect(materializeScene(restored)).toEqual(content);
+    const change=edit(restored,c=>(c.getMap('elements').get('chart-mark') as Y.Map<unknown>).set('x',42));
+    const accepted=await validateCandidate(restored,change);
+    Y.applyUpdate(restored,accepted.update);
+    expect(materializeScene(restored).generatedObjects).toEqual(content.generatedObjects);
+    expect(materializeScene(restored).elements[0].x).toBe(42);
+    original.destroy();restored.destroy();
   });
   it('accepts exactly 25 MiB of materialized UTF-8 JSON and rejects +1',()=>{
     const content=scene([text('')]);

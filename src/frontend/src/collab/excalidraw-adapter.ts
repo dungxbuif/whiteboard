@@ -21,7 +21,8 @@ export class ExcalidrawAdapter {
     const ids = [...new Set(this.doc.getArray<string>('order').toArray())].filter(id => maps.has(id));
     ids.push(...[...maps.keys()].filter(id => !ids.includes(id)).sort());
     const presentationOrder = [...new Set(this.doc.getArray<string>('presentationOrder').toArray())];
-    return structuredClone({ elements: ids.map(id => maps.get(id)!.toJSON()), appState: this.doc.getMap('appState').toJSON(), files: this.doc.getMap('files').toJSON(), ...(presentationOrder.length ? { presentationOrder } : {}) }) as SceneContent;
+    const generatedObjects=this.doc.share.has('generatedObjects')?this.doc.getMap('generatedObjects').toJSON():{};
+    return structuredClone({ elements: ids.map(id => maps.get(id)!.toJSON()), appState: this.doc.getMap('appState').toJSON(), files: this.doc.getMap('files').toJSON(), ...(presentationOrder.length ? { presentationOrder } : {}),...(Object.keys(generatedObjects).length?{generatedObjects}:{}) }) as SceneContent;
   }
   applyLocalScene(input: SceneContent): void { this.apply(input, LOCAL_ORIGIN); }
   private apply(input: SceneContent, origin: unknown): void {
@@ -44,6 +45,15 @@ export class ExcalidrawAdapter {
         fields(map, file);
       }
       for (const id of files.keys()) if (!(id in content.files)) files.delete(id);
+      // Generated identity is server-owned. A canvas snapshot may preserve or
+      // seed records, but an ordinary editor repaint cannot remove them.
+      if(content.generatedObjects&&Object.keys(content.generatedObjects).length){
+        const generated=this.doc.getMap<Y.Map<unknown>>('generatedObjects');
+        for(const [id,record] of Object.entries(content.generatedObjects)){
+          let map=generated.get(id);if(!map){map=new Y.Map();generated.set(id,map);}
+          fields(map,record);
+        }
+      }
       order(this.doc.getArray('presentationOrder'), content.presentationOrder ?? []);
     }, origin);
   }

@@ -8,6 +8,24 @@ const rect=(id:string,x=0):NativeElement=>({id,type:'rectangle',x,y:0,width:100,
 const scene=(elements:NativeElement[],extra:Partial<SceneContent>={}):SceneContent=>({elements,appState:{viewBackgroundColor:'#ffffff'},files:{},...extra});
 
 describe('version restore semantics',()=>{
+ it('keeps the optional generated root absent when restoring an ordinary scene',()=>{
+  const current=createSceneDoc(scene([rect('plain')]));
+  restoreUpdate(current,scene([rect('plain',42)]));
+  expect(current.share.has('generatedObjects')).toBe(false);
+  current.destroy();
+ });
+ it('restores generated object provenance atomically with its native mark',async()=>{
+  const mark={...rect('chart-mark'),customData:{generatedObjectId:'chart-one',generatedKind:'chart'}};
+  const record={kind:'chart' as const,schemaVersion:1 as const,source:{type:'column',categories:['A'],series:[{id:'s',values:[1]}]},frameId:null,elementIds:['chart-mark'],fingerprints:{'chart-mark':'a'.repeat(64)}};
+  const withChart=scene([mark],{generatedObjects:{'chart-one':record}});
+  const current=createSceneDoc(withChart);
+  const plain=scene([rect('chart-mark')]);
+  const cleared=await validateCandidate(current,restoreUpdate(current,plain));Y.applyUpdate(current,cleared.update);
+  expect(materializeScene(current).generatedObjects).toBeUndefined();
+  const restored=await validateCandidate(current,restoreUpdate(current,withChart));Y.applyUpdate(current,restored.update);
+  expect(materializeScene(current).generatedObjects).toEqual(withChart.generatedObjects);
+  current.destroy();
+ });
  it('restoreRetainsDocumentAndElementMaps and tombstones later additions',async()=>{
   const current=createSceneDoc(scene([rect('kept',20),rect('later',50)]));
   const kept=current.getMap<Y.Map<unknown>>('elements').get('kept');

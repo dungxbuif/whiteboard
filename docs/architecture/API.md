@@ -38,6 +38,7 @@ from the remaining operational canaries.
 | `POST /api/v1/folders/{id}/restore` | HTTP | JWT + workspace | active | For newly trashed trees, restore only folders/scenes deleted by that folder cascade; independently trashed scenes remain deleted. Legacy trash follows its prior restore behavior. |
 | `GET /api/v1/search` | HTTP | JWT + workspace | active | Search folder and scene names with `q`; `view=all|starred|trash` selects the dashboard view. |
 | Scene `content.presentationOrder` | JSON field | JWT + workspace | active | Ordered Excalidraw frame IDs persisted with scene JSON for local presentation mode. |
+| Scene `content.generatedObjects` | optional JSON field | existing scene authority | local candidate | Versioned chart/table source and native element identity for future atomic replacement; no create/replace agent tool is released yet. |
 | `PUT /api/v1/scenes/{id}/share` | HTTP | JWT + workspace | active | Enable/revoke a public link and optionally set a bcrypt-protected password. |
 | `GET /api/v1/public/scenes/{token}` | HTTP | Public | active | Read a shared scene by opaque token; ignores password query input; protected compatibility reads now use POST JSON `{password}` at the same path. Returns read-only scene JSON. The public viewer normalizes JSON-persisted Excalidraw collaborator maps before hydrating the canvas. |
 | `POST /api/v1/ai/chat` | HTTP | JWT | active | Proxies text or image context to the configured OpenAI-compatible provider. |

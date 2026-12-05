@@ -3,6 +3,25 @@ import * as Y from 'yjs';
 import { ExcalidrawAdapter, LOCAL_ORIGIN } from './excalidraw-adapter';
 import { rectangle, scene } from './fixtures';
 describe('collab adapter', () => {
+  it('leaves the generated root absent for ordinary canvas reads and edits',()=>{
+    const adapter=new ExcalidrawAdapter();
+    adapter.applyLocalScene(scene([rectangle('plain')]));
+    adapter.content();
+    expect(adapter.doc.share.has('generatedObjects')).toBe(false);
+    adapter.doc.destroy();
+  });
+  it('preserves generated chart metadata when a second editor changes one native mark',()=>{
+    const mark={...rectangle('chart-mark'),customData:{generatedObjectId:'chart-one',generatedKind:'chart'}};
+    const content={...scene([mark]),generatedObjects:{'chart-one':{kind:'chart' as const,schemaVersion:1 as const,source:{type:'column',categories:['A'],series:[{id:'s',values:[1]}]},frameId:null,elementIds:['chart-mark'],fingerprints:{'chart-mark':'a'.repeat(64)}}}};
+    const first=new ExcalidrawAdapter();first.applyLocalScene(content);
+    const second=new ExcalidrawAdapter();second.applyRemote(Y.encodeStateAsUpdate(first.doc));
+    expect(second.content().generatedObjects).toEqual(content.generatedObjects);
+    const edited=second.content();edited.elements[0].x=55;second.applyLocalScene(edited);
+    first.applyRemote(Y.encodeStateAsUpdate(second.doc));
+    expect(first.content().generatedObjects).toEqual(content.generatedObjects);
+    expect(first.content().elements[0].x).toBe(55);
+    first.doc.destroy();second.doc.destroy();
+  });
   it('remote updates render without echo and preserve native binding fields', () => {
     const a = new ExcalidrawAdapter(); const b = new ExcalidrawAdapter();
     const node = { ...rectangle(), boundElements: [{ id: 'label', type: 'text' as const }] };

@@ -17,7 +17,9 @@ process.once('message',async({job,browserEndpoint}:{job:RenderJob;browserEndpoin
   browser=await chromium.connectOverCDP(browserEndpoint);
   const context=await createRenderContext(browser,fileURLToPath(new URL('../render-dist',import.meta.url)));
   const page=await context.newPage();await page.goto(RENDER_ORIGIN);await page.waitForFunction(()=>typeof (globalThis as any).renderScene==='function');
-  const result=compiled?await page.evaluate(async input=>(globalThis as any).normalizeNative(input),compiled):await page.evaluate(async input=>(globalThis as any).renderScene(input),job);
+  // The parent validates RenderJob before IPC. Avoid recursively expanding the
+  // scene's JSON metadata type through Playwright's browser-argument overload.
+  const result=compiled?await page.evaluate(async input=>(globalThis as any).normalizeNative(input),compiled):await page.evaluate(async(input:unknown)=>(globalThis as any).renderScene(input),job as unknown);
   if(compiled)validateSceneContent({elements:result.elements,appState:{},files:{}});
   await context.close();
   response={result};

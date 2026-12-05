@@ -7,8 +7,8 @@ export class SnapshotHistoryLimitError extends Error {
   readonly code='SNAPSHOT_HISTORY_LIMIT';
   constructor(){super('Snapshot history byte limit exceeded; controlled recovery required without discarding queued or acknowledged updates');this.name='SnapshotHistoryLimitError';}
 }
-const roots=['elements','order','appState','files','presentationOrder'];
-const mapRoots=new Set(['elements','appState','files']);
+const roots=['elements','order','appState','files','presentationOrder','generatedObjects'];
+const mapRoots=new Set(['elements','appState','files','generatedObjects']);
 type ContainerCompartments={_start:Y.Item|null;_map:Map<string,Y.Item>};
 function assertMapShape(map:ContainerCompartments):void {
   // Public map iterators omit the sequence compartment, including deleted
@@ -51,6 +51,10 @@ export function createSceneDoc(input:SceneContent):Y.Doc {
     doc.getArray<string>('order').push(content.elements.map(element=>element.id));
     for(const [key,value] of Object.entries(content.appState))doc.getMap('appState').set(key,value);
     for(const [key,value] of Object.entries(content.files))doc.getMap('files').set(key,fieldMap(value));
+    if(content.generatedObjects&&Object.keys(content.generatedObjects).length){
+      const generated=doc.getMap('generatedObjects');
+      for(const [key,value] of Object.entries(content.generatedObjects))generated.set(key,fieldMap(value));
+    }
     if(content.presentationOrder?.length)doc.getArray('presentationOrder').push(content.presentationOrder);
   });
   return doc;
@@ -76,6 +80,8 @@ export function materializeScene(doc:Y.Doc):SceneContent {
   const elements=doc.getMap<Y.Map<unknown>>('elements');
   assertFieldMaps(elements);
   assertFieldMaps(doc.getMap('files'));
+  const generatedRoot=doc.share.has('generatedObjects')?doc.getMap<Y.Map<unknown>>('generatedObjects'):undefined;
+  if(generatedRoot)assertFieldMaps(generatedRoot);
   assertJsonMapFields(doc.getMap('appState'));
   const plainElements=new Map<string,Record<string,unknown>>();
   for(const [id,element] of elements){
@@ -90,7 +96,12 @@ export function materializeScene(doc:Y.Doc):SceneContent {
     if(!(file instanceof Y.Map))throw new Error('File must be a field map');files[id]=plainMap(file);
   }
   const presentationOrder=orderedIDs(doc.getArray('presentationOrder'),new Set(plainElements.keys()));
-  return validateSceneContent({elements:[...order,...omitted].map(id=>plainElements.get(id)),appState:plainMap(doc.getMap('appState')),files,...(presentationOrder.length?{presentationOrder}:{})});
+  const generatedObjects:Record<string,unknown>=Object.create(null);
+  for(const [id,record] of generatedRoot??[]){
+    if(!(record instanceof Y.Map))throw new Error('Generated object must be a field map');
+    generatedObjects[id]=plainMap(record);
+  }
+  return validateSceneContent({elements:[...order,...omitted].map(id=>plainElements.get(id)),appState:plainMap(doc.getMap('appState')),files,...(presentationOrder.length?{presentationOrder}:{}),...(Object.keys(generatedObjects).length?{generatedObjects}:{})});
 }
 export function searchableSceneDoc(doc:Y.Doc):{length:number;at(index:number):NativeElement}{
   for(const [key,type] of doc.share){
@@ -100,6 +111,8 @@ export function searchableSceneDoc(doc:Y.Doc):{length:number;at(index:number):Na
   if(doc.store.pendingStructs||doc.store.pendingDs)throw new Error('Unresolved update dependencies');
   const elements=doc.getMap<Y.Map<unknown>>('elements');
   assertFieldMaps(elements);
+  const generatedRoot=doc.share.has('generatedObjects')?doc.getMap<Y.Map<unknown>>('generatedObjects'):undefined;
+  if(generatedRoot)assertFieldMaps(generatedRoot);
   const order=orderedIDs(doc.getArray('order'),new Set(elements.keys()));
   const ordered=new Set(order);
   const ids=[...order,...[...elements.keys()].filter(id=>!ordered.has(id)).sort()];

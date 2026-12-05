@@ -9,7 +9,8 @@ type NativeFields<T> = T extends unknown ? Omit<T,'customData'|'points'|'lastCom
 export type NativeElement = NativeFields<Serializable<Exclude<ExcalidrawElement, {type:'selection'|'iframe'|'embeddable'}> | ExcalidrawElbowArrowElement>>;
 export type AssetReference = {id:string; mimeType:string; created:number; assetId:string; lastRetrieved?:number; version?:number};
 export type SceneAppState = {viewBackgroundColor?:string;gridSize?:number|null;gridStep?:number;gridModeEnabled?:boolean;theme?:'light'|'dark'};
-export type SceneContent = {elements:NativeElement[];appState:SceneAppState;files:Record<string,AssetReference>;presentationOrder?:string[]};
+export type GeneratedObjectRecord = {kind:'chart'|'table';schemaVersion:1;source:Record<string,JsonValue>;frameId:string|null;elementIds:string[];fingerprints:Record<string,string>};
+export type SceneContent = {elements:NativeElement[];appState:SceneAppState;files:Record<string,AssetReference>;presentationOrder?:string[];generatedObjects?:Record<string,GeneratedObjectRecord>};
 export type SceneRef = {workspaceId:string;sceneId:string};
 export type Revision = string;
 export type MutationReceipt = {requestId:string;sequence:Revision;stateVector:string};
@@ -86,7 +87,13 @@ export const nativeElementSchema = z.discriminatedUnion('type',[
 ]);
 export const assetReferenceSchema = z.strictObject({id,mimeType:z.enum(['image/png','image/jpeg','image/svg+xml','image/gif','image/webp','image/avif']),created:integer,assetId:id,lastRetrieved:integer.optional(),version:integer.optional()});
 export const sceneAppStateSchema = z.strictObject({viewBackgroundColor:color.optional(),gridSize:finite.positive().nullable().optional(),gridStep:finite.positive().optional(),gridModeEnabled:z.boolean().optional(),theme:z.enum(['light','dark']).optional()});
-export const sceneContentSchema = z.strictObject({elements:z.array(nativeElementSchema),appState:sceneAppStateSchema,files:z.record(id,assetReferenceSchema),presentationOrder:z.array(id).optional()});
+export const generatedObjectSchema=z.strictObject({
+  kind:z.enum(['chart','table']),schemaVersion:z.literal(1),
+  source:metadata.refine(value=>new TextEncoder().encode(JSON.stringify(value)).length<=256*1024,'Generated source too large'),
+  frameId:id.nullable(),elementIds:z.array(id).min(1).max(1000),
+  fingerprints:z.record(id,z.string().regex(/^[0-9a-f]{64}$/)),
+});
+export const sceneContentSchema = z.strictObject({elements:z.array(nativeElementSchema),appState:sceneAppStateSchema,files:z.record(id,assetReferenceSchema),presentationOrder:z.array(id).optional(),generatedObjects:z.record(id,generatedObjectSchema).refine(value=>Object.keys(value).length<=100,'Too many generated objects').optional()});
 const patchSchema=z.strictObject({...base,...textFields,...linearFields,...elbowFields,...freeFields,...imageFields,name:z.string().nullable()}).omit({id:true}).partial();
 export function validateElementPatch(fields:Record<string,unknown>):void {
   assertSerializable(fields);patchSchema.parse(fields);
@@ -124,6 +131,20 @@ export function validateSceneContent(input:unknown):SceneContent {
     if(new Set(content.presentationOrder).size!==content.presentationOrder.length)throw new Error('Duplicate presentation frame');
     for(const ref of content.presentationOrder)if(!['frame','magicframe'].includes(elements.get(ref)?.type??''))throw new Error('Invalid presentation reference');
   }
+  const owned=new Set<string>();
+  if(content.generatedObjects){
+    for(const [objectId,record] of Object.entries(content.generatedObjects)){
+      if(new Set(record.elementIds).size!==record.elementIds.length)throw new Error('Duplicate generated element ID');
+      if(Object.keys(record.fingerprints).length!==record.elementIds.length||record.elementIds.some(elementId=>!Object.hasOwn(record.fingerprints,elementId)))throw new Error('Generated fingerprints do not match element IDs');
+      if(record.frameId&&elements.get(record.frameId)?.type!=='frame')throw new Error('Invalid generated frame reference');
+      for(const elementId of record.elementIds){
+        const element=elements.get(elementId);
+        if(!element||owned.has(elementId)||element.customData?.generatedObjectId!==objectId||element.customData?.generatedKind!==record.kind||element.frameId!==record.frameId)throw new Error('Invalid generated element reference');
+        owned.add(elementId);
+      }
+    }
+  }
+  for(const element of content.elements)if(!element.isDeleted&&(element.customData?.generatedObjectId||element.customData?.generatedKind)&&!owned.has(element.id))throw new Error('Untracked generated element');
   if(new TextEncoder().encode(JSON.stringify(content)).length>MAX_DOCUMENT_BYTES)throw new Error('Materialized document byte limit exceeded');
   return content;
 }

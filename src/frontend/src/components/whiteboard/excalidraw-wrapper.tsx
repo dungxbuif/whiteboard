@@ -40,8 +40,8 @@ const idleLivePresentation = { status: 'idle' as const, revision: 0, frameId: nu
 const emptyPresence = { participants: [], cursors: {}, following: null };
 const emptyLiveStore = { subscribe: () => () => {}, getSnapshot: () => idleLivePresentation };
 const emptyPresenceStore = { subscribe: () => () => {}, getSnapshot: () => emptyPresence };
-function canonical(elements: readonly unknown[], appState: Record<string, unknown>, files: Record<string, AssetReference>, presentationOrder: string[]): SceneContent {
-  return json({ elements: [...elements] as NativeElement[], appState: Object.fromEntries(appKeys.filter(key => appState[key] !== undefined).map(key => [key, appState[key]])), files, presentationOrder });
+function canonical(elements: readonly unknown[], appState: Record<string, unknown>, files: Record<string, AssetReference>, presentationOrder: string[], generatedObjects?:SceneContent['generatedObjects']): SceneContent {
+  return json({ elements: [...elements] as NativeElement[], appState: Object.fromEntries(appKeys.filter(key => appState[key] !== undefined).map(key => [key, appState[key]])), files, presentationOrder,...(generatedObjects?{generatedObjects}:{}) });
 }
 function download(value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value)], { type: 'application/json' }));
@@ -97,7 +97,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
     const display = pending.current ? mergeSceneChanges(pending.current.base, pending.current.desired, renderedContent) : renderedContent;
     refs.current = { ...refs.current, ...renderedContent.files };
     const nativeElements = module.restoreElements(display.elements as never, null);
-    lastNative.current = canonical(nativeElements, { ...api.getAppState(), ...display.appState }, refs.current, display.presentationOrder ?? []);
+    lastNative.current = canonical(nativeElements, { ...api.getAppState(), ...display.appState }, refs.current, display.presentationOrder ?? [],display.generatedObjects);
     rendering.current = true;
     api.updateScene({ elements: nativeElements as never, appState: display.appState as never, captureUpdate: module.CaptureUpdateAction.NEVER });
     api.history.clear();
@@ -232,7 +232,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
     const stillCurrent = () => mounted.current && lifetime.current === owner && currentRef.current.transport === transport && transport.isActive();
     if (!stillCurrent()) return;
     files.current = { ...files.current, ...incomingFiles };
-    const desired = canonical(elements, appState, refs.current, syncPresentationOrder([...elements], renderedContent.presentationOrder ?? []));
+    const desired = canonical(elements, appState, refs.current, syncPresentationOrder([...elements], renderedContent.presentationOrder ?? []),renderedContent.generatedObjects);
     const firstCallback = lastNative.current === null;
     // A recovered image draft is the native baseline on a same-scope reopen,
     // even before the imperative canvas API has reported its first snapshot.

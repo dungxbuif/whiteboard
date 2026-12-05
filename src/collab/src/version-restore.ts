@@ -56,6 +56,15 @@ export function restoreUpdate(current:Y.Doc,targetInput:SceneContent):Uint8Array
     if(existing instanceof Y.Map)replaceFields(existing,file as unknown as Record<string,unknown>);
     else files.set(id,newFieldMap(file as unknown as Record<string,unknown>));
    }
+   if(candidate.share.has('generatedObjects')||Object.keys(target.generatedObjects??{}).length){
+    const generated=candidate.getMap<Y.Map<unknown>>('generatedObjects');
+    for(const id of [...generated.keys()])if(!(id in (target.generatedObjects??{})))generated.delete(id);
+    for(const [id,record] of Object.entries(target.generatedObjects??{})){
+      const existing=generated.get(id);
+      if(existing instanceof Y.Map)replaceFields(existing,record as unknown as Record<string,unknown>);
+      else generated.set(id,newFieldMap(record as unknown as Record<string,unknown>));
+    }
+   }
    const presentation=candidate.getArray<string>('presentationOrder');presentation.delete(0,presentation.length);
    if(target.presentationOrder?.length)presentation.insert(0,target.presentationOrder);
    // Ensure every target element was addressed; keeps the tombstone loop honest.
