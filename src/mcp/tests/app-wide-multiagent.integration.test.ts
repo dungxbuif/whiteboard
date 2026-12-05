@@ -135,7 +135,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: (args.workspaceId as string | undefined) ?? ((args.sceneRef as {workspaceId:string}|undefined)?.workspaceId as string),
         scene_id: (args.sceneId as string | undefined) ?? ((args.sceneRef as {sceneId:string}|undefined)?.sceneId ?? null), tool,
-        scope: ['list_share_links','create_share_link','revoke_share_link'].includes(tool) ? 'scene:share' : ['list_folders','get_workspace','get_workspace_policy'].includes(tool) ? 'workspace:read' : ['list_collections','get_collection'].includes(tool) ? 'collection:read' : ['create_collection','update_collection','delete_collection','add_scene_to_collection','remove_scene_from_collection','reorder_collection_scenes'].includes(tool) ? 'collection:manage' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
+        scope: ['list_share_links','create_share_link','revoke_share_link'].includes(tool) ? 'scene:share' : ['list_folders','get_workspace','get_workspace_policy','list_workspace_members'].includes(tool) ? 'workspace:read' : ['list_collections','get_collection'].includes(tool) ? 'collection:read' : ['create_collection','update_collection','delete_collection','add_scene_to_collection','remove_scene_from_collection','reorder_collection_scenes'].includes(tool) ? 'collection:manage' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
         outcome: ['INVALID_INPUT','REQUEST_ID_REUSED','REVISION_CONFLICT'].includes(denied??'') ? 'invalid' : denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -150,11 +150,16 @@ it('attributes two independent agents moving one scene through folders/root and 
       const policy=await call(client,label,'get_workspace_policy',{workspaceId:f.ref.workspaceId});
       expect(policy).toMatchObject({workspaceId:f.ref.workspaceId,revision:String(initialPolicyRevision),memberComments:true});
       expect(policy).not.toHaveProperty('providerSecret');
+      const roster=await call(client,label,'list_workspace_members',{workspaceId:f.ref.workspaceId,limit:2});
+      expect(roster.items.length).toBeGreaterThan(0);
+      expect(roster.items.length).toBeLessThanOrEqual(2);
+      expect(JSON.stringify(roster)).not.toContain('@');
     }
     await pool.query('UPDATE workspace_feature_policies SET comments_enabled=true WHERE workspace_id=$1',[f.ref.workspaceId]);
     expect(await call(reader,'read','get_workspace_policy',{workspaceId:f.ref.workspaceId})).toMatchObject({revision:String(initialPolicyRevision+1),commentsEnabled:true});
     await call(targeted,'export','get_workspace',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
     await call(targeted,'export','get_workspace_policy',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
+    await call(targeted,'export','list_workspace_members',{workspaceId:f.ref.workspaceId,limit:2},'ACCESS_DENIED');
     await call(reader,'read','get_workspace',{workspaceId:foreignWorkspace},'ACCESS_DENIED');
     await call(reader,'read','get_workspace_policy',{workspaceId:foreignWorkspace},'ACCESS_DENIED');
     for(const [client,label] of [[agentA,'full'],[agentB,'write']] as const) {

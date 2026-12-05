@@ -208,6 +208,37 @@ func (s *AgentService) getWorkspacePolicy(ctx domain.Context, p domain.Principal
 	})
 	return out, err
 }
+func (s *AgentService) listWorkspaceMembers(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.WorkspaceMember], error) {
+	out := domain.AgentPage[domain.WorkspaceMember]{Items: []domain.WorkspaceMember{}}
+	c, err := agentCursor(cursor)
+	if err != nil || limit < 1 || limit > 50 || w == uuid.Nil {
+		return out, domain.ErrAgentInput
+	}
+	key, err := s.key(ctx, p, w, domain.ScopeWorkspaceRead)
+	if err != nil {
+		return out, err
+	}
+	if len(key.SceneIDs) != 0 {
+		return out, domain.ErrAccessDenied
+	}
+	if err = s.access.RequireOwner(ctx, key.OwnerID, w); err != nil {
+		return out, err
+	}
+	repo, ok := s.repo.(domain.AgentWorkspaceMemberRepository)
+	if !ok {
+		return out, domain.ErrInaccessible
+	}
+	rows, err := repo.WorkspaceMembers(ctx, w, c, limit+1)
+	if err != nil {
+		return out, err
+	}
+	if len(rows) > limit {
+		out.NextCursor = rows[limit-1].UserID.String()
+		rows = rows[:limit]
+	}
+	out.Items = rows
+	return out, nil
+}
 func (s *AgentService) listScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentScene], error) {
 	out := domain.AgentPage[domain.AgentScene]{Items: []domain.AgentScene{}}
 	c, e := agentCursor(cursor)

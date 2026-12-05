@@ -1,6 +1,6 @@
 # App-wide MCP control: capability gap
 
-Status: in_progress (58-tool local candidate includes bounded scene-content search, workspace detail/policy reads, folder lifecycle, scene metadata/lifecycle, comments, shared collections, native charts/tables, saved slide ordering, three format guides and scoped scene share-link management; member/invite management, workspace settings and live presentation controls remain open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [scene sharing slice](../WB-MCP-SHARE-LINKS/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
+Status: in_progress (59-tool local candidate includes bounded scene-content search, workspace detail/policy reads, folder lifecycle, scene metadata/lifecycle, comments, shared collections, native charts/tables, saved slide ordering, three format guides and scoped scene share-link management; member/invite mutation, workspace settings and live presentation controls remain open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [scene sharing slice](../WB-MCP-SHARE-LINKS/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
 
 The preceding MCP baseline has 14 tools centered on workspace/scene listing, scene creation, native drawing, activity and export. The browser app also manages workspace membership, folders, scene moves/trash, collections, sharing, comments, versions, presentation and settings. These actions do not all have agent MCP tools today. Do not describe the current catalog as full-app control.
 
@@ -12,16 +12,16 @@ The preceding `src/mcp/src/server.ts` baseline exposes 14 tools; its four top-le
 
 | Group | Human app surface observed in router/Plus audit | Agent MCP today | Next API/tool boundary |
 | --- | --- | --- | --- |
-| Workspace discovery | list, rename, policy, member roster | list only | Read workspace detail/policy under `workspace:read`; mutations need a distinct owner-only admin scope. |
-| Folders and navigation | list/create/rename/move/restore/star/trash | list | Add explicit folder management scope and audited idempotent mutations. Scene-targeted keys must not infer folder-wide access. |
-| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get/move/rename/star/trash/restore | Implement [duplicate](../WB-MCP-DUPLICATE/DETAIL_DESIGN.md) with its own scope, frozen source snapshot and image-safe receipt; current mutations remain separately authorized. |
-| Scene content | native editor, typed diagrams, images, undo | get, generate, add/patch/delete, export | Fix bound-text order first; add binding-aware transform and authorized image upload; keep exact sequence fencing. |
-| Presentation | frames, order, live host/guest controls, slide links | frame elements only | Separate saved slide composition from ephemeral host control; do not grant live host powers to a scene-write key. |
-| Collections/libraries | workspace/private collections and libraries | `list_collections`, `get_collection` for shared collections | Preserve private versus workspace authority; shared collection mutations use separate scope and revisioned receipts; private collections and libraries remain open. |
-| Sharing/invitations/members | scene links, guest policy, invites, roles | none | Distinct admin/share scopes, revocation, negative role tests, no self-escalation. |
-| Comments/activity/versions | threads, notifications, activity, checkpoints | scene activity metadata only | Read/write scopes per domain; history restore must use current revision and authority. |
-| Workspace settings | domains, SSO, SCIM, retention, feature policy | none | Last wave with owner-only admin actions and independent canary; never expose provider secrets in tool results. |
-| Search and previews | workspace search, scene content, screenshots, in-chat cards | bounded get_scene, export, local check_layout candidate | Bounded searchable projection and frame screenshot with current export authority; finish image/nested-frame layout support and production acceptance. |
+| Workspace discovery | list, rename, policy, member roster | list/detail/policy and bounded member roster | Owner-only workspace rename and admin scope. |
+| Folders and navigation | list/create/rename/move/restore/star/trash | bounded list and `folder:manage` lifecycle | Production/owner-agent acceptance. |
+| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get/move/rename/star/trash/restore/duplicate | Complete storage cancellation proof for duplicate; production acceptance. |
+| Scene content | native editor, typed diagrams, images, undo | get, generate, add/patch/delete, charts/tables, export | Binding-aware transform and authorized image upload; keep exact sequence fencing. |
+| Presentation | frames, order, live host/guest controls, slide links | frame elements and saved order | Separate slide composition, notes, reveals, share/embed and ephemeral host authority. |
+| Collections/libraries | workspace/private collections and libraries | shared collection read and revisioned management | Private collections and library actions need separate authority. |
+| Sharing/invitations/members | scene links, guest policy, invites, roles | scene link lifecycle and bounded member roster | Invitations, roles and guest policy need owner admin scopes and no self-escalation. |
+| Comments/activity/versions | threads, notifications, activity, checkpoints | revisioned comments and scene activity metadata | Notifications and history restore need independent authority. |
+| Workspace settings | domains, SSO, SCIM, retention, feature policy | policy read | Owner-only settings mutations and independent canary; never expose provider secrets. |
+| Search and previews | workspace search, scene content, screenshots, in-chat cards | bounded title/content search, export and local layout check | Frame screenshot and image/nested-frame layout support, then production acceptance. |
 
 The linked [Plus catalog audit](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md) is a reference for capability coverage, not a contract to copy its proprietary server or use the same tool names. The separate [ecosystem inventory](../../verification/2026-12-04-excalidraw-integration-inventory.md) records open-source candidates and compatibility probes. Its findings are now merged into this implementation line so the backlog has one reviewable source of truth.
 

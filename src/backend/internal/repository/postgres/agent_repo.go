@@ -54,6 +54,13 @@ func (r *AgentRepository) LifecycleFolder(ctx domain.Context, workspaceID, id uu
 
 type AgentRepository struct{ db *gorm.DB }
 
+func (r *AgentRepository) WorkspaceMembers(ctx domain.Context, workspaceID, cursor uuid.UUID, limit int) ([]domain.WorkspaceMember, error) {
+	rows := []domain.WorkspaceMember{}
+	err := r.dbFor(ctx).Raw(`SELECT workspace_id,user_id,role,created_at FROM workspace_members
+		WHERE workspace_id=? AND user_id>? ORDER BY user_id LIMIT ?`, workspaceID, cursor, limit).Scan(&rows).Error
+	return rows, err
+}
+
 func NewAgentRepository(db *gorm.DB) *AgentRepository { return &AgentRepository{db} }
 func (r *AgentRepository) dbFor(ctx domain.Context) *gorm.DB {
 	return accessDB(ctx, r.db).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})

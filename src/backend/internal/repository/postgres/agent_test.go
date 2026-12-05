@@ -155,6 +155,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(shareMigration))
+	memberMigration, e := os.ReadFile("../../../migrations/000049_agent_member_read.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(memberMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -2391,6 +2396,70 @@ func TestAgentWorkspaceRead(t *testing.T) {
 	}
 	if err = r.db.Exec(string(down)).Error; err == nil {
 		t.Fatal("downgrade discarded workspace read audit")
+	}
+}
+
+func TestAgentWorkspaceMemberRoster(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	for _, role := range []string{"editor", "viewer"} {
+		id := uuid.New()
+		mustExec(t, r.db, "INSERT INTO users(id,email,name) VALUES (?,?,?)", id, id.String()+"@example.test", role)
+		mustExec(t, r.db, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,?)", ref.WorkspaceID, id, role)
+	}
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.ListWorkspaceMembers(ctx, p, ref.WorkspaceID, "", 2)
+	if err != nil || len(first.Items) != 2 || first.NextCursor == "" {
+		t.Fatalf("first page: %+v %v", first, err)
+	}
+	second, err := s.ListWorkspaceMembers(ctx, p, ref.WorkspaceID, first.NextCursor, 2)
+	if err != nil || len(second.Items) == 0 || second.NextCursor != "" {
+		t.Fatalf("second page: %+v %v", second, err)
+	}
+	if first.Items[0].UserID.String() >= first.Items[1].UserID.String() || first.Items[1].UserID.String() >= second.Items[0].UserID.String() {
+		t.Fatal("unstable member cursor order")
+	}
+	if _, err := s.ListWorkspaceMembers(ctx, p, ref.WorkspaceID, "", 51); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("unbounded page: %v", err)
+	}
+	target, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tp, _ := s.AuthenticateAgent(ctx, target.Key)
+	if _, err := s.ListWorkspaceMembers(ctx, tp, ref.WorkspaceID, "", 2); err == nil {
+		t.Fatal("scene-targeted key read roster")
+	}
+	noScope, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	np, _ := s.AuthenticateAgent(ctx, noScope.Key)
+	if _, err := s.ListWorkspaceMembers(ctx, np, ref.WorkspaceID, "", 2); err == nil {
+		t.Fatal("missing scope read roster")
+	}
+	if _, err := s.ListWorkspaceMembers(ctx, p, uuid.New(), "", 2); err == nil {
+		t.Fatal("foreign workspace read roster")
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListWorkspaceMembers(ctx, p, ref.WorkspaceID, "", 2); err == nil {
+		t.Fatal("revoked key read roster")
+	}
+	down, err := os.ReadFile("../../../migrations/000049_agent_member_read.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded member-read audit")
 	}
 }
 

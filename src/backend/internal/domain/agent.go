@@ -173,6 +173,9 @@ type AgentRepository interface {
 type AgentWorkspacePolicyRepository interface {
 	WorkspacePolicy(Context, uuid.UUID) (WorkspaceFeaturePolicy, error)
 }
+type AgentWorkspaceMemberRepository interface {
+	WorkspaceMembers(Context, uuid.UUID, uuid.UUID, int) ([]WorkspaceMember, error)
+}
 
 type AgentDuplicateResult struct {
 	ID             uuid.UUID  `json:"id"`

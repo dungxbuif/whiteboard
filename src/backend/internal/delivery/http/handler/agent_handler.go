@@ -294,6 +294,25 @@ func (h *AgentHandler) Routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSONResponse(w, 200, featurePolicyPayload(out))
 	})
+	r.Get("/workspaces/{workspaceId}/members", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		cursor, limit, err := agentPageInput(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		out, err := h.agents.ListWorkspaceMembers(r.Context(), agentPrincipal(r), ref.WorkspaceID, cursor, limit)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, 200, out)
+	})
 	r.Get("/workspaces/{workspaceId}/collections", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil {
