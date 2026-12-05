@@ -1,6 +1,6 @@
 # Focused source review: agent command boundary — 2026-12-05
 
-Scope: the `add_elements` release candidate at `be136f6`, the public agent command route, Go grant/audit and Node durable writer. This is a **static, focused review**, not a full Whiteboard security audit or a production penetration test. No target code or live endpoint was executed for this review; the security-audit workflow's isolated execution controls were not established. Earlier local tests and image smoke are separate evidence.
+Scope: the `add_elements` release candidate through `f844414`, the public agent command route, Go grant/audit and Node durable writer. This is a **focused source review with one isolated Node check**, not a full Whiteboard security audit or a production penetration test. No live endpoint, database, Go service or production identity was exercised. Earlier local tests and image smoke are separate evidence.
 
 ## Trace
 
@@ -13,7 +13,15 @@ Scope: the `add_elements` release candidate at `be136f6`, the public agent comma
 
 The public Go route can accept an otherwise valid `op:add` with 101 native elements under the 1 MiB command cap, even though the MCP `add_elements` tool advertises a 100-element maximum. The same public caller can choose `tool=generate_diagram` for an arbitrary native add or `tool=add_elements` for typed output, so the Go audit tool label is **client-asserted at this route**. Identity, scope, target and durable action remain enforced; the review does not show cross-scene access, unauthenticated writes or a way to erase the audit event. The consequences depend on whether operations rely on the Go `tool` column as proof of which MCP tool ran. The current architecture calls Go operation audit authoritative, so this distinction should be settled before production `add_elements` acceptance.
 
-No runtime reproduction or severity is assigned. The source is sufficient to identify the missing Go element-count check and caller-controlled label, but the actual audit policy and operational impact need an owner decision. Do not use production agent keys or a live service to probe this. A bounded, dummy-key, isolated-loopback test can establish the behavior after the [design decision](../tickets/WB-MCP-COMMAND-BOUNDARY/DETAIL_DESIGN.md).
+### Isolated Node boundary check
+
+The previously built Linux/amd64 collab runtime image was run with `--network none`, a read-only root filesystem, a 16 MiB scratch tmpfs, an empty environment except safe `HOME`/`TMPDIR`/`PATH`, one CPU, 256 MiB memory, 64 processes, a 1 MiB file-size limit and a 15-second timeout. A dummy 101-rectangle `op:add` command occupied **40,378 bytes**. `commandUpdate` plus `validateCandidate` returned **101 accepted elements**, exit 0. No database or socket was started. The exact command:
+
+```sh
+rtk proxy docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m --cpus=1 --memory=256m --pids-limit=64 --ulimit fsize=1048576:1048576 --entrypoint /usr/bin/env whiteboard-collab-wb-mcp-rc:3038f69 -i HOME=/tmp TMPDIR=/tmp PATH=/usr/local/bin:/usr/bin:/bin /usr/bin/timeout 15s /usr/local/bin/node --input-type=module -e 'import {createSceneDoc,validateCandidate} from "/app/collab/dist/document.js"; import {commandUpdate} from "/app/collab/dist/commands.js"; const rect=id=>({id,type:"rectangle",x:0,y:0,width:10,height:10,angle:0,strokeColor:"#111111",backgroundColor:"transparent",fillStyle:"solid",strokeWidth:1,strokeStyle:"solid",roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false}); const source=createSceneDoc({elements:[],appState:{},files:{}}); const mutation={workspaceId:"11111111-1111-4111-8111-111111111111",sceneId:"22222222-2222-4222-8222-222222222222",requestId:"dummy-101",expectedSequence:"0",commands:[{op:"add",elements:Array.from({length:101},(_,i)=>rect("test-"+i))}]}; const bytes=Buffer.byteLength(JSON.stringify(mutation)); const accepted=await validateCandidate(source,commandUpdate(source,mutation)); console.log("accepted elements",accepted.content.elements.length,"command bytes",bytes); if(accepted.content.elements.length!==101||bytes>1048576)process.exitCode=1; source.destroy();'
+```
+
+This confirms the Node writer has no 100-element batch gate. The complete public Go-to-Node path and caller-claimed audit label remain source-traced, not dynamically reproduced here. No severity is assigned. The audit policy and operational impact need an owner decision. Do not use production agent keys or a live service to probe this. A bounded, dummy-key, isolated-loopback Go/Node test can establish the full behavior after the [design decision](../tickets/WB-MCP-COMMAND-BOUNDARY/DETAIL_DESIGN.md).
 
 ## Disposition
 
