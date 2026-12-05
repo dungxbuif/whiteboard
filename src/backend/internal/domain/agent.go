@@ -10,19 +10,22 @@ import (
 var ErrAgentCredential = errors.New("invalid agent credential")
 var ErrAgentInput = errors.New("invalid agent input")
 var ErrAgentProjection = errors.New("scene projection exceeds limit")
+var ErrAgentDuplicateInProgress = errors.New("agent scene duplicate in progress")
+var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 
 const (
-	ScopeWorkspaceRead = "workspace:read"
-	ScopeFolderManage  = "folder:manage"
-	ScopeCommentRead   = "comment:read"
-	ScopeCommentWrite  = "comment:write"
-	ScopeSceneRead     = "scene:read"
-	ScopeSceneCreate   = "scene:create"
-	ScopeSceneWrite    = "scene:write"
-	ScopeSceneMove     = "scene:move"
-	ScopeSceneManage   = "scene:manage"
-	ScopeSceneTrash    = "scene:trash"
-	ScopeSceneExport   = "scene:export"
+	ScopeWorkspaceRead  = "workspace:read"
+	ScopeFolderManage   = "folder:manage"
+	ScopeCommentRead    = "comment:read"
+	ScopeCommentWrite   = "comment:write"
+	ScopeSceneRead      = "scene:read"
+	ScopeSceneCreate    = "scene:create"
+	ScopeSceneWrite     = "scene:write"
+	ScopeSceneMove      = "scene:move"
+	ScopeSceneManage    = "scene:manage"
+	ScopeSceneTrash     = "scene:trash"
+	ScopeSceneExport    = "scene:export"
+	ScopeSceneDuplicate = "scene:duplicate"
 )
 
 type AgentTargets struct {
@@ -169,16 +172,17 @@ type AgentDuplicateReceipt struct {
 	SourceContent    json.RawMessage
 	State            string
 	LeaseUntil       *time.Time
+	LeaseToken       *uuid.UUID
 	Response         *AgentDuplicateResult
 }
 
 type AgentDuplicateReceiptRepository interface {
 	FindDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (AgentDuplicateReceipt, bool, error)
 	ReserveDuplicateReceipt(Context, AgentDuplicateReceipt) (bool, error)
-	ClaimDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	ClaimDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 	MarkDuplicateRetryable(Context, uuid.UUID, uuid.UUID, uuid.UUID) error
-	MarkDuplicateRepair(Context, uuid.UUID, uuid.UUID, uuid.UUID) error
-	MarkDuplicatePublished(Context, uuid.UUID, uuid.UUID, uuid.UUID, AgentDuplicateResult) error
+	BeginDuplicateCleanup(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	MarkDuplicatePublished(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, AgentDuplicateResult) error
 }
 
 type AgentScopeRepository interface {

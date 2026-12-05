@@ -35,6 +35,7 @@ const schemas = {
   list_trashed_scenes: workspace,
   get_scene: scene,
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
+  duplicate_scene: z.object({workspaceId:z.uuid(),sceneId:z.uuid(),requestId:z.uuid(),title:z.string().trim().min(1).refine(value=>[...value].length<=200),folderId:z.uuid().nullable()}).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
   rename_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), title: z.string().trim().min(1).refine(value=>[...value].length<=200) }).strict(),
   set_scene_star: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), isStarred: z.boolean() }).strict(),
@@ -58,6 +59,7 @@ const descriptions = {
   list_trashed_scenes: 'List soft-deleted scenes visible to a scene:trash key whose owner is still workspace owner.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
+  duplicate_scene: 'Copy current durable scene and images with exact request ID retry. Requires scene:duplicate and scene:export, source target access and current workspace owner authority.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
   rename_scene: 'Set a scene title. Requires scene:manage and current edit access; repeating a title converges.',
   set_scene_star: 'Set a scene starred state. Requires scene:manage and current edit access.',
@@ -69,7 +71,7 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['create_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene'||name==='trash_folder',
+    readOnlyHint: !['create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene'||name==='trash_folder',
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -115,6 +117,11 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'create_folder': {
             const a=schemas.create_folder.parse(args);
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders`,'POST',{requestId:a.requestId,name:a.name,parentId:a.parentId});
+            break;
+          }
+          case 'duplicate_scene': {
+            const a=schemas.duplicate_scene.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/duplicate`,'POST',{requestId:a.requestId,title:a.title,folderId:a.folderId});
             break;
           }
           case 'rename_folder': {

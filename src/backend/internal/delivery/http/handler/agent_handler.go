@@ -30,6 +30,8 @@ func (h *AgentHandler) SetExportAssets(s *usecase.ExportAssets) { h.exportAssets
 func (h *AgentHandler) SetBridge(b *usecase.AgentBridge)        { h.bridge = b }
 func agentError(w http.ResponseWriter, r *http.Request, e error) {
 	var remote *domain.AgentCollabError
+	var cleanup *domain.DuplicateCleanupError
+	var uncertain *domain.DuplicateStateError
 	switch {
 	case errors.As(e, &remote):
 		writeSharingError(w, r, remote.Status, remote.Code, "Collaboration request failed; retain original mutation")
@@ -45,6 +47,14 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 409, "REQUEST_ID_REUSED", "Request ID already used with different input")
 	case errors.Is(e, domain.ErrAgentProjection):
 		writeSharingError(w, r, 413, "PROJECTION_TOO_LARGE", "Agent projection exceeds its limit; request a smaller page")
+	case errors.Is(e, domain.ErrAgentDuplicateInProgress):
+		writeSharingError(w, r, 409, "DUPLICATE_IN_PROGRESS", "Duplicate request is still running; retry the same request later")
+	case errors.Is(e, domain.ErrAgentDuplicateRepair):
+		writeSharingError(w, r, 503, "DUPLICATE_REPAIR_REQUIRED", "Duplicate request needs operator reconciliation")
+	case errors.Is(e, domain.ErrInvalidVersionInput):
+		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid scene duplicate source")
+	case errors.As(e, &cleanup), errors.As(e, &uncertain):
+		writeSharingError(w, r, 503, "DUPLICATE_STATE_UNCERTAIN", "Duplicate request needs reconciliation; retry the same request ID")
 	default:
 		middleware.WriteAccessError(w, r, e)
 	}
@@ -384,6 +394,41 @@ func (h *AgentHandler) Routes() http.Handler {
 			agentError(w, r, err)
 			return
 		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/duplicate", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			RequestID uuid.UUID       `json:"requestId"`
+			Title     string          `json:"title"`
+			FolderID  json.RawMessage `json:"folderId"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.RequestID == uuid.Nil || in.FolderID == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var folderID *uuid.UUID
+		if string(in.FolderID) != "null" {
+			var id uuid.UUID
+			if err = json.Unmarshal(in.FolderID, &id); err != nil || id == uuid.Nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+			folderID = &id
+		}
+		out, err := h.agents.DuplicateScene(r.Context(), agentPrincipal(r), ref, in.RequestID, in.Title, folderID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSONResponse(w, 200, out)
 	})
 	r.Get("/workspaces/{workspaceId}/scenes", func(w http.ResponseWriter, r *http.Request) {

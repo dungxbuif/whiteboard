@@ -225,6 +225,7 @@ func main() {
 		stager := postgresrepo.NewLibraryAssetStager(db, copier, 24*time.Hour)
 		libraryService.SetAssetStager(stager)
 		versions.SetDuplicateDependencies(sceneRepo, folderRepo, stager, accessService)
+		agents.SetDuplicateService(versions)
 	} else {
 		logger.Error("object storage does not support library asset staging")
 		os.Exit(1)

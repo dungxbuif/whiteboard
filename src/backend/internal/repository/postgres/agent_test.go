@@ -9,6 +9,7 @@ import (
 	"devtool/internal/domain"
 	"devtool/internal/usecase"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -45,7 +46,9 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		mustExec(t, db, string(migration))
 	}
 	// The agent fixture starts from a minimal schema rather than migration 29.
+	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS writer_mode text NOT NULL DEFAULT 'v1'")
 	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS pending_duplicate boolean NOT NULL DEFAULT false")
+	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS duplicate_cleanup_started boolean NOT NULL DEFAULT false")
 	addElementsMigration, e := os.ReadFile("../../../migrations/000030_agent_add_elements.up.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -1084,11 +1087,12 @@ func TestAgentDuplicateReceiptTransitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	leaseToken := uuid.New()
 	receipt := domain.AgentDuplicateReceipt{
 		WorkspaceID: ref.WorkspaceID, KeyID: key.ID, RequestID: uuid.New(),
 		SourceSceneID: ref.SceneID, TargetSceneID: uuid.New(), Title: "Copy",
 		PayloadHash: strings.Repeat("a", 64), SourceWriterMode: "v1",
-		SourceContent: json.RawMessage(`{"elements":[],"appState":{},"files":{}}`),
+		SourceContent: json.RawMessage(`{"elements":[],"appState":{},"files":{}}`), LeaseToken: &leaseToken,
 	}
 	created, err := r.ReserveDuplicateReceipt(ctx, receipt)
 	if err != nil || !created {
@@ -1102,31 +1106,44 @@ func TestAgentDuplicateReceiptTransitions(t *testing.T) {
 	if err != nil || !found || stored.TargetSceneID != receipt.TargetSceneID || string(stored.SourceContent) == "" || stored.State != "pending" {
 		t.Fatalf("frozen receipt: %+v %t %v", stored, found, err)
 	}
-	claimed, err := r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	claimed, err := r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, uuid.New())
 	if err != nil || claimed {
 		t.Fatalf("live lease claimed: %t %v", claimed, err)
 	}
 	mustExec(t, r.db, "UPDATE agent_scene_duplicate_requests SET lease_until=clock_timestamp()-interval '1 second' WHERE request_id=?", receipt.RequestID)
-	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	takeoverToken := uuid.New()
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, takeoverToken)
 	if err != nil || !claimed {
 		t.Fatalf("expired lease not claimed: %t %v", claimed, err)
+	}
+	claimed, err = r.BeginDuplicateCleanup(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, leaseToken)
+	if err != nil || claimed {
+		t.Fatalf("stale worker began cleanup: %t %v", claimed, err)
+	}
+	claimed, err = r.BeginDuplicateCleanup(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, takeoverToken)
+	if err != nil || !claimed {
+		t.Fatalf("current worker could not begin cleanup: %t %v", claimed, err)
 	}
 	if err = r.MarkDuplicateRetryable(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	retryToken := uuid.New()
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, retryToken)
 	if err != nil || !claimed {
 		t.Fatalf("retry not claimed: %t %v", claimed, err)
 	}
 	response := domain.AgentDuplicateResult{ID: receipt.TargetSceneID, WorkspaceID: receipt.WorkspaceID, Title: receipt.Title, ContentVersion: 2}
-	if err = r.MarkDuplicatePublished(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, response); err != nil {
+	if err = r.MarkDuplicatePublished(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, takeoverToken, response); err == nil {
+		t.Fatal("stale worker published")
+	}
+	if err = r.MarkDuplicatePublished(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, retryToken, response); err != nil {
 		t.Fatal(err)
 	}
 	stored, found, err = r.FindDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
 	if err != nil || !found || stored.State != "published" || stored.Response == nil || stored.Response.ID != response.ID || len(stored.SourceContent) != 0 {
 		t.Fatalf("published receipt: %+v %t %v", stored, found, err)
 	}
-	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, uuid.New())
 	if err != nil || claimed {
 		t.Fatalf("published receipt claimed: %t %v", claimed, err)
 	}
@@ -1138,12 +1155,137 @@ func TestAgentDuplicateReceiptTransitions(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("repair setup: %t %v", created, err)
 	}
-	if err = r.MarkDuplicateRepair(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID); err != nil {
-		t.Fatal(err)
+	claimed, err = r.BeginDuplicateCleanup(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, leaseToken)
+	if err != nil || !claimed {
+		t.Fatalf("repair not fenced: %t %v", claimed, err)
 	}
-	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, uuid.New())
 	if err != nil || claimed {
 		t.Fatalf("repair receipt claimed: %t %v", claimed, err)
+	}
+}
+
+type agentDuplicateStagerStub struct {
+	calls     int
+	principal domain.Principal
+	fail      error
+}
+
+func (s *agentDuplicateStagerStub) StageSceneCopy(_ domain.Context, principal domain.Principal, _, _ domain.SceneRef, _ uuid.UUID, content json.RawMessage) (json.RawMessage, error) {
+	s.calls++
+	s.principal = principal
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	return content, nil
+}
+func (*agentDuplicateStagerStub) CleanupSceneCopy(domain.Context, domain.SceneRef, uuid.UUID) error {
+	return nil
+}
+
+func TestAgentDuplicateSceneExactRetry(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}'::jsonb WHERE workspace_id=? AND id=?`, ref.WorkspaceID, ref.SceneID)
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stager := &agentDuplicateStagerStub{}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), stager, a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	copy, err := s.DuplicateScene(ctx, p, ref, requestID, "  Agent copy  ", nil)
+	if err != nil || copy.ID == uuid.Nil || copy.Title != "Agent copy" || copy.ContentVersion != 2 {
+		t.Fatalf("duplicate: %+v %v", copy, err)
+	}
+	if stager.calls != 1 || stager.principal.Kind != domain.PrincipalAgent || stager.principal.ID != p.ID {
+		t.Fatalf("principal spoofed: %+v calls %d", stager.principal, stager.calls)
+	}
+	var scene domain.Scene
+	if err = r.db.First(&scene, "id=?", copy.ID).Error; err != nil || scene.PendingDuplicate || scene.CreatedBy != nil || scene.UpdatedBy != nil || string(scene.Content) == "" {
+		t.Fatalf("visible copy: %+v %v", scene, err)
+	}
+	replayed, err := s.DuplicateScene(ctx, p, ref, requestID, "Agent copy", nil)
+	if err != nil || replayed.ID != copy.ID || replayed.Title != copy.Title || stager.calls != 1 {
+		t.Fatalf("exact retry: %+v calls %d %v", replayed, stager.calls, err)
+	}
+	if _, err = s.DuplicateScene(ctx, p, ref, requestID, "Changed", nil); err != domain.ErrRequestIDReused {
+		t.Fatalf("request ID collision: %v", err)
+	}
+	var copies int64
+	if err = r.db.Model(&domain.Scene{}).Where("workspace_id=?", ref.WorkspaceID).Count(&copies).Error; err != nil || copies != 2 {
+		t.Fatalf("duplicate scene count: %d %v", copies, err)
+	}
+	var audits int64
+	if err = r.db.Table("agent_operation_audit").Where("tool='duplicate_scene' AND key_id=?", key.ID).Count(&audits).Error; err != nil || audits != 3 {
+		t.Fatalf("duplicate audit count: %d %v", audits, err)
+	}
+	missing, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp, _ := s.AuthenticateAgent(ctx, missing.Key)
+	if _, err = s.DuplicateScene(ctx, mp, ref, uuid.New(), "Denied", nil); err == nil {
+		t.Fatal("duplicate without export scope")
+	}
+	if _, err = s.DuplicateScene(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: copy.ID}, uuid.New(), "Denied", nil); err == nil {
+		t.Fatal("targeted key duplicated foreign scene")
+	}
+	if err = s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DuplicateScene(ctx, p, ref, requestID, "Agent copy", nil); err == nil {
+		t.Fatal("revoked key replayed receipt")
+	}
+}
+
+func TestAgentDuplicateSceneResumesAfterStagingFailure(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}'::jsonb WHERE workspace_id=? AND id=?`, ref.WorkspaceID, ref.SceneID)
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stager := &agentDuplicateStagerStub{fail: errors.New("copy interrupted")}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), stager, a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.AuthenticateAgent(ctx, key.Key)
+	requestID := uuid.New()
+	if _, err = s.DuplicateScene(ctx, p, ref, requestID, "Retry copy", nil); err == nil {
+		t.Fatal("staging failure accepted")
+	}
+	receipt, found, err := r.FindDuplicateReceipt(ctx, ref.WorkspaceID, key.ID, requestID)
+	if err != nil || !found || receipt.State != "retryable" {
+		t.Fatalf("retry receipt: %+v %t %v", receipt, found, err)
+	}
+	var hidden int64
+	if err = r.db.Unscoped().Model(&domain.Scene{}).Where("id=?", receipt.TargetSceneID).Count(&hidden).Error; err != nil || hidden != 0 {
+		t.Fatalf("hidden scene remained after cleanup: %d %v", hidden, err)
+	}
+	stager.fail = nil
+	copy, err := s.DuplicateScene(ctx, p, ref, requestID, "Retry copy", nil)
+	if err != nil || copy.ID != receipt.TargetSceneID || stager.calls != 2 {
+		t.Fatalf("resume: %+v calls %d %v", copy, stager.calls, err)
+	}
+	receipt, found, err = r.FindDuplicateReceipt(ctx, ref.WorkspaceID, key.ID, requestID)
+	if err != nil || !found || receipt.State != "published" {
+		t.Fatalf("published retry: %+v %t %v", receipt, found, err)
 	}
 }
 

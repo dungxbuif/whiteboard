@@ -24,6 +24,9 @@ func TestAgentLiveFixture(t *testing.T) {
 		return
 	}
 	r, s, a, owner, ref := agentFixture(t)
+	// The minimal agent fixture supplies this later schema field for focused
+	// duplicate tests; migration 000009 owns it in the live fixture.
+	mustExec(t, r.db, "ALTER TABLE scenes DROP COLUMN writer_mode")
 	migration, e := os.ReadFile("../../../migrations/000009_collab_documents.up.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -37,6 +40,9 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	h := handler.NewAgentHandler(s, rooms, a)
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, remote)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), &agentDuplicateStagerStub{}, a)
+	s.SetDuplicateService(versions)
 	h.SetBridge(usecase.NewAgentBridge(s, rooms, caps, remote))
 	capHandler, e := handler.NewCapabilityHandler(caps, rooms, a, nil, []byte(strings.Repeat("s", 32)))
 	if e != nil {
@@ -49,7 +55,7 @@ func TestAgentLiveFixture(t *testing.T) {
 	defer api.Close()
 	keys := map[string]string{}
 	ids := map[string]string{}
-	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate}, "write": {domain.ScopeSceneWrite}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}} {
+	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "write": {domain.ScopeSceneWrite, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}} {
 		key, e := s.CreateAgentKey(context.Background(), owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
 		if e != nil {
 			t.Fatal(e)

@@ -11,6 +11,7 @@ CREATE TABLE agent_scene_duplicate_requests (
   source_content JSONB CHECK (source_content IS NULL OR (jsonb_typeof(source_content)='object' AND octet_length(source_content::text)<=27262976)),
   state TEXT NOT NULL CHECK (state IN ('pending','retryable','published','repair')),
   lease_until TIMESTAMPTZ,
+  lease_token UUID,
   response JSONB CHECK (response IS NULL OR (jsonb_typeof(response)='object' AND octet_length(response::text)<=2048)),
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -19,7 +20,8 @@ CREATE TABLE agent_scene_duplicate_requests (
   CHECK (target_scene_id <> source_scene_id),
   CHECK ((state='published') = (response IS NOT NULL)),
   CHECK ((state='published') = (source_content IS NULL)),
-  CHECK ((state='pending') = (lease_until IS NOT NULL))
+  CHECK ((state='pending') = (lease_until IS NOT NULL)),
+  CHECK ((state='pending') = (lease_token IS NOT NULL))
 );
 CREATE INDEX agent_scene_duplicate_requests_pending ON agent_scene_duplicate_requests(state,lease_until) WHERE state='pending';
 ALTER TABLE agent_operation_audit DROP CONSTRAINT agent_operation_audit_tool_check;

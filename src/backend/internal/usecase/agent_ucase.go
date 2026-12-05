@@ -11,11 +11,12 @@ import (
 )
 
 type AgentService struct {
-	repo     domain.AgentRepository
-	access   domain.AccessService
-	scenes   domain.SceneUsecase
-	folders  domain.FolderUsecase
-	comments domain.CommentUsecase
+	repo      domain.AgentRepository
+	access    domain.AccessService
+	scenes    domain.SceneUsecase
+	folders   domain.FolderUsecase
+	comments  domain.CommentUsecase
+	duplicate *VersionService
 }
 
 func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *AgentService {
@@ -24,9 +25,10 @@ func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *
 func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase)       { s.scenes = scenes }
 func (s *AgentService) SetFolderUsecase(folders domain.FolderUsecase)    { s.folders = folders }
 func (s *AgentService) SetCommentUsecase(comments domain.CommentUsecase) { s.comments = comments }
+func (s *AgentService) SetDuplicateService(duplicate *VersionService)    { s.duplicate = duplicate }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}

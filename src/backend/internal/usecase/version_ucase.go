@@ -87,32 +87,9 @@ func (s *VersionService) Duplicate(ctx domain.Context, principal domain.Principa
 	if err != nil {
 		return nil, err
 	}
-	content := source.Content
-	if source.WriterMode == "v2" {
-		if s.remote == nil {
-			return nil, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
-		}
-		empty := sha256.Sum256(nil)
-		grant, grantErr := s.caps.AuthorizeCommand(ctx, principal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneExport, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
-		if grantErr != nil {
-			return nil, grantErr
-		}
-		raw, remoteErr := s.remote.Call(ctx, "export-projection", ref, map[string]any{"grant": grant.Token, "workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String()}, 26<<20)
-		if remoteErr != nil {
-			return nil, remoteErr
-		}
-		var projection struct {
-			Content json.RawMessage `json:"content"`
-		}
-		if json.Unmarshal(raw, &projection) != nil || len(projection.Content) == 0 {
-			return nil, domain.ErrInvalidVersionInput
-		}
-		content = projection.Content
-	} else {
-		content, err = canonicalLegacyDuplicateContent(content)
-		if err != nil {
-			return nil, err
-		}
+	content, err := s.duplicateSourceContent(ctx, principal, ref, source)
+	if err != nil {
+		return nil, err
 	}
 	copy := &domain.Scene{ID: uuid.New(), WorkspaceID: ref.WorkspaceID, FolderID: folderID, Title: title, Content: json.RawMessage(`{"elements":[],"appState":{},"files":{}}`), ContentVersion: 1, CreatedBy: principal.UserID, UpdatedBy: principal.UserID, WriterMode: "v1", PendingDuplicate: true}
 	copy.DeletedAt.Time, copy.DeletedAt.Valid = time.Now(), true // invisible until staging commits
@@ -163,6 +140,31 @@ func (s *VersionService) Duplicate(ctx domain.Context, principal domain.Principa
 	copy.PendingDuplicate = false
 	copy.ContentVersion++
 	return copy, nil
+}
+
+func (s *VersionService) duplicateSourceContent(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, source *domain.Scene) (json.RawMessage, error) {
+	if source.WriterMode != "v2" {
+		return canonicalLegacyDuplicateContent(source.Content)
+	}
+	if s.remote == nil || s.caps == nil {
+		return nil, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
+	}
+	empty := sha256.Sum256(nil)
+	grant, err := s.caps.AuthorizeCommand(ctx, principal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneExport, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := s.remote.Call(ctx, "export-projection", ref, map[string]any{"grant": grant.Token, "workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String()}, 26<<20)
+	if err != nil {
+		return nil, err
+	}
+	var projection struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(raw, &projection) != nil || len(projection.Content) == 0 {
+		return nil, domain.ErrInvalidVersionInput
+	}
+	return projection.Content, nil
 }
 
 // Legacy promotion retains durable scene data while dropping renderer-local

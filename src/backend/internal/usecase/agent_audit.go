@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "get_workspace", "get_workspace_policy", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "get_workspace", "get_workspace_policy", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -35,6 +35,12 @@ func agentAuditOutcome(err error) (string, string) {
 		return "denied", "FEATURE_DISABLED"
 	case errors.Is(err, domain.ErrAgentProjection):
 		return "invalid", "PROJECTION_TOO_LARGE"
+	case errors.Is(err, domain.ErrAgentDuplicateInProgress):
+		return "denied", "DUPLICATE_IN_PROGRESS"
+	case errors.Is(err, domain.ErrAgentDuplicateRepair):
+		return "failure", "DUPLICATE_REPAIR_REQUIRED"
+	case errors.Is(err, domain.ErrInvalidVersionInput):
+		return "invalid", "INVALID_INPUT"
 	default:
 		return "failure", "OPERATION_UNAVAILABLE"
 	}
@@ -148,6 +154,16 @@ func (s *AgentService) GetWorkspacePolicy(ctx domain.Context, p domain.Principal
 		return s.getWorkspacePolicy(ctx, p, w)
 	})
 }
+func (s *AgentService) DuplicateScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, requestID uuid.UUID, title string, folderID *uuid.UUID) (domain.AgentDuplicateResult, error) {
+	var zero domain.AgentDuplicateResult
+	result, err := s.RunAuditedRemoteOperation(ctx, p, "duplicate_scene", ref, func(ctx domain.Context) (any, error) {
+		return s.duplicateScene(ctx, p, ref, requestID, title, folderID)
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result.(domain.AgentDuplicateResult), nil
+}
 func (s *AgentService) ListScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentScene], error) {
 	return auditedAgentResult(s, ctx, p, "list_scenes", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.AgentScene], error) {
 		return s.listScenes(ctx, p, w, cursor, limit)
@@ -241,6 +257,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneRead
 	case "create_scene":
 		return domain.ScopeSceneCreate
+	case "duplicate_scene":
+		return domain.ScopeSceneDuplicate
 	case "move_scene":
 		return domain.ScopeSceneMove
 	case "rename_scene", "set_scene_star":
