@@ -78,6 +78,7 @@ type AgentRepository interface {
 	Folders(Context, uuid.UUID, uuid.UUID, int) ([]AgentFolder, error)
 	Folder(Context, uuid.UUID, uuid.UUID) (AgentFolder, error)
 	Scenes(Context, AgentKey, uuid.UUID, int) ([]AgentScene, error)
+	SearchScenes(Context, AgentKey, string, uuid.UUID, int) ([]AgentScene, error)
 	Scene(Context, SceneRef) (AgentScene, error)
 	CreateScene(Context, *Scene) error
 }

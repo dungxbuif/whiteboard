@@ -210,6 +210,24 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/scene-search", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		c, n, e := agentPageInput(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		out, e := h.agents.SearchScenes(r.Context(), agentPrincipal(r), ref.WorkspaceID, r.URL.Query().Get("query"), c, n)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Post("/workspaces/{workspaceId}/scenes", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

@@ -175,6 +175,31 @@ func (s *AgentService) listScenes(ctx domain.Context, p domain.Principal, w uuid
 	})
 	return out, e
 }
+func (s *AgentService) searchScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, query, cursor string, limit int) (domain.AgentPage[domain.AgentScene], error) {
+	out := domain.AgentPage[domain.AgentScene]{Items: []domain.AgentScene{}}
+	query = strings.TrimSpace(query)
+	c, e := agentCursor(cursor)
+	if e != nil || w == uuid.Nil || query == "" || utf8.RuneCountInString(query) > 100 || limit < 1 || limit > 50 {
+		return out, domain.ErrAgentInput
+	}
+	e = s.access.WithWorkspaceLock(ctx, w, uuid.Nil, func(ctx domain.Context) error {
+		k, e := s.key(ctx, p, w, domain.ScopeSceneRead)
+		if e != nil {
+			return e
+		}
+		rows, e := s.repo.SearchScenes(ctx, k, query, c, limit+1)
+		if e != nil {
+			return e
+		}
+		if len(rows) > limit {
+			out.NextCursor = rows[limit-1].ID.String()
+			rows = rows[:limit]
+		}
+		out.Items = rows
+		return nil
+	})
+	return out, e
+}
 func (s *AgentService) listFolders(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentFolder], error) {
 	out := domain.AgentPage[domain.AgentFolder]{Items: []domain.AgentFolder{}}
 	c, e := agentCursor(cursor)

@@ -87,7 +87,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       await pool.query('INSERT INTO folders(id,workspace_id,name,path) VALUES ($1,$2,$3,$4)', [id, workspace, name, `/${id}/`]);
     }
     await pool.query('INSERT INTO scenes(id,workspace_id,folder_id,title,content) VALUES ($1,$2,$3,$4,$5)', [
-      unrelatedScene, f.ref.workspaceId, folderB, 'Unrelated scene',
+      unrelatedScene, f.ref.workspaceId, folderB, 'Unrelated % scene',
       JSON.stringify({ elements: [{ id: 'untouched', type: 'rectangle', x: 17 }], appState: {}, files: {} }),
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
@@ -97,7 +97,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
     await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(['workspace:read', 'scene:read']), f.keyIds.read]);
-    await pool.query('UPDATE agent_keys SET scopes=$1,scene_ids=$2 WHERE id=$3', [JSON.stringify(moverScopes), JSON.stringify([f.ref.sceneId]), f.keyIds.export]);
+    await pool.query('UPDATE agent_keys SET scopes=$1,scene_ids=$2 WHERE id=$3', [JSON.stringify([...moverScopes, 'scene:read']), JSON.stringify([f.ref.sceneId]), f.keyIds.export]);
     expect(new Set(Object.values(f.keyIds)).size).toBe(4);
     expect(new Set(Object.values(f.keys)).size).toBe(4);
 
@@ -112,7 +112,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
       const discovery = await client.listTools();
-      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene']));
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes']));
       return client;
     };
     const agentA = await connect('full'), agentB = await connect('write');
@@ -129,7 +129,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: tool === 'list_folders' ? 'workspace:read' : 'scene:move',
+        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : 'scene:move',
         outcome: denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -146,6 +146,17 @@ it('attributes two independent agents moving one scene through folders/root and 
       expect(second.items).toEqual([expectedFolders[1]]);
       expect(second.nextCursor ?? '').toBe('');
     }
+    const searched = await call(reader, 'read', 'search_scenes', { workspaceId: f.ref.workspaceId, query: 'SCENE', limit: 1 });
+    expect(searched.items).toHaveLength(1);
+    expect(searched.nextCursor).toMatch(/^[a-f0-9-]{36}$/);
+    const searchedNext = await call(reader, 'read', 'search_scenes', { workspaceId: f.ref.workspaceId, query: 'scene', limit: 1, cursor: searched.nextCursor });
+    expect(searchedNext.items).toHaveLength(1);
+    expect(new Set([...searched.items, ...searchedNext.items].map((item: { id: string }) => item.id))).toEqual(new Set([f.ref.sceneId, unrelatedScene]));
+    const literal = await call(reader, 'read', 'search_scenes', { workspaceId: f.ref.workspaceId, query: '%', limit: 50 });
+    expect(literal.items.map((item: { id: string }) => item.id)).toEqual([unrelatedScene]);
+    const scoped = await call(targeted, 'export', 'search_scenes', { workspaceId: f.ref.workspaceId, query: 'scene', limit: 50 });
+    expect(scoped.items.map((item: { id: string }) => item.id)).toEqual([f.ref.sceneId]);
+    await call(agentA, 'full', 'search_scenes', { workspaceId: f.ref.workspaceId, query: 'scene' }, 'ACCESS_DENIED');
     const assertState = async (folderId: string | null) => {
       const current = await snapshot(f.ref.sceneId);
       expect(current.folder_id).toBe(folderId);

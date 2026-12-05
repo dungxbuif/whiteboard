@@ -36,6 +36,8 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(auditMigration))
+	// The agent fixture starts from a minimal schema rather than migration 29.
+	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS pending_duplicate boolean NOT NULL DEFAULT false")
 	addElementsMigration, e := os.ReadFile("../../../migrations/000030_agent_add_elements.up.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -56,6 +58,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(layoutMigration))
+	searchMigration, e := os.ReadFile("../../../migrations/000034_agent_search_scenes.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(searchMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -305,6 +312,79 @@ func TestAgentFolderDiscovery(t *testing.T) {
 	}
 	if _, e := s.ListFolders(ctx, tp, ref.WorkspaceID, "", 50); e != domain.ErrAccessDenied {
 		t.Fatalf("scene-targeted key: %v", e)
+	}
+}
+func TestAgentSceneTitleSearch(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	first := uuid.MustParse("00000000-0000-4000-8000-000000000101")
+	second := uuid.MustParse("00000000-0000-4000-8000-000000000102")
+	wildcard := uuid.MustParse("00000000-0000-4000-8000-000000000103")
+	trashed := uuid.MustParse("00000000-0000-4000-8000-000000000104")
+	underscore := uuid.MustParse("00000000-0000-4000-8000-000000000105")
+	backslash := uuid.MustParse("00000000-0000-4000-8000-000000000106")
+	for _, item := range []struct {
+		id    uuid.UUID
+		title string
+	}{{first, "Alpha Board"}, {second, "alpha Notes"}, {wildcard, "A% literal"}, {trashed, "Alpha Trash"}, {underscore, "A_ literal"}, {backslash, "A\\ literal"}} {
+		mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", item.id, ref.WorkspaceID, item.title)
+	}
+	mustExec(t, r.db, "UPDATE scenes SET deleted_at=clock_timestamp() WHERE id=?", trashed)
+	key, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := s.AuthenticateAgent(ctx, key.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	page, e := s.SearchScenes(ctx, p, ref.WorkspaceID, "ALPHA", "", 1)
+	if e != nil || len(page.Items) != 1 || page.Items[0].ID != first || page.NextCursor == "" {
+		t.Fatalf("page one: %+v %v", page, e)
+	}
+	if len(page.Items[0].Content) != 0 {
+		t.Fatal("search projected scene content")
+	}
+	next, e := s.SearchScenes(ctx, p, ref.WorkspaceID, "alpha", page.NextCursor, 1)
+	if e != nil || len(next.Items) != 1 || next.Items[0].ID != second || next.NextCursor != "" {
+		t.Fatalf("page two: %+v %v", next, e)
+	}
+	literal, e := s.SearchScenes(ctx, p, ref.WorkspaceID, "%", "", 50)
+	if e != nil || len(literal.Items) != 1 || literal.Items[0].ID != wildcard {
+		t.Fatalf("literal wildcard: %+v %v", literal, e)
+	}
+	for _, item := range []struct {
+		query string
+		id    uuid.UUID
+	}{{"_", underscore}, {"\\", backslash}} {
+		matched, err := s.SearchScenes(ctx, p, ref.WorkspaceID, item.query, "", 50)
+		if err != nil || len(matched.Items) != 1 || matched.Items[0].ID != item.id {
+			t.Fatalf("literal %q: %+v %v", item.query, matched, err)
+		}
+	}
+	target, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{second}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	tp, _ := s.AuthenticateAgent(ctx, target.Key)
+	limited, e := s.SearchScenes(ctx, tp, ref.WorkspaceID, "alpha", "", 50)
+	if e != nil || len(limited.Items) != 1 || limited.Items[0].ID != second {
+		t.Fatalf("targeted key: %+v %v", limited, e)
+	}
+	if _, e = s.SearchScenes(ctx, p, uuid.New(), "alpha", "", 50); e != domain.ErrInaccessible && e != domain.ErrAccessDenied {
+		t.Fatalf("foreign workspace: %v", e)
+	}
+	if _, e = s.SearchScenes(ctx, p, ref.WorkspaceID, " ", "", 50); e != domain.ErrAgentInput {
+		t.Fatalf("empty query: %v", e)
+	}
+	if _, e = s.SearchScenes(ctx, p, ref.WorkspaceID, "alpha", "", 51); e != domain.ErrAgentInput {
+		t.Fatalf("oversize page: %v", e)
+	}
+	if e = s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.SearchScenes(ctx, p, ref.WorkspaceID, "alpha", "", 50); e == nil {
+		t.Fatal("revoked key searched")
 	}
 }
 func TestAgentDiscoveryCreateProjection(t *testing.T) {

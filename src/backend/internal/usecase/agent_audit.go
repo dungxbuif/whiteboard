@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "get_scene", "create_scene", "move_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "search_scenes", "get_scene", "create_scene", "move_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -135,6 +135,11 @@ func (s *AgentService) ListScenes(ctx domain.Context, p domain.Principal, w uuid
 		return s.listScenes(ctx, p, w, cursor, limit)
 	})
 }
+func (s *AgentService) SearchScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, query, cursor string, limit int) (domain.AgentPage[domain.AgentScene], error) {
+	return auditedAgentResult(s, ctx, p, "search_scenes", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.AgentScene], error) {
+		return s.searchScenes(ctx, p, w, query, cursor, limit)
+	})
+}
 func (s *AgentService) ListFolders(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentFolder], error) {
 	return auditedAgentResult(s, ctx, p, "list_folders", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.AgentFolder], error) {
 		return s.listFolders(ctx, p, w, cursor, limit)
@@ -156,7 +161,7 @@ func agentAuditScope(tool string) string {
 	switch tool {
 	case "list_workspaces", "list_folders":
 		return domain.ScopeWorkspaceRead
-	case "list_scenes", "get_scene", "get_scene_activity":
+	case "list_scenes", "search_scenes", "get_scene", "get_scene_activity":
 		return domain.ScopeSceneRead
 	case "create_scene":
 		return domain.ScopeSceneCreate

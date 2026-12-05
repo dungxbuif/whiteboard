@@ -21,6 +21,7 @@ const schemas = {
   list_workspaces: z.object(page).strict(),
   list_folders: workspace,
   list_scenes: workspace,
+  search_scenes: z.object({workspaceId: z.uuid(), query: z.string().trim().min(1).refine(value=>[...value].length<=100), ...page}).strict(),
   get_scene: scene,
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
@@ -29,6 +30,7 @@ const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
   list_scenes: 'List scene metadata in an allowed workspace. Requires scene:read.',
+  search_scenes: 'Search scene titles as literal case-insensitive text. Returns paged metadata only; requires scene:read.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
@@ -75,6 +77,12 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a = schemas.list_scenes.parse(args);
             const query = new URLSearchParams({ limit: String(a.limit), ...(a.cursor ? { cursor: a.cursor } : {}) });
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes?${query}`);
+            break;
+          }
+          case 'search_scenes': {
+            const a = schemas.search_scenes.parse(args);
+            const query = new URLSearchParams({query:a.query,limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scene-search?${query}`);
             break;
           }
           case 'get_scene': {

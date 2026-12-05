@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -74,6 +75,19 @@ func (r *AgentRepository) Folder(ctx domain.Context, w, id uuid.UUID) (domain.Ag
 func (r *AgentRepository) Scenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentScene, error) {
 	out := []domain.AgentScene{}
 	q := r.dbFor(ctx).Model(&domain.Scene{}).Select("id,workspace_id,title,content_version").Where("workspace_id=?", k.WorkspaceID)
+	if len(k.SceneIDs) > 0 {
+		q = q.Where("id IN ?", k.SceneIDs)
+	}
+	if c != uuid.Nil {
+		q = q.Where("id > ?", c)
+	}
+	e := q.Order("id").Limit(n).Find(&out).Error
+	return out, e
+}
+func (r *AgentRepository) SearchScenes(ctx domain.Context, k domain.AgentKey, query string, c uuid.UUID, n int) ([]domain.AgentScene, error) {
+	out := []domain.AgentScene{}
+	pattern := "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query) + "%"
+	q := r.dbFor(ctx).Model(&domain.Scene{}).Select("id,workspace_id,title,content_version").Where("workspace_id=? AND pending_duplicate=FALSE AND title ILIKE ?", k.WorkspaceID, pattern)
 	if len(k.SceneIDs) > 0 {
 		q = q.Where("id IN ?", k.SceneIDs)
 	}
