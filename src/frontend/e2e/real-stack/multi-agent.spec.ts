@@ -437,3 +437,95 @@ test('two agents move a nested frame group atomically across two browsers', asyn
     await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]);
   }
 });
+
+test('two agents preserve native bindings and strokes across two browser reloads', async ({ browser, stack }) => {
+  const scene = await stack.scene('Agent native element types');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = [new Client({ name: 'native-agent-one', version: '1' }), new Client({ name: 'native-agent-two', version: '1' })];
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid',
+    strokeWidth: 1, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], roundness: null,
+    seed: 1, version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null,
+    updated: 1, link: null, locked: false };
+  const shape = (id: string, type: string, x: number, y: number, width: number, height: number, extra = {}) =>
+    ({ ...base, id, type, x, y, width, height, frameId: 'native-frame', ...extra });
+  const native = [
+    shape('native-rect', 'rectangle', 50, 50, 120, 80, { boundElements: [{ id: 'native-label', type: 'text' }, { id: 'native-arrow', type: 'arrow' }] }),
+    shape('native-label', 'text', 60, 70, 100, 40, { fontSize: 20, fontFamily: 1, text: 'Agent label',
+      textAlign: 'left', verticalAlign: 'middle', containerId: 'native-rect', originalText: 'Agent label',
+      autoResize: true, lineHeight: 1.25 }),
+    shape('native-ellipse', 'ellipse', 400, 50, 120, 80, { boundElements: [{ id: 'native-arrow', type: 'arrow' }] }),
+    shape('native-arrow', 'arrow', 170, 90, 230, 0, { points: [[0, 0], [230, 0]], lastCommittedPoint: null,
+      startBinding: { elementId: 'native-rect', focus: 0, gap: 2 }, endBinding: { elementId: 'native-ellipse', focus: 0, gap: 2 },
+      startArrowhead: null, endArrowhead: 'arrow', elbowed: false }),
+    shape('native-line', 'line', 50, 200, 100, 0, { points: [[0, 0], [100, 0]], lastCommittedPoint: null,
+      startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null }),
+    shape('native-stroke', 'freedraw', 200, 220, 30, 10, { points: [[0, 0], [15, 10], [30, 0]],
+      pressures: [0.5, 0.5, 0.5], simulatePressure: false, lastCommittedPoint: null }),
+    shape('native-diamond', 'diamond', 400, 200, 100, 80),
+    shape('native-frame', 'frame', 0, 0, 700, 500, { frameId: null, name: 'Native slide' }),
+    shape('native-magic', 'magicframe', 760, 0, 200, 150, { frameId: null, name: 'Not a slide' }),
+  ];
+  const IDs = new Set(native.map(item => item.id));
+  const inspect = (items: any[]) => items.filter(item => IDs.has(item.id) && !item.isDeleted).map(item => ({
+    id: item.id, type: item.type, frameId: item.frameId,
+    ...(item.type === 'text' ? { containerId: item.containerId, text: item.text } : {}),
+    ...(item.type === 'arrow' ? { start: item.startBinding?.elementId, end: item.endBinding?.elementId } : {}),
+    ...(item.type === 'freedraw' ? { points: item.points?.length } : {}),
+  })).sort((a, b) => a.id.localeCompare(b.id));
+  const expected = inspect(native);
+  try {
+    const [owner, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const before = await call(clients[0], 'get_scene', sceneRef);
+    const added = await call(clients[0], 'add_elements', {
+      sceneRef, requestId: 'native-types-create', expectedSequence: before.sequence, elements: native,
+    });
+    expect(new Set(added.createdIds)).toEqual(IDs);
+    expect(added.receipt.sequence).toBe((BigInt(before.sequence) + 1n).toString());
+    const after = await call(clients[1], 'get_scene', sceneRef);
+    expect(inspect(after.content.elements)).toEqual(expected);
+    expect(after.content.presentationOrder).toEqual(['native-frame']);
+    for (const page of [owner, editor]) await expect.poll(async () => inspect(await elements(page))).toEqual(expected);
+
+    await expect(call(clients[1], 'add_elements', {
+      sceneRef, requestId: 'native-types-bad-binding', expectedSequence: after.sequence,
+      elements: [shape('bad-arrow', 'arrow', 0, 0, 10, 0, { points: [[0, 0], [10, 0]], lastCommittedPoint: null,
+        startBinding: { elementId: 'missing-shape', focus: 0, gap: 2 }, endBinding: null,
+        startArrowhead: null, endArrowhead: 'arrow' })],
+    })).rejects.toThrow('INVALID_UPDATE');
+    expect((await call(clients[1], 'get_scene', sceneRef)).sequence).toBe(after.sequence);
+    expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+      [scene.id, 'native-types-bad-binding'])).rows[0].count).toBe(0);
+
+    const patched = await call(clients[1], 'patch_elements', {
+      sceneRef, requestId: 'native-types-patch', expectedSequence: after.sequence,
+      patches: [{ id: 'native-diamond', fields: { backgroundColor: '#ffcc00' } }],
+    });
+    expect(patched.receipt.sequence).toBe((BigInt(after.sequence) + 1n).toString());
+    for (const page of [owner, editor]) {
+      await expect.poll(async () => (await elements(page)).find((item: any) => item.id === 'native-diamond')?.backgroundColor).toBe('#ffcc00');
+      await page.reload();
+      await expect(page.getByRole('status')).toHaveText('Saved', { timeout: 30_000 });
+      await expect.poll(() => page.evaluate(async () => {
+        const sceneStore = await import('/src/store/scene-store.ts' as string);
+        return !!sceneStore.default.getState().activeScene;
+      })).toBe(true);
+      await expect.poll(async () => inspect(await elements(page))).toEqual(expected);
+      await expect.poll(async () => (await elements(page)).find((item: any) => item.id === 'native-diamond')?.backgroundColor).toBe('#ffcc00');
+    }
+    expect(inspect((await call(clients[0], 'get_scene', sceneRef)).content.elements)).toEqual(expected);
+    for (const [write, key, tool, requestId] of [[added, keys[0], 'add_elements', 'native-types-create'],
+      [patched, keys[1], 'patch_elements', 'native-types-patch']] as const) {
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [write.callId, scene.id])).rows).toEqual([{ key_id: key.id, tool, outcome: 'success' }]);
+      expect((await stack.pool.query('SELECT principal_type,principal_id,sequence::text FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
+        [scene.id, requestId])).rows).toEqual([{ principal_type: 'agent', principal_id: `agent:${key.id}`, sequence: write.receipt.sequence }]);
+    }
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
