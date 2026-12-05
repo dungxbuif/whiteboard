@@ -60,7 +60,7 @@ func (r *AgentRepository) Workspace(ctx domain.Context, w uuid.UUID) (domain.Age
 }
 func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]domain.AgentFolder, error) {
 	out := []domain.AgentFolder{}
-	q := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name").Where("workspace_id=?", w)
+	q := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name,is_starred").Where("workspace_id=?", w)
 	if c != uuid.Nil {
 		q = q.Where("id > ?", c)
 	}
@@ -69,7 +69,7 @@ func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]
 }
 func (r *AgentRepository) Folder(ctx domain.Context, w, id uuid.UUID) (domain.AgentFolder, error) {
 	var out domain.AgentFolder
-	e := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name").Where("workspace_id=? AND id=?", w, id).First(&out).Error
+	e := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name,is_starred").Where("workspace_id=? AND id=?", w, id).First(&out).Error
 	return out, accessError(e)
 }
 func (r *AgentRepository) Scenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentScene, error) {

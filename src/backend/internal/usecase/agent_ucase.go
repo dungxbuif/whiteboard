@@ -11,18 +11,20 @@ import (
 )
 
 type AgentService struct {
-	repo   domain.AgentRepository
-	access domain.AccessService
-	scenes domain.SceneUsecase
+	repo    domain.AgentRepository
+	access  domain.AccessService
+	scenes  domain.SceneUsecase
+	folders domain.FolderUsecase
 }
 
 func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *AgentService {
 	return &AgentService{repo: repo, access: access}
 }
-func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase) { s.scenes = scenes }
+func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase)    { s.scenes = scenes }
+func (s *AgentService) SetFolderUsecase(folders domain.FolderUsecase) { s.folders = folders }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeFolderManage, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}
@@ -33,7 +35,7 @@ func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scope
 		}
 		seen[v] = true
 	}
-	if len(targets.SceneIDs) > 0 && slices.Contains(scopes, domain.ScopeSceneCreate) {
+	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeFolderManage)) {
 		return out, domain.ErrAgentInput
 	}
 	e := s.access.WithWorkspaceLock(ctx, targets.WorkspaceID, owner, func(ctx domain.Context) error {

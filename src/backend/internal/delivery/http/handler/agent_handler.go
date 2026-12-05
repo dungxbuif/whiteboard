@@ -154,6 +154,17 @@ func agentRef(r *http.Request) (domain.SceneRef, error) {
 	}
 	return domain.SceneRef{WorkspaceID: w, SceneID: id}, nil
 }
+func agentFolderRef(r *http.Request) (uuid.UUID, uuid.UUID, error) {
+	ref, err := agentRef(r)
+	if err != nil || ref.WorkspaceID == uuid.Nil {
+		return uuid.Nil, uuid.Nil, domain.ErrAgentInput
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "folderId"))
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, uuid.Nil, domain.ErrAgentInput
+	}
+	return ref.WorkspaceID, id, nil
+}
 func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
@@ -188,6 +199,80 @@ func (h *AgentHandler) Routes() http.Handler {
 		out, e := h.agents.ListFolders(r.Context(), agentPrincipal(r), ref.WorkspaceID, c, n)
 		if e != nil {
 			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/folders/{folderId}/name", func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, folderID, err := agentFolderRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		var in struct {
+			Name string `json:"name"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		out, err := h.agents.RenameFolder(r.Context(), agentPrincipal(r), workspaceID, folderID, in.Name)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/folders/{folderId}/parent", func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, folderID, err := agentFolderRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		var in struct {
+			ParentID json.RawMessage `json:"parentId"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.ParentID == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var parent *uuid.UUID
+		if string(in.ParentID) != "null" {
+			var id uuid.UUID
+			if err = json.Unmarshal(in.ParentID, &id); err != nil || id == uuid.Nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+			parent = &id
+		}
+		out, err := h.agents.MoveFolder(r.Context(), agentPrincipal(r), workspaceID, folderID, parent)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/folders/{folderId}/star", func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, folderID, err := agentFolderRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		var in struct {
+			IsStarred *bool `json:"isStarred"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.IsStarred == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, err := h.agents.SetFolderStar(r.Context(), agentPrincipal(r), workspaceID, folderID, *in.IsStarred)
+		if err != nil {
+			agentError(w, r, err)
 			return
 		}
 		writeJSONResponse(w, 200, out)

@@ -1,7 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { randomUUID } from 'node:crypto';
 import { test, expect } from './fixtures';
-import { draw, elements, openScene } from './browser';
+import { draw, elements, login, openScene } from './browser';
 
 async function call(client: Client, name: string, args: Record<string, unknown>) {
   const result = await client.callTool({ name, arguments: args });
@@ -236,6 +237,43 @@ test('two agents rename and star a scene for two fresh browser sessions', async 
       await expect.poll(()=>page.evaluate(async()=>{const s=await import('/src/store/scene-store.ts' as string);
         const current=s.default.getState().activeScene;return current&&{title:current.title,isStarred:current.isStarred};}))
         .toEqual({title:'Renamed by agents',isStarred:true});
+    }
+  } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
+test('two agents manage folders and two fresh dashboards load the same tree', async ({ browser, stack }) => {
+  const workspaceId=stack.owner.workspaceId;
+  const parentId=randomUUID(),childId=randomUUID();
+  for(const [id,name] of [[parentId,'Parent before agents'],[childId,'Child before agents']]) {
+    await stack.pool.query('INSERT INTO folders(id,workspace_id,name,path) VALUES ($1,$2,$3,$4)',
+      [id,workspaceId,name,`/${id.replaceAll('-','')}/`]);
+  }
+  const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,
+    stack.owner.token,workspaceId,'POST',{scopes:['folder:manage'],sceneIds:[]})));
+  const clients=[new Client({name:'folder-agent-a',version:'1'}),new Client({name:'folder-agent-b',version:'1'})];
+  const contexts=[] as Awaited<ReturnType<typeof browser.newContext>>[];
+  try {
+    await Promise.all(clients.map((client,index)=>client.connect(new StreamableHTTPClientTransport(
+      new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[index].key}`}}}))));
+    expect(await call(clients[0],'rename_folder',{workspaceId,folderId:parentId,name:' Shared parent '}))
+      .toMatchObject({id:parentId,name:'Shared parent'});
+    expect(await call(clients[1],'set_folder_star',{workspaceId,folderId:parentId,isStarred:true}))
+      .toMatchObject({id:parentId,isStarred:true});
+    expect(await call(clients[0],'move_folder',{workspaceId,folderId:childId,parentId}))
+      .toMatchObject({id:childId,parentId});
+    contexts.push(await browser.newContext(),await browser.newContext());
+    const pages=await Promise.all(contexts.map(context=>context.newPage()));
+    await Promise.all([login(pages[0],stack),login(pages[1],stack,stack.editor)]);
+    await Promise.all(pages.map(page=>page.goto(`${stack.baseURL}/w/${workspaceId}`)));
+    for(const page of pages){
+      await expect(page.getByRole('button',{name:'Shared parent'}).first()).toBeVisible();
+      await expect.poll(()=>page.evaluate(async()=>{
+        const s=await import('/src/store/folder-store.ts' as string);
+        return s.default.getState().folders.map((f:any)=>({id:f.id,name:f.name,parentId:f.parentId,isStarred:f.isStarred}));
+      })).toEqual(expect.arrayContaining([
+        {id:parentId,name:'Shared parent',parentId:null,isStarred:true},
+        {id:childId,name:'Child before agents',parentId:parentId,isStarred:false},
+      ]));
     }
   } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });

@@ -11,6 +11,7 @@ const scopeOptions = [
   ['scene:write', 'Edit scene elements'],
   ['scene:move', 'Move scenes'],
   ['scene:manage', 'Rename and star scenes'],
+  ['folder:manage', 'Rename, move and star folders'],
   ['scene:trash', 'Move scenes to trash'],
   ['scene:export', 'Export scenes'],
 ] as const;

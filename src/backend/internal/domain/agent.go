@@ -13,6 +13,7 @@ var ErrAgentProjection = errors.New("scene projection exceeds limit")
 
 const (
 	ScopeWorkspaceRead = "workspace:read"
+	ScopeFolderManage  = "folder:manage"
 	ScopeSceneRead     = "scene:read"
 	ScopeSceneCreate   = "scene:create"
 	ScopeSceneWrite    = "scene:write"
@@ -53,6 +54,7 @@ type AgentFolder struct {
 	WorkspaceID uuid.UUID  `json:"workspaceId"`
 	ParentID    *uuid.UUID `json:"parentId"`
 	Name        string     `json:"name"`
+	IsStarred   bool       `json:"isStarred"`
 }
 type AgentSceneLocation struct {
 	SceneID     uuid.UUID  `json:"sceneId"`

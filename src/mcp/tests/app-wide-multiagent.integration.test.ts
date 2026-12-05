@@ -21,7 +21,7 @@ type Fixture = {
   ref: { workspaceId: string; sceneId: string };
   keys: Record<string, string>; keyIds: Record<string, string>;
 };
-type Folder = { id: string; workspaceId: string; parentId: string | null; name: string };
+type Folder = { id: string; workspaceId: string; parentId: string | null; name: string; isStarred: boolean };
 type AuditExpectation = {
   correlation_id: string; key_id: string; principal_id: string;
   workspace_id: string; requested_workspace_id: string; scene_id: string | null;
@@ -84,7 +84,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       [folderB, f.ref.workspaceId, 'Agent folder B'],
       [foreignFolder, foreignWorkspace, 'Foreign folder'],
     ]) {
-      await pool.query('INSERT INTO folders(id,workspace_id,name,path) VALUES ($1,$2,$3,$4)', [id, workspace, name, `/${id}/`]);
+      await pool.query('INSERT INTO folders(id,workspace_id,name,path) VALUES ($1,$2,$3,$4)', [id, workspace, name, `/${id.replaceAll('-','')}/`]);
     }
     await pool.query('INSERT INTO scenes(id,workspace_id,folder_id,title,content) VALUES ($1,$2,$3,$4,$5)', [
       unrelatedScene, f.ref.workspaceId, folderB, 'Unrelated % scene',
@@ -92,7 +92,7 @@ it('attributes two independent agents moving one scene through folders/root and 
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
-    const moverScopes = ['workspace:read', 'scene:move', 'scene:manage', 'scene:trash'];
+    const moverScopes = ['workspace:read', 'folder:manage', 'scene:move', 'scene:manage', 'scene:trash'];
     for (const label of ['full', 'write']) {
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
@@ -112,7 +112,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
       const discovery = await client.listTools();
-      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star', 'list_trashed_scenes', 'trash_scene', 'restore_scene']));
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'rename_folder', 'move_folder', 'set_folder_star', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star', 'list_trashed_scenes', 'trash_scene', 'restore_scene']));
       return client;
     };
     const agentA = await connect('full'), agentB = await connect('write');
@@ -129,14 +129,14 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
-        outcome: denied ? 'denied' : 'success', failure_class: denied ?? '',
+        scope: tool === 'list_folders' ? 'workspace:read' : ['rename_folder','move_folder','set_folder_star'].includes(tool) ? 'folder:manage' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
+        outcome: denied === 'INVALID_INPUT' ? 'invalid' : denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
     };
     const expectedFolders: Folder[] = [
-      { id: folderA, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder A' },
-      { id: folderB, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder B' },
+      { id: folderA, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder A', isStarred: false },
+      { id: folderB, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder B', isStarred: false },
     ].sort((a, b) => a.id.localeCompare(b.id));
     for (const [client, label] of [[agentA, 'full'], [agentB, 'write']] as const) {
       const first = await call(client, label, 'list_folders', { workspaceId: f.ref.workspaceId, limit: 1 });
@@ -146,6 +146,22 @@ it('attributes two independent agents moving one scene through folders/root and 
       expect(second.items).toEqual([expectedFolders[1]]);
       expect(second.nextCursor ?? '').toBe('');
     }
+    const renamedFolder=await call(agentA,'full','rename_folder',{workspaceId:f.ref.workspaceId,folderId:folderA,name:'  Renamed folder  '});
+    expect(renamedFolder).toMatchObject({id:folderA,name:'Renamed folder',isStarred:false});
+    expect(await call(agentB,'write','set_folder_star',{workspaceId:f.ref.workspaceId,folderId:folderA,isStarred:true})).toMatchObject({id:folderA,isStarred:true});
+    expect(await call(agentA,'full','set_folder_star',{workspaceId:f.ref.workspaceId,folderId:folderA,isStarred:true})).toMatchObject({id:folderA,isStarred:true});
+    expect(await call(agentB,'write','move_folder',{workspaceId:f.ref.workspaceId,folderId:folderB,parentId:folderA})).toMatchObject({id:folderB,parentId:folderA});
+    expect(await call(agentA,'full','move_folder',{workspaceId:f.ref.workspaceId,folderId:folderB,parentId:folderA})).toMatchObject({id:folderB,parentId:folderA});
+    await call(agentB,'write','move_folder',{workspaceId:f.ref.workspaceId,folderId:folderA,parentId:folderB},'INVALID_INPUT');
+    await call(reader,'read','rename_folder',{workspaceId:f.ref.workspaceId,folderId:folderA,name:'Denied'},'ACCESS_DENIED');
+    await call(targeted,'export','set_folder_star',{workspaceId:f.ref.workspaceId,folderId:folderA,isStarred:false},'ACCESS_DENIED');
+    const persistedFolders=await pool.query('SELECT id,name,parent_id,is_starred,path FROM folders WHERE workspace_id=$1',[f.ref.workspaceId]);
+    expect(persistedFolders.rows.find(row=>row.id===folderA)).toMatchObject({name:'Renamed folder',is_starred:true});
+    expect(persistedFolders.rows.find(row=>row.id===folderB)).toMatchObject({parent_id:folderA});
+    expect(persistedFolders.rows.find(row=>row.id===folderB).path).toContain(folderA.replaceAll('-',''));
+    expectedFolders.find(folder=>folder.id===folderA)!.name='Renamed folder';
+    expectedFolders.find(folder=>folder.id===folderA)!.isStarred=true;
+    expectedFolders.find(folder=>folder.id===folderB)!.parentId=folderA;
     const searched = await call(reader, 'read', 'search_scenes', { workspaceId: f.ref.workspaceId, query: 'SCENE', limit: 1 });
     expect(searched.items).toHaveLength(1);
     expect(searched.nextCursor).toMatch(/^[a-f0-9-]{36}$/);

@@ -322,7 +322,7 @@ Existing login `/api/v1/assets/presign-upload` remains compatible with the new u
 
 ## Scoped agent keys and MCP (deployed; authenticated read/revocation canary passed)
 
-Owner login routes: `GET/POST /api/v1/workspaces/{id}/agent-keys`, `DELETE /api/v1/workspaces/{id}/agent-keys/{keyId}`. POST accepts `{scopes:string[],sceneIds:UUID[]}` and returns metadata plus `key` once. Lists/revocations never return the raw key or digest. Each key targets one workspace; empty sceneIds means all its scenes. Explicit scene targets cannot include `scene:create`. Scopes: `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:export`; no scope implies another. `scene:manage` authorizes only scoped rename/star operations with current edit access. Key mutations audit key IDs and bump the workspace ACL transactionally.
+Owner login routes: `GET/POST /api/v1/workspaces/{id}/agent-keys`, `DELETE /api/v1/workspaces/{id}/agent-keys/{keyId}`. POST accepts `{scopes:string[],sceneIds:UUID[]}` and returns metadata plus `key` once. Lists/revocations never return the raw key or digest. Each key targets one workspace; empty sceneIds means all its scenes. Explicit scene targets cannot include `scene:create` or `folder:manage`. Scopes: `workspace:read`, `folder:manage`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:export`; no scope implies another. `folder:manage` requires the creator's current workspace owner role for rename/move/star; `scene:manage` authorizes scoped scene rename/star with current edit access. Key mutations audit key IDs and bump the workspace ACL transactionally.
 
 Dedicated bearer routes (agent keys are rejected by login middleware):
 
@@ -330,6 +330,10 @@ Dedicated bearer routes (agent keys are rejected by login middleware):
 | --- | --- |
 | `GET /api/v1/agent/auth` | Current active key, owner membership and workspace; `{principalId,keyId}` |
 | `GET /api/v1/agent/workspaces?cursor&limit` | `workspace:read`; `{items,nextCursor?}` |
+| `GET /api/v1/agent/workspaces/{workspaceId}/folders?cursor&limit` | `workspace:read` and workspace-wide key; up to 50 folder metadata rows including `isStarred` |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/name` | `folder:manage` plus current owner; `{name}` sets trimmed 1–100 character name |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/parent` | `folder:manage` plus current owner; `{parentId:UUID|null}` sets parent/root under existing cycle/depth rules |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/star` | `folder:manage` plus current owner; `{isStarred:boolean}` sets absolute shared state |
 | `GET /api/v1/agent/workspaces/{workspaceId}/scenes?cursor&limit` | `scene:read`; scoped metadata page |
 | `GET /api/v1/agent/workspaces/{workspaceId}/scene-search?query&cursor&limit` | `scene:read`; literal case-insensitive title search, scoped metadata page |
 | `GET /api/v1/agent/workspaces/{workspaceId}/trashed-scenes?cursor&limit` | `scene:trash` plus current workspace owner; scoped soft-deleted metadata page, excluding hidden duplicates |

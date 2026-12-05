@@ -73,6 +73,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(trashMigration))
+	folderManageMigration, e := os.ReadFile("../../../migrations/000037_agent_folder_manage.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(folderManageMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -80,6 +85,7 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	r := NewAgentRepository(db)
 	s := usecase.NewAgentService(r, a)
 	s.SetSceneUsecase(usecase.NewSceneUsecase(NewSceneRepository(db), NewFolderRepository(db)))
+	s.SetFolderUsecase(usecase.NewFolderUsecase(NewFolderRepository(db)))
 	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
 }
 func TestAgentAddElementsAuditConstraintPreservesRows(t *testing.T) {
@@ -495,6 +501,85 @@ func TestAgentFolderDiscovery(t *testing.T) {
 	}
 	if _, e := s.ListFolders(ctx, tp, ref.WorkspaceID, "", 50); e != domain.ErrAccessDenied {
 		t.Fatalf("scene-targeted key: %v", e)
+	}
+}
+func TestAgentFolderManagement(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	folders := usecase.NewFolderUsecase(NewFolderRepository(r.db))
+	root, err := folders.Create(ctx, ref.WorkspaceID, owner, "Root", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := folders.Create(ctx, ref.WorkspaceID, owner, "Child", &root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]domain.Principal, 2)
+	for i := range keys {
+		key, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeFolderManage, domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		keys[i], e = s.AuthenticateAgent(ctx, key.Key)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, err = s.RenameFolder(ctx, keys[0], ref.WorkspaceID, root.ID, "  Rễ thư mục  "); err != nil {
+		t.Fatal(err)
+	}
+	if out, e := s.SetFolderStar(ctx, keys[1], ref.WorkspaceID, root.ID, true); e != nil || !out.IsStarred || out.Name != "Rễ thư mục" {
+		t.Fatalf("star: %+v %v", out, e)
+	}
+	if out, e := s.SetFolderStar(ctx, keys[0], ref.WorkspaceID, root.ID, true); e != nil || !out.IsStarred {
+		t.Fatalf("repeat star: %+v %v", out, e)
+	}
+	if out, e := s.MoveFolder(ctx, keys[1], ref.WorkspaceID, child.ID, nil); e != nil || out.ParentID != nil {
+		t.Fatalf("move root: %+v %v", out, e)
+	}
+	if out, e := s.MoveFolder(ctx, keys[0], ref.WorkspaceID, child.ID, nil); e != nil || out.ParentID != nil {
+		t.Fatalf("repeat move: %+v %v", out, e)
+	}
+	if out, e := s.MoveFolder(ctx, keys[0], ref.WorkspaceID, root.ID, &child.ID); e != nil || out.ParentID == nil || *out.ParentID != child.ID {
+		t.Fatalf("move parent: %+v %v", out, e)
+	}
+	if _, e := s.MoveFolder(ctx, keys[1], ref.WorkspaceID, child.ID, &root.ID); e != domain.ErrAgentInput {
+		t.Fatalf("cycle: %v", e)
+	}
+	if _, e := s.MoveFolder(ctx, keys[1], ref.WorkspaceID, root.ID, &root.ID); e != domain.ErrAgentInput {
+		t.Fatalf("self parent: %v", e)
+	}
+	if _, e := s.MoveFolder(ctx, keys[0], ref.WorkspaceID, root.ID, &[]uuid.UUID{uuid.New()}[0]); e != domain.ErrInaccessible {
+		t.Fatalf("foreign parent: %v", e)
+	}
+	page, e := s.ListFolders(ctx, keys[1], ref.WorkspaceID, "", 50)
+	if e != nil || len(page.Items) != 2 {
+		t.Fatalf("list: %+v %v", page, e)
+	}
+	if _, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeFolderManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}}); e != domain.ErrAgentInput {
+		t.Fatalf("targeted key: %v", e)
+	}
+	readKey, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	readPrincipal, e := s.AuthenticateAgent(ctx, readKey.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.RenameFolder(ctx, readPrincipal, ref.WorkspaceID, root.ID, "Denied"); e != domain.ErrAccessDenied {
+		t.Fatalf("missing scope: %v", e)
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, uuid.MustParse(keys[0].GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := s.SetFolderStar(ctx, keys[0], ref.WorkspaceID, root.ID, false); e != domain.ErrAgentCredential {
+		t.Fatalf("revoked: %v", e)
+	}
+	var path string
+	if e := r.db.Raw("SELECT path FROM folders WHERE id=?", root.ID).Scan(&path).Error; e != nil || !strings.Contains(path, strings.ReplaceAll(child.ID.String(), "-", "")) {
+		t.Fatalf("path: %s %v", path, e)
 	}
 }
 func TestAgentSceneTitleSearch(t *testing.T) {

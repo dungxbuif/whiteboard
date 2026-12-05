@@ -10,6 +10,7 @@ import type { GoClient } from './go-client.js';
 
 const scopes: Record<string, string> = {
   list_workspaces: 'workspace:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', get_scene: 'scene:read',
+  rename_folder: 'folder:manage', move_folder: 'folder:manage', set_folder_star: 'folder:manage',
   move_scene: 'scene:move',
   rename_scene: 'scene:manage', set_scene_star: 'scene:manage',
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
