@@ -11,6 +11,35 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { ...JSON.parse((result.content as { text: string }[])[0].text), callId };
 }
 
+test('owner provisions current MCP capabilities from Agent keys page', async ({ browser, stack }) => {
+  const scene = await stack.scene('Key provisioning source');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const client = new Client({ name: 'ui-provisioned-agent', version: '1' });
+  try {
+    await login(page, stack);
+    await page.goto(stack.baseURL + '/w/' + stack.owner.workspaceId + '/settings/agents');
+    await expect(page.getByRole('heading', { name: 'Agent keys', exact: true })).toBeVisible();
+    for (const label of ['Read shared collections', 'Manage shared collections', 'Manage folders', 'Copy scenes', 'Export scenes']) {
+      await page.getByLabel(label).check();
+    }
+    await page.getByRole('button', { name: 'Create key' }).click();
+    const secret = await page.getByLabel('Copy this key now. It will not be shown again.').inputValue();
+    expect(secret).toMatch(/^wb_agent_/);
+    await client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${secret}` } },
+    }));
+    const workspaceId = stack.owner.workspaceId;
+    expect((await call(client, 'list_collections', { workspaceId })).items).toBeDefined();
+    const collection = await call(client, 'create_collection', { workspaceId, requestId: randomUUID(), name: 'Agent UI collection' });
+    expect(collection.name).toBe('Agent UI collection');
+    const folder = await call(client, 'create_folder', { workspaceId, requestId: randomUUID(), name: 'Agent UI folder', parentId: null });
+    expect(folder.name).toBe('Agent UI folder');
+    const copy = await call(client, 'duplicate_scene', { workspaceId, sceneId: scene.id, requestId: randomUUID(), title: 'Agent UI copy', folderId: null });
+    expect(copy.title).toBe('Agent UI copy');
+  } finally { await Promise.allSettled([client.close(), context.close()]); }
+});
+
 test('two independent agents and two browsers converge, conflict safely and isolate revocation', async ({ browser, stack }) => {
   const scene = await stack.scene('Four-principal collaboration');
   const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };

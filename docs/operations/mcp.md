@@ -89,3 +89,7 @@ Issue a key with both `scene:duplicate` and `scene:export`, and use a stable UUI
 ## Saved slide order candidate
 
 Migration `000047_agent_presentation_order` adds `reorder_presentation` to the agent operation-audit constraint; apply it with matching Go/collab/MCP images through the protected release pipeline. The down migration refuses an existing reorder audit row. Issue a scene-targeted `scene:write` key, create native frames, then send every live frame ID exactly once with a current sequence. Check a second principal's Present navigator after reload, exact receipt replay, stale-sequence denial, and key revocation. This mutates saved scene order only; it neither starts nor controls a live host/audience presentation. [Local proof](../work/verification/2026-12-06-agent-presentation-order.md) passed; production canary remains.
+
+## Agent key UI scope parity candidate
+
+The owner-only Agent keys page now displays all scopes accepted by the current Go service, including collection read/manage, folder manage and scene duplicate. Scene-target selection disables workspace-wide scopes, and duplicate requires export on the same key. [Local proof](../work/verification/2026-12-06-agent-key-ui-scope-parity.md) exercises a UI-issued key against real MCP tools. No migration or backend authority change is required; verify the deployed page and key issuance after protected promotion.

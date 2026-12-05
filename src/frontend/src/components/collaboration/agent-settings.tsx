@@ -6,6 +6,9 @@ import { Input } from '@/components/ui/input';
 
 const scopeOptions = [
   ['workspace:read', 'Discover this workspace'],
+  ['collection:read', 'Read shared collections'],
+  ['collection:manage', 'Manage shared collections'],
+  ['folder:manage', 'Manage folders'],
   ['scene:read', 'Read scenes'],
   ['scene:create', 'Create scenes'],
   ['scene:write', 'Edit scene elements'],
@@ -15,8 +18,10 @@ const scopeOptions = [
   ['comment:read', 'Read scene comments'],
   ['comment:write', 'Write scene comments'],
   ['scene:trash', 'Move scenes to trash'],
+  ['scene:duplicate', 'Copy scenes'],
   ['scene:export', 'Export scenes'],
 ] as const;
+const workspaceWideScopes = new Set(['collection:read','collection:manage','folder:manage','scene:create']);
 type KeyMetadata = { id: string; scopes: string[]; sceneIds: string[]; createdAt: string; revokedAt: string | null };
 type Props = { workspaceId: string; isOwner: boolean; scenes?: { id: string; title: string }[] };
 
@@ -76,7 +81,7 @@ function AgentKeyEditor({ workspaceId, scenes }: Omit<Props, 'isOwner'>) {
 
   function toggleScene(id: string) {
     setSceneIds(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
-    setScopes(previous => previous.filter(scope => scope !== 'scene:create'));
+    setScopes(previous => previous.filter(scope => !workspaceWideScopes.has(scope)));
   }
 
   return (
@@ -91,12 +96,13 @@ function AgentKeyEditor({ workspaceId, scenes }: Omit<Props, 'isOwner'>) {
           <legend className="mb-2 text-sm font-medium">Allowed actions</legend>
           {scopeOptions.map(([scope, label]) => (
             <label key={scope} className="flex items-center gap-3 text-sm">
-              <input type="checkbox" checked={scopes.includes(scope)} disabled={scope === 'scene:create' && sceneIds.length > 0}
+              <input type="checkbox" checked={scopes.includes(scope)} disabled={sceneIds.length > 0 && workspaceWideScopes.has(scope)}
                 onChange={() => setScopes(previous => previous.includes(scope) ? previous.filter(value => value !== scope) : [...previous, scope])} />
               {label}
             </label>
           ))}
         </fieldset>
+        {scopes.includes('scene:duplicate') && !scopes.includes('scene:export') && <p className="text-sm text-muted-foreground">Copy scenes requires Export scenes too.</p>}
         {Boolean(scenes?.length) && (
           <fieldset disabled={busy} className="space-y-3">
             <legend className="mb-2 text-sm font-medium">Limit to selected scenes</legend>
@@ -109,7 +115,7 @@ function AgentKeyEditor({ workspaceId, scenes }: Omit<Props, 'isOwner'>) {
             ))}
           </fieldset>
         )}
-        <Button disabled={busy || scopes.length === 0} onClick={() => void create()}>Create key</Button>
+        <Button disabled={busy || scopes.length === 0 || (scopes.includes('scene:duplicate') && !scopes.includes('scene:export'))} onClick={() => void create()}>Create key</Button>
         {secret && (
           <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
             <label htmlFor="agent-key-once" className="block text-sm font-medium">Copy this key now. It will not be shown again.</label>

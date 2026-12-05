@@ -29,6 +29,8 @@ must never be placed in a URL, source file, prompt, or chat transcript.
 
 Scopes are `workspace:read`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes, read or manage collections, or manage folders. Current owner permissions also apply.
 
+In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage and scene duplicate. Selecting specific scenes disables workspace-wide collection/folder scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
+
 MCP exposes workspace, shared collection, folder and scene discovery, owner-scoped folder create/rename/move/star/trash/restore, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB. On larger scenes, use `search_scene_content` with a text, type or frame locator; it returns matched native elements without image bytes. The separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog

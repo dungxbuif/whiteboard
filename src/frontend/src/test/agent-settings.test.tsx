@@ -7,4 +7,21 @@ afterEach(cleanup);beforeEach(()=>{vi.resetAllMocks();vi.mocked(api.get).mockRes
 describe('agent settings',()=>{
  it('keeps management owner-only',()=>{render(<AgentSettings workspaceId="w" isOwner={false}/>);expect(screen.getByText(/Only workspace owners/)).toBeInTheDocument();expect(api.get).not.toHaveBeenCalled()});
  it('shows a new key once and clears it when dismissed or workspace changes',async()=>{const view=render(<AgentSettings workspaceId="w" isOwner/>);fireEvent.click(screen.getByRole('button',{name:'Create key'}));await screen.findByDisplayValue('private-once');fireEvent.click(screen.getByRole('button',{name:"I've saved this key"}));expect(screen.queryByDisplayValue('private-once')).not.toBeInTheDocument();await waitFor(()=>expect(api.post).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'Create key'}));await screen.findByDisplayValue('private-once');view.rerender(<AgentSettings workspaceId="other" isOwner/>);expect(screen.queryByDisplayValue('private-once')).not.toBeInTheDocument()});
+ it('offers every current collection, folder and duplicate scope for workspace keys',async()=>{
+  render(<AgentSettings workspaceId="w" isOwner/>);
+  for(const label of ['Read shared collections','Manage shared collections','Manage folders','Copy scenes'])fireEvent.click(screen.getByLabelText(label));
+  expect(screen.getByText(/Copy scenes requires Export scenes/)).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Create key'})).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Export scenes'));
+  fireEvent.click(screen.getByRole('button',{name:'Create key'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['workspace:read','scene:read','collection:read','collection:manage','folder:manage','scene:duplicate','scene:export'],sceneIds:[]}));
+ });
+ it('removes and disables workspace-wide scopes when limiting a key to a scene',()=>{
+  render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
+  for(const label of ['Read shared collections','Manage shared collections','Manage folders'])fireEvent.click(screen.getByLabelText(label));
+  fireEvent.click(screen.getByLabelText('Scene one'));
+  for(const label of ['Read shared collections','Manage shared collections','Manage folders','Create scenes'])expect(screen.getByLabelText(label)).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Create key'}));
+  expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['workspace:read','scene:read'],sceneIds:['scene-1']});
+ });
 });
