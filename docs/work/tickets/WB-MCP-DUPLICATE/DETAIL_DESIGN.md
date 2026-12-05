@@ -1,6 +1,6 @@
 # Agent scene duplication with durable image staging
 
-Status: design, implementation pending (2026-12-06). Parent: [app-wide MCP control](../WB-MCP-APP-WIDE/DETAIL_DESIGN.md). This document records the intended behavior before code changes.
+Status: repository foundation implemented; agent usecase, route, MCP tool and end-to-end acceptance pending (2026-12-06). Parent: [app-wide MCP control](../WB-MCP-APP-WIDE/DETAIL_DESIGN.md). The first version of this document recorded the intended behavior before code changes.
 
 ## Existing boundary and observed failure modes
 
@@ -37,3 +37,7 @@ Test exact retries and changed-payload rejection with two independent keys; one 
 2. Add `scene:duplicate` scope to key validation and source-target authority, then a Go agent method that passes the actual agent principal through v2 materialization and image staging. Keep human `Duplicate` behavior stable while sharing only canonicalization and failure-reconciliation helpers.
 3. Add the agent-only route, strict bounded body, typed MCP tool and Go/adapter audit mapping. Document response and errors in human and machine-readable API catalogs.
 4. Run the disposable two-agent/object-storage/browser cases above. Resolve abandoned hidden-scene repair/expiry in code and runbook before claiming release readiness; then follow the protected `prod-<semver>` and `homelab-ops` path only when the owner accepts a production release.
+
+## Local implementation evidence
+
+Migration `000042` now creates the receipt table, bounds the JSON snapshot, enforces state/lease/response consistency, and extends the Go operation-audit tool constraint. Its down migration refuses any existing receipt or `duplicate_scene` audit row. `AgentRepository` now has narrow find/reserve/claim/retryable/repair/published transitions. A focused disposable PostgreSQL test passed the request uniqueness, frozen snapshot, live and expired lease, retry claim, published terminal state, repair terminal state, invalid transitions and down-migration guard. The scene service and MCP tool are not connected yet, and no image-bearing copy or browser proof is claimed.

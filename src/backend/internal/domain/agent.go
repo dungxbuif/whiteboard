@@ -148,6 +148,39 @@ type AgentWorkspacePolicyRepository interface {
 	WorkspacePolicy(Context, uuid.UUID) (WorkspaceFeaturePolicy, error)
 }
 
+type AgentDuplicateResult struct {
+	ID             uuid.UUID  `json:"id"`
+	WorkspaceID    uuid.UUID  `json:"workspaceId"`
+	FolderID       *uuid.UUID `json:"folderId"`
+	Title          string     `json:"title"`
+	ContentVersion int64      `json:"contentVersion"`
+}
+
+type AgentDuplicateReceipt struct {
+	WorkspaceID      uuid.UUID
+	KeyID            uuid.UUID
+	RequestID        uuid.UUID
+	SourceSceneID    uuid.UUID
+	TargetSceneID    uuid.UUID
+	FolderID         *uuid.UUID
+	Title            string
+	PayloadHash      string
+	SourceWriterMode string
+	SourceContent    json.RawMessage
+	State            string
+	LeaseUntil       *time.Time
+	Response         *AgentDuplicateResult
+}
+
+type AgentDuplicateReceiptRepository interface {
+	FindDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (AgentDuplicateReceipt, bool, error)
+	ReserveDuplicateReceipt(Context, AgentDuplicateReceipt) (bool, error)
+	ClaimDuplicateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	MarkDuplicateRetryable(Context, uuid.UUID, uuid.UUID, uuid.UUID) error
+	MarkDuplicateRepair(Context, uuid.UUID, uuid.UUID, uuid.UUID) error
+	MarkDuplicatePublished(Context, uuid.UUID, uuid.UUID, uuid.UUID, AgentDuplicateResult) error
+}
+
 type AgentScopeRepository interface {
 	RequireAgentScope(Context, Principal, SceneRef, string) error
 }

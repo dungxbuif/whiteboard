@@ -106,6 +106,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(workspaceReadMigration))
+	duplicateMigration, e := os.ReadFile("../../../migrations/000042_agent_scene_duplicate.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(duplicateMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -1041,6 +1046,107 @@ func TestAgentSceneTitleSearch(t *testing.T) {
 		t.Fatal("revoked key searched")
 	}
 }
+func TestAgentDuplicateReceiptMigration(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID, targetID := uuid.New(), uuid.New()
+	insert := `INSERT INTO agent_scene_duplicate_requests(workspace_id,key_id,request_id,source_scene_id,target_scene_id,title,payload_hash,source_writer_mode,source_content,state)
+		VALUES (?,?,?,?,?,'Copy',?,'v1','{"elements":[],"appState":{},"files":{}}'::jsonb,'retryable')`
+	if err = r.db.Exec(insert, ref.WorkspaceID, key.ID, requestID, ref.SceneID, targetID, strings.Repeat("a", 64)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(insert, ref.WorkspaceID, key.ID, requestID, ref.SceneID, uuid.New(), strings.Repeat("a", 64)).Error; err == nil {
+		t.Fatal("duplicate request ID accepted")
+	}
+	if err = r.db.Exec(`UPDATE agent_scene_duplicate_requests SET state='published' WHERE workspace_id=? AND key_id=? AND request_id=?`, ref.WorkspaceID, key.ID, requestID).Error; err == nil {
+		t.Fatal("published receipt without response accepted")
+	}
+	if err = r.db.Exec(`UPDATE agent_scene_duplicate_requests SET state='pending' WHERE workspace_id=? AND key_id=? AND request_id=?`, ref.WorkspaceID, key.ID, requestID).Error; err == nil {
+		t.Fatal("pending receipt without lease accepted")
+	}
+	down, err := os.ReadFile("../../../migrations/000042_agent_scene_duplicate.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded duplicate request")
+	}
+}
+
+func TestAgentDuplicateReceiptTransitions(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := domain.AgentDuplicateReceipt{
+		WorkspaceID: ref.WorkspaceID, KeyID: key.ID, RequestID: uuid.New(),
+		SourceSceneID: ref.SceneID, TargetSceneID: uuid.New(), Title: "Copy",
+		PayloadHash: strings.Repeat("a", 64), SourceWriterMode: "v1",
+		SourceContent: json.RawMessage(`{"elements":[],"appState":{},"files":{}}`),
+	}
+	created, err := r.ReserveDuplicateReceipt(ctx, receipt)
+	if err != nil || !created {
+		t.Fatalf("reserve: %t %v", created, err)
+	}
+	created, err = r.ReserveDuplicateReceipt(ctx, receipt)
+	if err != nil || created {
+		t.Fatalf("same request reserved twice: %t %v", created, err)
+	}
+	stored, found, err := r.FindDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || !found || stored.TargetSceneID != receipt.TargetSceneID || string(stored.SourceContent) == "" || stored.State != "pending" {
+		t.Fatalf("frozen receipt: %+v %t %v", stored, found, err)
+	}
+	claimed, err := r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || claimed {
+		t.Fatalf("live lease claimed: %t %v", claimed, err)
+	}
+	mustExec(t, r.db, "UPDATE agent_scene_duplicate_requests SET lease_until=clock_timestamp()-interval '1 second' WHERE request_id=?", receipt.RequestID)
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || !claimed {
+		t.Fatalf("expired lease not claimed: %t %v", claimed, err)
+	}
+	if err = r.MarkDuplicateRetryable(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || !claimed {
+		t.Fatalf("retry not claimed: %t %v", claimed, err)
+	}
+	response := domain.AgentDuplicateResult{ID: receipt.TargetSceneID, WorkspaceID: receipt.WorkspaceID, Title: receipt.Title, ContentVersion: 2}
+	if err = r.MarkDuplicatePublished(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, response); err != nil {
+		t.Fatal(err)
+	}
+	stored, found, err = r.FindDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || !found || stored.State != "published" || stored.Response == nil || stored.Response.ID != response.ID || len(stored.SourceContent) != 0 {
+		t.Fatalf("published receipt: %+v %t %v", stored, found, err)
+	}
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || claimed {
+		t.Fatalf("published receipt claimed: %t %v", claimed, err)
+	}
+	if err = r.MarkDuplicateRetryable(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID); err == nil {
+		t.Fatal("published receipt became retryable")
+	}
+	receipt.RequestID, receipt.TargetSceneID = uuid.New(), uuid.New()
+	created, err = r.ReserveDuplicateReceipt(ctx, receipt)
+	if err != nil || !created {
+		t.Fatalf("repair setup: %t %v", created, err)
+	}
+	if err = r.MarkDuplicateRepair(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = r.ClaimDuplicateReceipt(ctx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+	if err != nil || claimed {
+		t.Fatalf("repair receipt claimed: %t %v", claimed, err)
+	}
+}
+
 func TestAgentWorkspaceRead(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
 	ctx := context.Background()
