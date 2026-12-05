@@ -1,0 +1,242 @@
+{
+  "elements": [
+    {
+      "id": "d_691977e224470ca55608ce786350de93_node_78b28a4a142447692f00ce341a5eb80b",
+      "type": "rectangle",
+      "x": 40,
+      "y": 40,
+      "width": 240,
+      "height": 88,
+      "angle": 0,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roundness": {
+        "type": 3
+      },
+      "roughness": 0,
+      "opacity": 100,
+      "seed": 1889480394,
+      "version": 1,
+      "versionNonce": 604469535,
+      "index": null,
+      "isDeleted": false,
+      "groupIds": [],
+      "frameId": null,
+      "boundElements": [
+        {
+          "id": "d_691977e224470ca55608ce786350de93_node_78b28a4a142447692f00ce341a5eb80b_text",
+          "type": "text"
+        },
+        {
+          "id": "d_691977e224470ca55608ce786350de93_edge_4afcabef4b7144c60e00eeb12c799780",
+          "type": "arrow"
+        }
+      ],
+      "updated": 0,
+      "link": null,
+      "locked": false,
+      "customData": {
+        "diagramRole": "node",
+        "semanticId": "A",
+        "preset": "flowchart",
+        "instanceId": "mermaid",
+        "kind": "process"
+      }
+    },
+    {
+      "id": "d_691977e224470ca55608ce786350de93_node_78b28a4a142447692f00ce341a5eb80b_text",
+      "type": "text",
+      "x": 56,
+      "y": 72,
+      "width": 208,
+      "height": 24,
+      "angle": 0,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roundness": null,
+      "roughness": 0,
+      "opacity": 100,
+      "seed": 966139704,
+      "version": 1,
+      "versionNonce": 756699169,
+      "index": null,
+      "isDeleted": false,
+      "groupIds": [],
+      "frameId": null,
+      "boundElements": null,
+      "updated": 0,
+      "link": null,
+      "locked": false,
+      "text": "Alpha",
+      "originalText": "Alpha",
+      "fontSize": 18,
+      "fontFamily": 2,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "d_691977e224470ca55608ce786350de93_node_78b28a4a142447692f00ce341a5eb80b",
+      "autoResize": false,
+      "lineHeight": 1.3333333333333333,
+      "customData": {
+        "diagramRole": "label",
+        "preset": "flowchart",
+        "instanceId": "mermaid"
+      }
+    },
+    {
+      "id": "d_691977e224470ca55608ce786350de93_node_77b288b7112442b03200d2ed1b5eb99e",
+      "type": "rectangle",
+      "x": 400,
+      "y": 40,
+      "width": 240,
+      "height": 88,
+      "angle": 0,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roundness": {
+        "type": 3
+      },
+      "roughness": 0,
+      "opacity": 100,
+      "seed": 733257040,
+      "version": 1,
+      "versionNonce": 1866771289,
+      "index": null,
+      "isDeleted": false,
+      "groupIds": [],
+      "frameId": null,
+      "boundElements": [
+        {
+          "id": "d_691977e224470ca55608ce786350de93_node_77b288b7112442b03200d2ed1b5eb99e_text",
+          "type": "text"
+        },
+        {
+          "id": "d_691977e224470ca55608ce786350de93_edge_4afcabef4b7144c60e00eeb12c799780",
+          "type": "arrow"
+        }
+      ],
+      "updated": 0,
+      "link": null,
+      "locked": false,
+      "customData": {
+        "diagramRole": "node",
+        "semanticId": "B",
+        "preset": "flowchart",
+        "instanceId": "mermaid",
+        "kind": "process"
+      }
+    },
+    {
+      "id": "d_691977e224470ca55608ce786350de93_node_77b288b7112442b03200d2ed1b5eb99e_text",
+      "type": "text",
+      "x": 416,
+      "y": 72,
+      "width": 208,
+      "height": 24,
+      "angle": 0,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roundness": null,
+      "roughness": 0,
+      "opacity": 100,
+      "seed": 1494339334,
+      "version": 1,
+      "versionNonce": 1426689971,
+      "index": null,
+      "isDeleted": false,
+      "groupIds": [],
+      "frameId": null,
+      "boundElements": null,
+      "updated": 0,
+      "link": null,
+      "locked": false,
+      "text": "Beta",
+      "originalText": "Beta",
+      "fontSize": 18,
+      "fontFamily": 2,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "d_691977e224470ca55608ce786350de93_node_77b288b7112442b03200d2ed1b5eb99e",
+      "autoResize": false,
+      "lineHeight": 1.3333333333333333,
+      "customData": {
+        "diagramRole": "label",
+        "preset": "flowchart",
+        "instanceId": "mermaid"
+      }
+    },
+    {
+      "id": "d_691977e224470ca55608ce786350de93_edge_4afcabef4b7144c60e00eeb12c799780",
+      "type": "arrow",
+      "x": 280,
+      "y": 84,
+      "width": 120,
+      "height": 0,
+      "angle": 0,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roundness": {
+        "type": 2
+      },
+      "roughness": 0,
+      "opacity": 100,
+      "seed": 1806350286,
+      "version": 1,
+      "versionNonce": 889385691,
+      "index": null,
+      "isDeleted": false,
+      "groupIds": [],
+      "frameId": null,
+      "boundElements": null,
+      "updated": 0,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          120,
+          0
+        ]
+      ],
+      "startBinding": {
+        "elementId": "d_691977e224470ca55608ce786350de93_node_78b28a4a142447692f00ce341a5eb80b",
+        "focus": 0,
+        "gap": 1
+      },
+      "endBinding": {
+        "elementId": "d_691977e224470ca55608ce786350de93_node_77b288b7112442b03200d2ed1b5eb99e",
+        "focus": 0,
+        "gap": 1
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false,
+      "lastCommittedPoint": null,
+      "customData": {
+        "diagramRole": "connector",
+        "semanticId": "edge-0",
+        "preset": "flowchart",
+        "instanceId": "mermaid"
+      }
+    }
+  ],
+  "appState": {},
+  "files": {}
+}
