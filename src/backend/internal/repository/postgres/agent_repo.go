@@ -97,6 +97,23 @@ func (r *AgentRepository) SearchScenes(ctx domain.Context, k domain.AgentKey, qu
 	e := q.Order("id").Limit(n).Find(&out).Error
 	return out, e
 }
+func (r *AgentRepository) TrashedScenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentTrashedScene, error) {
+	out := []domain.AgentTrashedScene{}
+	q := r.dbFor(ctx).Unscoped().Model(&domain.Scene{}).Select("id,workspace_id,title,content_version,deleted_at").Where("workspace_id=? AND deleted_at IS NOT NULL AND pending_duplicate=FALSE", k.WorkspaceID)
+	if len(k.SceneIDs) > 0 {
+		q = q.Where("id IN ?", k.SceneIDs)
+	}
+	if c != uuid.Nil {
+		q = q.Where("id > ?", c)
+	}
+	e := q.Order("id").Limit(n).Find(&out).Error
+	return out, e
+}
+func (r *AgentRepository) LifecycleScene(ctx domain.Context, ref domain.SceneRef) (domain.AgentTrashedScene, error) {
+	var out domain.AgentTrashedScene
+	e := r.dbFor(ctx).Unscoped().Model(&domain.Scene{}).Select("id,workspace_id,title,content_version,deleted_at").Where("workspace_id=? AND id=? AND pending_duplicate=FALSE", ref.WorkspaceID, ref.SceneID).First(&out).Error
+	return out, accessError(e)
+}
 func (r *AgentRepository) Scene(ctx domain.Context, ref domain.SceneRef) (domain.AgentScene, error) {
 	var x domain.AgentScene
 	e := r.dbFor(ctx).Model(&domain.Scene{}).Select("id,workspace_id,title,content,content_version").Where("id=? AND workspace_id=?", ref.SceneID, ref.WorkspaceID).First(&x).Error

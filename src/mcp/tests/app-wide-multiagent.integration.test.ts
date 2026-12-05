@@ -92,7 +92,7 @@ it('attributes two independent agents moving one scene through folders/root and 
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
-    const moverScopes = ['workspace:read', 'scene:move', 'scene:manage'];
+    const moverScopes = ['workspace:read', 'scene:move', 'scene:manage', 'scene:trash'];
     for (const label of ['full', 'write']) {
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
@@ -112,7 +112,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
       const discovery = await client.listTools();
-      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star']));
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star', 'list_trashed_scenes', 'trash_scene', 'restore_scene']));
       return client;
     };
     const agentA = await connect('full'), agentB = await connect('write');
@@ -129,7 +129,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : 'scene:manage',
+        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
         outcome: denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -199,6 +199,27 @@ it('attributes two independent agents moving one scene through folders/root and 
     expect(afterMetadata.is_starred).toBe(true);
     expect(afterMetadata.content).toEqual(beforeMetadata.content);
     expect(afterMetadata.content_version).toBe(beforeMetadata.content_version);
+    expect(await snapshot(unrelatedScene)).toEqual(unrelated);
+
+    const beforeTrash=await snapshot(f.ref.sceneId);
+    for(const [client,label] of [[agentA,'full'],[agentB,'write']] as const){
+      expect(await call(client,label,'trash_scene',f.ref)).toEqual({workspaceId:f.ref.workspaceId,id:f.ref.sceneId,trashed:true});
+    }
+    const trashed=await snapshot(f.ref.sceneId);
+    expect(trashed.deleted_at).toBeTruthy();
+    expect(trashed.content).toEqual(beforeTrash.content);
+    const trashPage=await call(agentA,'full','list_trashed_scenes',{workspaceId:f.ref.workspaceId,limit:1});
+    expect(trashPage.items.map((item:{id:string})=>item.id)).toEqual([f.ref.sceneId]);
+    expect(trashPage.items[0]).not.toHaveProperty('content');
+    await call(reader,'read','list_trashed_scenes',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
+    await call(targeted,'export','restore_scene',{...f.ref,sceneId:unrelatedScene},'NOT_FOUND');
+    for(const [client,label] of [[agentB,'write'],[agentA,'full']] as const){
+      expect(await call(client,label,'restore_scene',f.ref)).toEqual({workspaceId:f.ref.workspaceId,id:f.ref.sceneId,trashed:false});
+    }
+    const restored=await snapshot(f.ref.sceneId);
+    expect(restored.deleted_at).toBeNull();
+    expect(restored.content).toEqual(beforeTrash.content);
+    expect(restored.content_version).toBe(beforeTrash.content_version);
     expect(await snapshot(unrelatedScene)).toEqual(unrelated);
 
     const rows = (await pool.query(`SELECT correlation_id,key_id,principal_id,workspace_id,requested_workspace_id,scene_id,

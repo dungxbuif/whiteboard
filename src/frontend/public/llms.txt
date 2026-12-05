@@ -25,7 +25,7 @@ Self-hosted workspaces and editable Excalidraw scenes.
 
 - [Scene assets](docs/scene-assets.md): locally verified release-candidate scoped upload/view, size/MIME limits, expiry and required headers.
 
-- [Agent keys and MCP](docs/mcp.md): scoped keys, `list_folders` workspace navigation, `search_scenes` title search, `move_scene` folder placement, `rename_scene`/`set_scene_star` metadata management and `check_layout` revision-bound diagnostics, transport configuration, pagination and PAT compatibility.
+- [Agent keys and MCP](docs/mcp.md): scoped keys, folder/scene discovery, title search, folder placement, rename/star, trash/list/restore, `check_layout` diagnostics, transport configuration, pagination and PAT compatibility.
 - MCP native element schemas: authenticated MCP resources `whiteboard://elements/<type>` and `whiteboard://elements/frame-child-example`; `add_elements` writes one scoped, revision-fenced batch. The writer moves newly added bound text after its container, including across commands. A `patch_elements` request that newly binds an existing earlier text to a later container fails atomically with `INVALID_UPDATE`.
 
 ## Release status

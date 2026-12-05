@@ -331,8 +331,12 @@ Dedicated bearer routes (agent keys are rejected by login middleware):
 | `GET /api/v1/agent/auth` | Current active key, owner membership and workspace; `{principalId,keyId}` |
 | `GET /api/v1/agent/workspaces?cursor&limit` | `workspace:read`; `{items,nextCursor?}` |
 | `GET /api/v1/agent/workspaces/{workspaceId}/scenes?cursor&limit` | `scene:read`; scoped metadata page |
+| `GET /api/v1/agent/workspaces/{workspaceId}/scene-search?query&cursor&limit` | `scene:read`; literal case-insensitive title search, scoped metadata page |
+| `GET /api/v1/agent/workspaces/{workspaceId}/trashed-scenes?cursor&limit` | `scene:trash` plus current workspace owner; scoped soft-deleted metadata page, excluding hidden duplicates |
 | `POST /api/v1/agent/workspaces/{workspaceId}/scenes` | `scene:create`, unrestricted workspace target, current edit; `{title}` creates `{elements:[],appState:{},files:{}}` |
 | `GET /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}` | `scene:read`; at most 500 elements/256 KiB, else `413 PROJECTION_TOO_LARGE` |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/title` and `/star` | `scene:manage` plus current edit; absolute title/star state, metadata only |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/trash` and `/restore` | `scene:trash` plus current workspace owner; absolute trash state, metadata only; exact retries converge |
 | `POST /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/room-token` | Current read or write scope; ten-minute scoped room credential for private authority bridge |
 
 All discovery filters precede pagination (limit 1–50, UUID cursor, no global totals). Agent principal is `agent:<key UUID>`, grantId is that key UUID, UserID is nil and Owner is always false. A4 independently requires `scene:read` for read decisions and `scene:write` for update/command decisions; a write-only room credential does not confer read admission. Current key revocation, owner membership/status and targets are rechecked under workspace lock. Agents do not use asset/TURN capabilities or management endpoints.

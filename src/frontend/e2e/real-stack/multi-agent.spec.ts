@@ -240,6 +240,41 @@ test('two agents rename and star a scene for two fresh browser sessions', async 
   } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });
 
+test('two agents trash and restore a scene before two browsers reopen it', async ({ browser, stack }) => {
+  const scene=await stack.scene('Agent restore scene');
+  const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
+  const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token,stack.owner.workspaceId,'POST',{scopes:['scene:trash'],sceneIds:[scene.id]})));
+  const clients=[new Client({name:'trash-agent-a',version:'1'}),new Client({name:'trash-agent-b',version:'1'})];
+  const contexts=[] as Awaited<ReturnType<typeof browser.newContext>>[];
+  try {
+    await Promise.all(clients.map((client,index)=>client.connect(new StreamableHTTPClientTransport(
+      new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[index].key}`}}}))));
+    const state=async()=>(await stack.pool.query('SELECT content,content_version,deleted_at FROM scenes WHERE id=$1',[scene.id])).rows[0];
+    const original=await state();
+    expect((await call(clients[0],'trash_scene',sceneRef)).trashed).toBe(true);
+    expect((await call(clients[1],'trash_scene',sceneRef)).trashed).toBe(true);
+    const listed=await call(clients[0],'list_trashed_scenes',{workspaceId:sceneRef.workspaceId,limit:1});
+    expect(listed.items.map((item:any)=>item.id)).toEqual([scene.id]);
+    expect(listed.items[0]).not.toHaveProperty('content');
+    expect((await state()).deleted_at).toBeTruthy();
+    expect((await call(clients[1],'restore_scene',sceneRef)).trashed).toBe(false);
+    expect((await call(clients[0],'restore_scene',sceneRef)).trashed).toBe(false);
+    const restored=await state();
+    expect(restored.deleted_at).toBeNull();
+    expect(restored.content).toEqual(original.content);
+    expect(restored.content_version).toBe(original.content_version);
+    contexts.push(await browser.newContext(),await browser.newContext());
+    const pages=await Promise.all(contexts.map(context=>context.newPage()));
+    await Promise.all([openScene(pages[0],stack,scene),openScene(pages[1],stack,scene,stack.editor)]);
+    for(const page of pages){
+      await expect(page.getByRole('status')).toHaveText('Saved',{timeout:30000});
+      await expect.poll(()=>page.evaluate(async()=>{const s=await import('/src/store/scene-store.ts' as string);
+        return s.default.getState().activeScene?.id;})).toBe(scene.id);
+    }
+  } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('agent frame append preserves legacy implicit slide order for two fresh browsers', async ({ browser, stack }) => {
   const base = { angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1,
     strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,

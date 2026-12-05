@@ -228,6 +228,24 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/trashed-scenes", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		c, n, e := agentPageInput(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		out, e := h.agents.ListTrashedScenes(r.Context(), agentPrincipal(r), ref.WorkspaceID, c, n)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Post("/workspaces/{workspaceId}/scenes", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {
@@ -332,6 +350,32 @@ func (h *AgentHandler) Routes() http.Handler {
 			return
 		}
 		out, e := h.agents.SetSceneStar(r.Context(), agentPrincipal(r), ref, *in.IsStarred)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/trash", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, e := h.agents.TrashScene(r.Context(), agentPrincipal(r), ref)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/restore", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, e := h.agents.RestoreScene(r.Context(), agentPrincipal(r), ref)
 		if e != nil {
 			agentError(w, r, e)
 			return

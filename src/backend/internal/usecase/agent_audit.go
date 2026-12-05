@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "search_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -161,6 +161,21 @@ func (s *AgentService) SetSceneStar(ctx domain.Context, p domain.Principal, ref 
 		return s.setSceneStar(ctx, p, ref, isStarred)
 	})
 }
+func (s *AgentService) ListTrashedScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentTrashedScene], error) {
+	return auditedAgentResult(s, ctx, p, "list_trashed_scenes", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.AgentTrashedScene], error) {
+		return s.listTrashedScenes(ctx, p, w, cursor, limit)
+	})
+}
+func (s *AgentService) TrashScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentSceneTrashStatus, error) {
+	return auditedAgentResult(s, ctx, p, "trash_scene", ref, func(ctx domain.Context) (domain.AgentSceneTrashStatus, error) {
+		return s.setSceneTrashed(ctx, p, ref, true)
+	})
+}
+func (s *AgentService) RestoreScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentSceneTrashStatus, error) {
+	return auditedAgentResult(s, ctx, p, "restore_scene", ref, func(ctx domain.Context) (domain.AgentSceneTrashStatus, error) {
+		return s.setSceneTrashed(ctx, p, ref, false)
+	})
+}
 func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uuid.UUID, title string) (domain.AgentScene, error) {
 	return auditedAgentResult(s, ctx, p, "create_scene", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentScene, error) { return s.createScene(ctx, p, w, title) })
 }
@@ -177,6 +192,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneMove
 	case "rename_scene", "set_scene_star":
 		return domain.ScopeSceneManage
+	case "list_trashed_scenes", "trash_scene", "restore_scene":
+		return domain.ScopeSceneTrash
 	case "generate_diagram", "add_elements", "patch_elements", "delete_elements":
 		return domain.ScopeSceneWrite
 	case "export_scene", "check_layout":

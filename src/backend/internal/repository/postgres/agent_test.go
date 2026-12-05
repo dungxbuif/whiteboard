@@ -68,6 +68,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(metadataMigration))
+	trashMigration, e := os.ReadFile("../../../migrations/000036_agent_scene_trash.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(trashMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -345,6 +350,107 @@ func TestAgentSceneMetadataManagement(t *testing.T) {
 	}
 	var count int64
 	if e = r.db.Raw("SELECT count(*) FROM agent_operation_audit WHERE tool IN ('rename_scene','set_scene_star') AND outcome='success' AND scene_id=?", ref.SceneID).Scan(&count).Error; e != nil || count != 4 {
+		t.Fatalf("audit: %d %v", count, e)
+	}
+}
+func TestAgentSceneTrashAndRestore(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	other := uuid.New()
+	mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", other, ref.WorkspaceID, "Unrelated")
+	first, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneTrash}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	second, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneTrash}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, _ := s.AuthenticateAgent(ctx, first.Key)
+	sp, _ := s.AuthenticateAgent(ctx, second.Key)
+	before, e := r.LifecycleScene(ctx, ref)
+	if e != nil || before.DeletedAt != nil {
+		t.Fatalf("initial: %+v %v", before, e)
+	}
+	list, e := s.ListTrashedScenes(ctx, p, ref.WorkspaceID, "", 50)
+	if e != nil || len(list.Items) != 0 {
+		t.Fatalf("initial trash list: %+v %v", list, e)
+	}
+	for i := 0; i < 2; i++ {
+		out, e := s.TrashScene(ctx, p, ref)
+		if e != nil || !out.Trashed || out.ID != ref.SceneID {
+			t.Fatalf("trash %d: %+v %v", i, out, e)
+		}
+	}
+	list, e = s.ListTrashedScenes(ctx, sp, ref.WorkspaceID, "", 50)
+	if e != nil || len(list.Items) != 1 || list.Items[0].ID != ref.SceneID || list.Items[0].DeletedAt == nil {
+		t.Fatalf("trashed list: %+v %v", list, e)
+	}
+	for i := 0; i < 2; i++ {
+		out, e := s.RestoreScene(ctx, sp, ref)
+		if e != nil || out.Trashed || out.ID != ref.SceneID {
+			t.Fatalf("restore %d: %+v %v", i, out, e)
+		}
+	}
+	list, e = s.ListTrashedScenes(ctx, p, ref.WorkspaceID, "", 50)
+	if e != nil || len(list.Items) != 0 {
+		t.Fatalf("restored list: %+v %v", list, e)
+	}
+	after, e := r.LifecycleScene(ctx, ref)
+	if e != nil || after.DeletedAt != nil || after.ContentVersion != before.ContentVersion || after.Title != before.Title {
+		t.Fatalf("restored content: %+v %v", after, e)
+	}
+	visibleA, visibleB, hidden := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{visibleA, visibleB, hidden} {
+		mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title,deleted_at,pending_duplicate) VALUES (?,?,?,clock_timestamp(),?)", id, ref.WorkspaceID, "Discarded", id == hidden)
+	}
+	wide, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneTrash}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	widePrincipal, _ := s.AuthenticateAgent(ctx, wide.Key)
+	firstPage, e := s.ListTrashedScenes(ctx, widePrincipal, ref.WorkspaceID, "", 1)
+	if e != nil || len(firstPage.Items) != 1 || firstPage.NextCursor == "" {
+		t.Fatalf("trash page one: %+v %v", firstPage, e)
+	}
+	secondPage, e := s.ListTrashedScenes(ctx, widePrincipal, ref.WorkspaceID, firstPage.NextCursor, 1)
+	if e != nil || len(secondPage.Items) != 1 || secondPage.NextCursor != "" {
+		t.Fatalf("trash page two: %+v %v", secondPage, e)
+	}
+	seen := map[uuid.UUID]bool{firstPage.Items[0].ID: true, secondPage.Items[0].ID: true}
+	if !seen[visibleA] || !seen[visibleB] || seen[hidden] {
+		t.Fatalf("trash visibility: %+v", seen)
+	}
+	if _, e = s.RestoreScene(ctx, widePrincipal, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: hidden}); e != domain.ErrInaccessible {
+		t.Fatalf("pending hidden restore: %v", e)
+	}
+	if _, e = s.TrashScene(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: other}); e != domain.ErrInaccessible {
+		t.Fatalf("target: %v", e)
+	}
+	if _, e = s.RestoreScene(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: other}); e != domain.ErrInaccessible {
+		t.Fatalf("target restore: %v", e)
+	}
+	writeKey, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	wp, _ := s.AuthenticateAgent(ctx, writeKey.Key)
+	if _, e = s.TrashScene(ctx, wp, ref); e != domain.ErrAccessDenied {
+		t.Fatalf("scope: %v", e)
+	}
+	mustExec(t, r.db, "UPDATE workspace_members SET role='editor' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if _, e = s.TrashScene(ctx, p, ref); e != domain.ErrAccessDenied {
+		t.Fatalf("owner role: %v", e)
+	}
+	mustExec(t, r.db, "UPDATE workspace_members SET role='owner' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if e = s.RevokeKey(ctx, owner, ref.WorkspaceID, first.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.TrashScene(ctx, p, ref); e == nil {
+		t.Fatal("revoked key trashed scene")
+	}
+	var count int64
+	if e = r.db.Raw("SELECT count(*) FROM agent_operation_audit WHERE tool IN ('trash_scene','restore_scene') AND outcome='success' AND scene_id=?", ref.SceneID).Scan(&count).Error; e != nil || count != 4 {
 		t.Fatalf("audit: %d %v", count, e)
 	}
 }

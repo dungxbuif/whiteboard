@@ -66,6 +66,18 @@ type AgentSceneMetadata struct {
 	IsStarred      bool      `json:"isStarred"`
 	ContentVersion int64     `json:"contentVersion"`
 }
+type AgentTrashedScene struct {
+	ID             uuid.UUID  `json:"id"`
+	WorkspaceID    uuid.UUID  `json:"workspaceId"`
+	Title          string     `json:"title"`
+	ContentVersion int64      `json:"contentVersion"`
+	DeletedAt      *time.Time `json:"deletedAt,omitempty"`
+}
+type AgentSceneTrashStatus struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Trashed     bool      `json:"trashed"`
+}
 type AgentScene struct {
 	ID             uuid.UUID       `json:"id"`
 	WorkspaceID    uuid.UUID       `json:"workspaceId"`
@@ -87,6 +99,8 @@ type AgentRepository interface {
 	Folder(Context, uuid.UUID, uuid.UUID) (AgentFolder, error)
 	Scenes(Context, AgentKey, uuid.UUID, int) ([]AgentScene, error)
 	SearchScenes(Context, AgentKey, string, uuid.UUID, int) ([]AgentScene, error)
+	TrashedScenes(Context, AgentKey, uuid.UUID, int) ([]AgentTrashedScene, error)
+	LifecycleScene(Context, SceneRef) (AgentTrashedScene, error)
 	Scene(Context, SceneRef) (AgentScene, error)
 	CreateScene(Context, *Scene) error
 }

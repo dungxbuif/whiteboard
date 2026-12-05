@@ -33,7 +33,7 @@ MCP exposes workspace/folder/scene discovery, scene creation and placement, nati
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **20 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **23 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -46,6 +46,9 @@ This table is the agent-readable inventory of the **20 tools in this release can
 | `move_scene` | `scene:move` | Set a scene destination folder, or `null` for root; requires current edit access. Repeating the same destination converges to the same folder. |
 | `rename_scene` | `scene:manage` | Set a scene title of 1–200 characters; repeating the title converges. |
 | `set_scene_star` | `scene:manage` | Set a scene's shared starred state to `true` or `false`; repeating the value converges. |
+| `list_trashed_scenes` | `scene:trash` | Page up to 50 trashed scene metadata rows, filtered by key targets and current workspace owner authority. |
+| `trash_scene` | `scene:trash` | Move one scene to trash. Repeating the call leaves it trashed. |
+| `restore_scene` | `scene:trash` | Restore one trashed scene. Repeating the call leaves it active. |
 | `check_layout` | `scene:export` | Diagnose the current scene or a native frame without editing it. Returns revision, bounded issue IDs, total and truncation. |
 | `list_diagram_types` | none beyond authentication | Discover supported native diagram presets. |
 | `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
@@ -114,7 +117,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 20-tool MCP catalog still does not manage every dashboard action (for example, membership, collections or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 23-tool MCP catalog still does not manage every dashboard action (for example, membership, collections or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

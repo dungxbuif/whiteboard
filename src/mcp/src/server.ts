@@ -22,29 +22,35 @@ const schemas = {
   list_folders: workspace,
   list_scenes: workspace,
   search_scenes: z.object({workspaceId: z.uuid(), query: z.string().trim().min(1).refine(value=>[...value].length<=100), ...page}).strict(),
+  list_trashed_scenes: workspace,
   get_scene: scene,
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
   rename_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), title: z.string().trim().min(1).refine(value=>[...value].length<=200) }).strict(),
   set_scene_star: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), isStarred: z.boolean() }).strict(),
+  trash_scene: scene,
+  restore_scene: scene,
 };
 const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
   list_scenes: 'List scene metadata in an allowed workspace. Requires scene:read.',
   search_scenes: 'Search scene titles as literal case-insensitive text. Returns paged metadata only; requires scene:read.',
+  list_trashed_scenes: 'List soft-deleted scenes visible to a scene:trash key whose owner is still workspace owner.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
   rename_scene: 'Set a scene title. Requires scene:manage and current edit access; repeating a title converges.',
   set_scene_star: 'Set a scene starred state. Requires scene:manage and current edit access.',
+  trash_scene: 'Move a scene to trash. Requires scene:trash, target membership and current workspace owner authority.',
+  restore_scene: 'Restore a scene from trash. Requires scene:trash, target membership and current workspace owner authority.',
 };
 const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   name,
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['create_scene','move_scene','rename_scene','set_scene_star'].includes(name), destructiveHint: false,
+    readOnlyHint: !['create_scene','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene',
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -89,6 +95,12 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scene-search?${query}`);
             break;
           }
+          case 'list_trashed_scenes': {
+            const a=schemas.list_trashed_scenes.parse(args);
+            const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/trashed-scenes?${query}`);
+            break;
+          }
           case 'get_scene': {
             const a = schemas.get_scene.parse(args);
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}`);
@@ -112,6 +124,16 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'set_scene_star': {
             const a = schemas.set_scene_star.parse(args);
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/star`, 'PUT', {isStarred:a.isStarred});
+            break;
+          }
+          case 'trash_scene': {
+            const a=schemas.trash_scene.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/trash`,'PUT');
+            break;
+          }
+          case 'restore_scene': {
+            const a=schemas.restore_scene.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/restore`,'PUT');
             break;
           }
           default: {

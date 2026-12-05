@@ -319,6 +319,66 @@ func (s *AgentService) setSceneStar(ctx domain.Context, p domain.Principal, ref 
 	}
 	return agentSceneMetadata(scene), nil
 }
+func (s *AgentService) trashAuthority(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentKey, error) {
+	if ref.WorkspaceID == uuid.Nil {
+		return domain.AgentKey{}, domain.ErrAgentInput
+	}
+	k, e := s.key(ctx, p, ref.WorkspaceID, domain.ScopeSceneTrash)
+	if e != nil {
+		return k, e
+	}
+	if len(k.SceneIDs) > 0 && ref.SceneID != uuid.Nil && !slices.Contains(k.SceneIDs, ref.SceneID) {
+		return k, domain.ErrInaccessible
+	}
+	if e = s.access.RequireOwner(ctx, k.OwnerID, ref.WorkspaceID); e != nil {
+		return k, e
+	}
+	return k, nil
+}
+func (s *AgentService) listTrashedScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentTrashedScene], error) {
+	out := domain.AgentPage[domain.AgentTrashedScene]{Items: []domain.AgentTrashedScene{}}
+	c, e := agentCursor(cursor)
+	if e != nil || limit < 1 || limit > 50 {
+		return out, domain.ErrAgentInput
+	}
+	k, e := s.trashAuthority(ctx, p, domain.SceneRef{WorkspaceID: w})
+	if e != nil {
+		return out, e
+	}
+	rows, e := s.repo.TrashedScenes(ctx, k, c, limit+1)
+	if e != nil {
+		return out, e
+	}
+	if len(rows) > limit {
+		out.NextCursor = rows[limit-1].ID.String()
+		rows = rows[:limit]
+	}
+	out.Items = rows
+	return out, nil
+}
+func (s *AgentService) setSceneTrashed(ctx domain.Context, p domain.Principal, ref domain.SceneRef, trashed bool) (domain.AgentSceneTrashStatus, error) {
+	if ref.SceneID == uuid.Nil || s.scenes == nil {
+		return domain.AgentSceneTrashStatus{}, domain.ErrAgentInput
+	}
+	if _, e := s.trashAuthority(ctx, p, ref); e != nil {
+		return domain.AgentSceneTrashStatus{}, e
+	}
+	state, e := s.repo.LifecycleScene(ctx, ref)
+	if e != nil {
+		return domain.AgentSceneTrashStatus{}, e
+	}
+	if (state.DeletedAt != nil) != trashed {
+		if trashed {
+			e = s.scenes.Delete(ctx, ref.WorkspaceID, ref.SceneID)
+		} else {
+			e = s.scenes.Restore(ctx, ref.WorkspaceID, ref.SceneID)
+		}
+		if e != nil {
+			return domain.AgentSceneTrashStatus{}, e
+		}
+	}
+	return domain.AgentSceneTrashStatus{ID: state.ID, WorkspaceID: state.WorkspaceID, Trashed: trashed}, nil
+}
 func (s *AgentService) getScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentScene, error) {
 	var out domain.AgentScene
 	e := s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, uuid.Nil, func(ctx domain.Context) error {
