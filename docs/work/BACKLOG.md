@@ -95,7 +95,7 @@ Devtool GitOps adoption is verified and complete.
 
 ### Owner Whiteboard audit and Excalidraw ecosystem — 2026-12-05
 
-The [goal audit](verification/2026-12-04-whiteboard-goal-audit.md), [plugin inventory](verification/2026-12-04-excalidraw-integration-inventory.md) and [Plus feature matrix](verification/2026-12-04-excalidraw-plus-parity.md) are research evidence. This documentation branch carries draft designs and local mixed-worktree probes; it does not ship their product code. Only the separately reviewed MCP `add_elements` candidate is implemented on the parent integration branch and [draft GitLab MR #1](https://gitlab.dungxbuif.com/homelab/devtool/-/merge_requests/1). Statuses below describe each work item, not production availability.
+The [goal audit](verification/2026-12-04-whiteboard-goal-audit.md), [plugin inventory](verification/2026-12-04-excalidraw-integration-inventory.md) and [Plus feature matrix](verification/2026-12-04-excalidraw-plus-parity.md) record the feature-by-feature evidence. The active `feature/wb-app-wide-mcp` branch contains the 54-tool local MCP candidate, including native chart/table creation, and is pushed to both remotes. The earlier [draft GitLab MR #1](https://gitlab.dungxbuif.com/homelab/devtool/-/merge_requests/1) covers the separately reviewed `add_elements` slice. Statuses below describe each work item, not production availability.
 
 The [functional code check](verification/2026-12-05-whiteboard-functional-code-check.md) compared the mixed writer against MR #1 with identical frame-order fixtures. Use the reviewed MR #1 writer for MCP promotion; the mixed worktree still has two stale slide-order behaviors.
 
