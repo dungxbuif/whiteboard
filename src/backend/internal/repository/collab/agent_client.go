@@ -15,7 +15,7 @@ import (
 const requestTimeout = 8 * time.Second
 const maxErrorBytes = 4096
 
-var allowedCodes = map[string]bool{"INVALID_INPUT": true, "INVALID_UPDATE": true, "INVALID_LIBRARY": true, "UNAUTHENTICATED": true, "FORBIDDEN": true, "STALE_AUTHORITY": true, "CONFLICT": true, "REQUEST_ID_REUSED": true, "RATE_LIMITED": true, "UNAVAILABLE": true, "COLLAB_DISABLED": true, "PROMOTION_REQUIRED": true, "SNAPSHOT_HISTORY_LIMIT": true, "PROJECTION_TOO_LARGE": true, "SEARCH_OVERLOADED": true, "VERSION_TOO_LARGE": true, "VERSION_ASSET_UNAVAILABLE": true, "VERSION_INCOMPATIBLE": true, "FEATURE_DISABLED": true}
+var allowedCodes = map[string]bool{"INVALID_INPUT": true, "INVALID_UPDATE": true, "INVALID_LIBRARY": true, "UNAUTHENTICATED": true, "FORBIDDEN": true, "STALE_AUTHORITY": true, "CONFLICT": true, "GENERATED_CONTENT_MODIFIED": true, "REQUEST_ID_REUSED": true, "RATE_LIMITED": true, "UNAVAILABLE": true, "COLLAB_DISABLED": true, "PROMOTION_REQUIRED": true, "SNAPSHOT_HISTORY_LIMIT": true, "PROJECTION_TOO_LARGE": true, "SEARCH_OVERLOADED": true, "VERSION_TOO_LARGE": true, "VERSION_ASSET_UNAVAILABLE": true, "VERSION_INCOMPATIBLE": true, "FEATURE_DISABLED": true}
 
 type AgentClient struct {
 	origin string

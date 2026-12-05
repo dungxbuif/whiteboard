@@ -33,7 +33,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **52 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **54 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -84,6 +84,8 @@ This table is the agent-readable inventory of the **52 tools in this local relea
 | `read_presentation_format` | none beyond authentication | Read how native frames and children form slides, with explicit unsupported slide controls. |
 | `read_freeform_format` | none beyond authentication | Read native shape creation, targeted editing and conflict guidance. |
 | `generate_diagram` | `scene:write` when saving | Compile a preset and commit it with an exact sequence; `dryRun` only previews. |
+| `create_chart` | `scene:write` when saving | Create or replace one of nine editable native chart forms from typed source data. Use the same `chart.objectId` to replace; `replaceModified` is required after inspecting a manual edit. |
+| `create_table` | `scene:write` when saving | Create or replace an editable native table with bound cells, wrapping, RTL and optional frame placement. Use the same `table.objectId` to replace. |
 | `add_elements` | `scene:write` | Add 1–100 complete native elements in one durable mutation, including frames and children. |
 | `patch_elements` | `scene:write` | Update named fields of existing element IDs. |
 | `delete_elements` | `scene:write` | Tombstone existing element IDs. |
@@ -91,6 +93,8 @@ This table is the agent-readable inventory of the **52 tools in this local relea
 | `export_scene` | `scene:export` | Export the current scene as JSON, SVG or PNG through a short-lived authenticated artifact URL. |
 
 Before drawing, call `read_diagram_format({})`, `read_presentation_format({})` or `read_freeform_format({})` for the relevant workflow. Their results are also available as `whiteboard://formats/diagram`, `whiteboard://formats/presentation` and `whiteboard://formats/freeform` JSON resources. They require an authenticated agent key but no scene scope, return no scene data and do not mutate anything. Follow the linked element/diagram schemas before submitting a write. The presentation guide distinguishes current frame-as-slide support from slide ordering, speaker notes, reveal effects and semantic composition, which are still unavailable through MCP.
+
+For charts and tables, read the authenticated `whiteboard://generated/chart/schema` or `whiteboard://generated/table/schema` resource first. `create_chart` takes `{sceneRef,requestId,expectedSequence,chart,replaceModified?,dryRun?}`; `create_table` uses `table` in place of `chart`. The chart source includes `objectId`, `frameId`, bounds and one of `column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`, `waterfall` or `funnel`. The table source includes `objectId`, columns and rows, with optional sizing, direction, highlight and frame placement. A dry run returns generated IDs and bounds without writing. Example: `{"sceneRef":{"workspaceId":"<UUID>","sceneId":"<UUID>"},"requestId":"chart-2026-12-06-1","expectedSequence":"0","chart":{"objectId":"sales","frameId":null,"type":"column","x":100,"y":100,"width":800,"height":500,"categories":[{"id":"q1","label":"Q1"}],"series":[{"id":"revenue","label":"Revenue","values":[10]}]}}`. Source data is stored in scene content; do not put secrets there. The writer checks the actual frame with a 16 px inset and rejects generated content outside it. `GENERATED_CONTENT_MODIFIED` means a person changed a generated mark: inspect the scene before explicitly setting `replaceModified:true`. An exact retry keeps the same request ID and arguments. These tools are verified locally and remain unreleased in production.
 
 For two agents, issue **two different keys** with the least scopes and scene targets they need. Each agent should retain its own key, request IDs and observed sequence. On `CONFLICT`, refresh with `get_scene` using a read-scoped key, or restart a bounded `search_scene_content` query when the scene exceeds `get_scene` limits. Inspect the new results, then submit a deliberate new mutation with a new request ID and current sequence. If a response is uncertain, retry only the **same** mutation bytes and request ID; changing the body while keeping that ID is rejected. Revoking one key should stop only that agent's future calls. Browser edits use the same durable scene and may advance the sequence between an agent's read and write.
 
@@ -150,7 +154,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 52-tool MCP catalog still does not manage every dashboard action (for example, membership, sharing or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 54-tool MCP catalog still does not manage every dashboard action (for example, membership, sharing or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

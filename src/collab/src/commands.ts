@@ -1,12 +1,13 @@
 import * as Y from 'yjs';
-import {assertSerializable,validateElementPatch,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
+import {assertSerializable,validateElementPatch,type NativeElement,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
 import {CollabError,requestID,revision} from './auth.js';
 import {materializeScene} from './document.js';
+import {generatedFingerprint} from './generated-fingerprint.js';
 import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
   const mutation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assertSerializable(mutation);
-  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence))throw new Error();
+  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated')&&mutation.commands.length!==1)throw new Error();
   requestID(mutation.requestId);return mutation;
  }catch{throw new CollabError('INVALID_UPDATE','Invalid command envelope',400);}
 }
@@ -28,6 +29,44 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
    if(command.op==='add'){
     if(Object.keys(command).some(k=>!['op','elements'].includes(k))||!Array.isArray(command.elements))throw new Error();
     for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');if(element.type==='frame')seedFrameOrder();const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame')doc.getArray('presentationOrder').push([element.id]);}
+   }else if(command.op==='generated'){
+    if(Object.keys(command).some(k=>!['op','objectId','kind','source','frameId','elements','replaceModified'].includes(k))||typeof command.objectId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.objectId)||!['chart','table'].includes(command.kind)||!Array.isArray(command.elements)||command.elements.length<1||command.elements.length>1000||typeof command.replaceModified!=='boolean'||command.frameId!==null&&(typeof command.frameId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.frameId)))throw new Error('Invalid generated command');
+    const existing=original.generatedObjects?.[command.objectId];
+    if(existing&&existing.kind!==command.kind)throw new Error('Generated kind mismatch');
+    if(command.frameId){
+     const frame=originalById.get(command.frameId);
+     if(frame?.type!=='frame'||frame.isDeleted)throw new Error('Generated frame does not exist');
+     const inset=16,lowX=frame.x+inset,lowY=frame.y+inset,highX=frame.x+frame.width-inset,highY=frame.y+frame.height-inset;
+     for(const element of command.elements){
+      const points:Array<[number,number]>=element.type==='line'||element.type==='arrow'?element.points.map((point:[number,number])=>[element.x+point[0],element.y+point[1]]):[[element.x,element.y],[element.x+element.width,element.y+element.height]];
+      if(points.some((point:[number,number])=>!Number.isFinite(point[0])||!Number.isFinite(point[1])||point[0]<lowX||point[0]>highX||point[1]<lowY||point[1]>highY))throw new Error('Generated content exceeds frame safe area');
+     }
+    }
+    const priorIds=new Set(existing?.elementIds??[]),nextIds=new Set<string>();
+    const modified=existing?.elementIds.filter(id=>{
+     const live=originalById.get(id);
+     return !live||generatedFingerprint(live)!==existing.fingerprints[id];
+    })??[];
+    if(modified.length&&!command.replaceModified)throw new CollabError('GENERATED_CONTENT_MODIFIED',`Generated marks modified: ${modified.join(',')}`,409);
+    for(const element of command.elements){
+     if(!element||typeof element!=='object'||typeof element.id!=='string'||nextIds.has(element.id)||element.frameId!==command.frameId||element.customData?.generatedObjectId!==command.objectId||element.customData?.generatedKind!==command.kind)throw new Error('Invalid generated element');
+     nextIds.add(element.id);
+     if(elements.has(element.id)&&!priorIds.has(element.id)){
+      const prior=originalById.get(element.id);
+      if(!prior?.isDeleted||prior.customData?.generatedObjectId!==command.objectId||prior.customData?.generatedKind!==command.kind)throw new Error('Generated element ID already belongs to scene');
+     }
+     const fields=new Y.Map<unknown>();for(const [key,value] of Object.entries(element))fields.set(key,value);
+     if(elements.has(element.id)){
+      const current=elements.get(element.id)!;
+      for(const key of [...current.keys()])if(!Object.hasOwn(element,key))current.delete(key);
+      for(const [key,value]of Object.entries(element))current.set(key,value);
+     }else{elements.set(element.id,fields);doc.getArray('order').push([element.id]);}
+    }
+    for(const id of priorIds)if(!nextIds.has(id))elements.get(id)?.set('isDeleted',true);
+    const record={kind:command.kind,schemaVersion:1,source:command.source,frameId:command.frameId,elementIds:command.elements.map(e=>e.id),fingerprints:Object.fromEntries(command.elements.map(e=>[e.id,generatedFingerprint(e)]))};
+    const generated=doc.getMap<Y.Map<unknown>>('generatedObjects'),fields=new Y.Map<unknown>();
+    for(const [key,value]of Object.entries(record))fields.set(key,value);
+    generated.set(command.objectId,fields);
    }else if(command.op==='patch'){
     if(Object.keys(command).some(k=>!['op','patches'].includes(k))||!Array.isArray(command.patches))throw new Error();
     for(const patch of command.patches){if(Object.keys(patch).some(k=>!['id','fields'].includes(k)))throw new Error();validateElementPatch(patch.fields);const element=elements.get(patch.id);if(!element)throw new Error('Unknown element');for(const [key,value]of Object.entries(patch.fields))element.set(key,value);}
@@ -62,7 +101,7 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
   }
   if(deferred.size)throw new Error('Unresolved bound text container');
   if(normalized.some((id,index)=>id!==ids[index])){order.delete(0,order.length);order.push(normalized);}
- });return Y.encodeStateAsUpdate(doc,vector);}catch(error){throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid command',400);}finally{doc.destroy();}
+ });return Y.encodeStateAsUpdate(doc,vector);}catch(error){if(error instanceof CollabError)throw error;throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid command',400);}finally{doc.destroy();}
 }
 /** Preserve original bytes; callers must not parse and reserialize signed commands. */
 export function applyCommands(store:Persistence,grant:string,mutation:Uint8Array):Promise<MutationReceipt>{return store.applyCommands(grant,mutation);}

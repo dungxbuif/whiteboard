@@ -9,6 +9,7 @@ import { AccessError, bearer, checkOrigin } from './auth.js';
 import { AuditJournal, runAuditedTool } from './audit.js';
 import {sceneTools,callSceneTool,elementResources,readElementResource,elementResourcePrefix} from './scene-tools.js';
 import {diagramTools,callDiagramTool,diagramResources,readDiagramResource} from './diagram-tools.js';
+import {generatedTools,callGeneratedTool,generatedResources,readGeneratedResource} from './generated-tools.js';
 import {ExportService} from './export-tools.js';
 import {exportTools,callExportTool,exportAuthority,renderAccessError} from './export-api.js';
 import {layoutTools,callLayoutTool} from './layout-api.js';
@@ -86,10 +87,10 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
   const server = new Server({ name: 'whiteboard', version: '0.1.0' }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await client.authenticate();
-    return { tools: [...tools,...sceneTools,...diagramTools,...exportTools,...layoutTools,...commentTools,...collectionTools,...formatTools] };
+    return { tools: [...tools,...sceneTools,...diagramTools,...generatedTools,...exportTools,...layoutTools,...commentTools,...collectionTools,...formatTools] };
   });
-  server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...elementResources(),...formatResources()]};});
-  server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):request.params.uri.startsWith(formatResourcePrefix)?readFormatResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
+  server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...generatedResources,...elementResources(),...formatResources()]};});
+  server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith('whiteboard://generated/')?readGeneratedResource(request.params.uri):request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):request.params.uri.startsWith(formatResourcePrefix)?readFormatResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const name = request.params.name;
     const args = request.params.arguments || {};
@@ -226,7 +227,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             break;
           }
           default: {
-            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??callFormatTool(name,args);
+            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callGeneratedTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??callFormatTool(name,args);
             if(!extra)throw new AccessError(400,'UNKNOWN_TOOL');
             result=extra;
           }

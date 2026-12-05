@@ -47,7 +47,7 @@ func (b *AgentBridge) grant(ctx domain.Context, p domain.Principal, ref domain.S
 
 type AgentCommandInput struct {
 	MutationBase64 string `json:"mutationBase64" validate:"required"`
-	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements"`
+	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements create_chart create_table"`
 }
 
 func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domain.SceneRef, in AgentCommandInput) (json.RawMessage, error) {
@@ -65,10 +65,15 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 			RequestID        string `json:"requestId"`
 			ExpectedSequence string `json:"expectedSequence"`
 			Commands         []struct {
-				Op       string          `json:"op"`
-				Elements json.RawMessage `json:"elements,omitempty"`
-				Patches  json.RawMessage `json:"patches,omitempty"`
-				IDs      json.RawMessage `json:"ids,omitempty"`
+				Op              string          `json:"op"`
+				Elements        json.RawMessage `json:"elements,omitempty"`
+				Patches         json.RawMessage `json:"patches,omitempty"`
+				IDs             json.RawMessage `json:"ids,omitempty"`
+				ObjectID        string          `json:"objectId,omitempty"`
+				Kind            string          `json:"kind,omitempty"`
+				Source          json.RawMessage `json:"source,omitempty"`
+				FrameID         *string         `json:"frameId,omitempty"`
+				ReplaceModified *bool           `json:"replaceModified,omitempty"`
 			} `json:"commands"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -76,8 +81,11 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 		if decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF || command.WorkspaceID != ref.WorkspaceID.String() || command.SceneID != ref.SceneID.String() || len(command.Commands) != 1 || command.ExpectedSequence == "" {
 			return nil, domain.ErrAgentInput
 		}
-		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete"}[in.Tool]
+		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated"}[in.Tool]
 		if command.Commands[0].Op != op {
+			return nil, domain.ErrAgentInput
+		}
+		if (in.Tool == "create_chart" || in.Tool == "create_table") && (command.Commands[0].Kind != strings.TrimPrefix(in.Tool, "create_") || command.Commands[0].ObjectID == "" || len(command.Commands[0].Source) == 0 || len(command.Commands[0].Elements) == 0 || command.Commands[0].ReplaceModified == nil) {
 			return nil, domain.ErrAgentInput
 		}
 		digest := sha256.Sum256(raw)

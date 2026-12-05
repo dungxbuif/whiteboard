@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 import {createRenderContext,RENDER_ORIGIN} from '../src/render-sandbox.js';
 import {fileURLToPath} from 'node:url';
 import {RenderWorker} from '../src/render-worker.js';
-import {compileMermaid,getDiagramTemplate} from '@collab/diagram-kit';
+import {compileMermaid,getDiagramTemplate,compileChart,compileTable} from '@collab/diagram-kit';
 import {callDiagramTool} from '../src/diagram-tools.js';
 import type {GoClient} from '../src/go-client.js';
 describe('bounded native renderer',()=>{
@@ -52,6 +52,26 @@ test('explanatory figures normalize to editable native elements through MCP dry 
  const preview=await callDiagramTool('generate_diagram',{preset:'matrix-2x2',instanceId:'preview-matrix',schemaVersion:1,theme:'sketch',direction:'LR',data:getDiagramTemplate('matrix-2x2').example,sceneRef:{workspaceId:'11111111-1111-4111-8111-111111111111',sceneId:'22222222-2222-4222-8222-222222222222'},requestId:'figure-preview',expectedSequence:'0',dryRun:true},{} as GoClient);
  expect(preview).toMatchObject({dryRun:true,createdIds:expect.any(Array),elements:expect.any(Array)});
 },30000);
+
+test('renders every native chart form and an RTL table through the actual Excalidraw exporter',async()=>{
+ const worker=new RenderWorker();
+ const scene=(kind:'chart'|'table',source:Record<string,unknown>,elements:ReturnType<typeof compileChart>['elements'])=>({elements,appState:{},files:{},generatedObjects:{[source.objectId as string]:{kind,schemaVersion:1,source,frameId:null,elementIds:elements.map(element=>element.id),fingerprints:Object.fromEntries(elements.map(element=>[element.id,'0'.repeat(64)]))}}});
+ const forms=['column','bar','line','area','pie','donut','scatter','waterfall','funnel'] as const;
+ for(const type of forms){
+  const common={objectId:`render-${type}`,frameId:null,type,x:0,y:0,width:800,height:500,title:`Visual ${type}`};
+  const input=type==='scatter'?{...common,series:[{id:'s',label:'Series',points:[{id:'p1',x:1,y:2},{id:'p2',x:2,y:4}]}]}:
+   ['column','bar','line','area'].includes(type)?{...common,categories:[{id:'a',label:'A'},{id:'b',label:'B'}],series:[{id:'s',label:'Series',values:[2,4]}]}:
+   {...common,values:[{id:'a',label:'A',value:2},{id:'b',label:'B',value:4}]};
+  const compiled=compileChart(input),svg=await worker.render(scene('chart',input,compiled.elements),'svg',{});
+  expect(svg.bytes.toString()).toContain(`Visual ${type}`);
+  expect(compiled.elements.every(element=>element.type!=='image')).toBe(true);
+ }
+ const tableInput={objectId:'rtl-export',direction:'rtl',columns:[{id:'name',label:'الاسم'},{id:'value',label:'القيمة',type:'number'}],rows:[['مبيعات',12],['نمو',0]]};
+ const table=compileTable(tableInput);
+ const png=await worker.render(scene('table',tableInput,table.elements),'png',{});
+ expect(png.bytes.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+ expect(table.elements.some(element=>element.type==='text')).toBe(true);
+},60000);
 
 test('exports authorized image bytes and rejects oversized encoded image dimensions',async()=>{
  const diagram=await compileMermaid('flowchart LR\nA');const rectangle=diagram.elements[0];const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';

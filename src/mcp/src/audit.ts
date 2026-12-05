@@ -17,7 +17,7 @@ const scopes: Record<string, string> = {
   move_scene: 'scene:move',
   rename_scene: 'scene:manage', set_scene_star: 'scene:manage',
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
-  create_scene: 'scene:create', generate_diagram: 'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
+  create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', check_layout: 'scene:export',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
   read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
@@ -26,7 +26,7 @@ const failureClasses = new Set([
   'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',
   'INVALID_INPUT', 'PROJECTION_TOO_LARGE', 'UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'FEATURE_DISABLED', 'REVISION_CONFLICT', 'COLLECTION_NAME_CONFLICT',
   'UNKNOWN_TOOL', 'AGENT_API_ERROR', 'INVALID_API_RESPONSE', 'UPSTREAM_UNAVAILABLE',
-  'CONFLICT', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT', 'SEARCH_OVERLOADED',
+  'CONFLICT', 'GENERATED_CONTENT_MODIFIED', 'CHART_LIMIT', 'CHART_LAYOUT_LIMIT', 'INVALID_CHART', 'TABLE_LIMIT_EXCEEDED', 'TABLE_DOES_NOT_FIT', 'INVALID_TABLE', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT', 'SEARCH_OVERLOADED',
   'SESSION_NOT_FOUND', 'SESSION_PRINCIPAL_MISMATCH', 'INITIALIZE_REQUIRED', 'SESSION_LIMIT', 'INVALID_SESSION',
 ]);
 function uuid(value: unknown): string | null {

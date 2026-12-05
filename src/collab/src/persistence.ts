@@ -261,7 +261,8 @@ export class Persistence extends EventEmitter {
     this.rates.take(decision.principalType+':'+decision.principalId,this.options.updatesPerMinute??120);
     if(decision.expectedSequence!==undefined&&decision.expectedSequence!==row.sequence)throw new CollabError('CONFLICT','Expected sequence differs from current sequence',409);
     let validated;
-    try{validated=await validateCandidate(doc,makeUpdate(doc));}catch(error){if(error instanceof SnapshotHistoryLimitError)throw error;throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid update',400);}
+    try{validated=await validateCandidate(doc,makeUpdate(doc));}catch(error){if(error instanceof SnapshotHistoryLimitError||error instanceof CollabError)throw error;throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid update',400);}
+    if(decision.action==='scene:update'&&(doc.share.has('generatedObjects')||validated.content.generatedObjects)&&JSON.stringify(materializeScene(doc).generatedObjects??{})!==JSON.stringify(validated.content.generatedObjects??{}))throw new CollabError('INVALID_UPDATE','Generated source is writer-owned',400);
     // Check the resulting retained history too; never acknowledge a state the service cannot reload.
     Y.applyUpdate(doc,validated.update);if(Y.encodeStateAsUpdate(doc).length>MAX_SNAPSHOT_BYTES)throw new SnapshotHistoryLimitError();
     this.fresh(decision);const sequence=(BigInt(row.sequence)+1n).toString(),stateVector=Buffer.from(validated.stateVector).toString('base64');

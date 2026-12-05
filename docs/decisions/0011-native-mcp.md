@@ -1,5 +1,7 @@
 # ADR 0011: Native MCP with scoped server-managed keys
 
+Local chart/table extension (2026-12-06): `create_chart` and `create_table` compile individually editable native elements from authenticated typed MCP input. Go grants `scene:write`, ties the tool to the `generated` command kind, and audits via additive migration `000046`. Collab alone commits source, elements and fingerprints under the exact sequence/receipt transaction. Socket edits can change marks but cannot forge generated-source metadata; replacement compares the live marks and requires an explicit override after manual changes. This candidate is not yet a production release. Its Yjs root requires compatible collab readers once written, so rollback must preserve schema support.
+
 The 2026-12-05 approved extension adds `add_elements` through the same Go audit/authority and Node command writer. It uses complete strict native element schemas, one `add` command and exact sequence fencing. The writer persists any previously implicit `frame` order before appending new frames in the same transaction; `magicframe` is not a slide. Both Go and adapter audit classify the operation with `scene:write`. Migration `000030` extends the Go audit tool constraint; its down migration refuses to erase the value while matching rows exist.
 
 Status: accepted for collaboration v2; implementation validation in D1 report.

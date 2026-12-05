@@ -1,11 +1,26 @@
 import {it,expect,afterEach} from 'vitest';
 import * as Y from 'yjs';
 import {Persistence} from '../src/persistence.js';
-import {fixture} from './fixture.js';
+import {fixture,rectangle} from './fixture.js';
 let cleanup:(()=>Promise<void>)[]=[];afterEach(async()=>{const closing=cleanup;cleanup=[];for(const close of closing.reverse())await close();});
 async function setup(){const f=await fixture();cleanup.push(()=>f.close());return {...f,store:new Persistence(f.pool,f.authority,{promoteV2:true})};}
 function update(doc:Y.Doc,color='#fff'){const client=new Y.Doc({gc:false});Y.applyUpdate(client,Y.encodeStateAsUpdate(doc));const vector=Y.encodeStateVector(client);client.getMap('appState').set('viewBackgroundColor',color);return Y.encodeStateAsUpdate(client,vector);}
 it('double seed yields one document identity and materialized state',async()=>{const f=await setup();const [a,b]=await Promise.all([f.store.read(f.ref,f.principal),f.store.read(f.ref,f.principal)]);expect(a.documentId).toBe(b.documentId);expect((await f.pool.query('SELECT count(*) FROM collab_documents')).rows[0].count).toBe('1');});
+it('ordinary socket updates cannot seed generated source or fingerprints',async()=>{
+ const f=await setup(),state=await f.store.read(f.ref,f.principal),client=new Y.Doc({gc:false});
+ try{
+  Y.applyUpdate(client,Y.encodeStateAsUpdate(state.doc));const vector=Y.encodeStateVector(client);
+  const mark={...rectangle('mark'),customData:{generatedObjectId:'chart-1',generatedKind:'chart'}};
+  const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(mark))fields.set(key,value);
+  client.getMap<Y.Map<unknown>>('elements').set(mark.id,fields);client.getArray<string>('order').push([mark.id]);
+  const record=new Y.Map<unknown>();for(const [key,value]of Object.entries({kind:'chart',schemaVersion:1,source:{type:'column'},frameId:null,elementIds:[mark.id],fingerprints:{[mark.id]:'a'.repeat(64)}}))record.set(key,value);
+  client.getMap<Y.Map<unknown>>('generatedObjects').set('chart-1',record);
+  const bytes=Y.encodeStateAsUpdate(client,vector);
+  await expect(f.store.appendUpdate(f.ref,f.principal,'forged-generated',bytes)).rejects.toMatchObject({code:'INVALID_UPDATE'});
+  expect((await f.store.read(f.ref,f.principal)).content.generatedObjects).toBeUndefined();
+  expect((await f.pool.query('SELECT count(*) FROM collab_receipts')).rows[0].count).toBe('0');
+ }finally{client.destroy();state.doc.destroy();}
+});
 it('commit-before-ack fault retries original receipt once and survives restart',async()=>{
  const f=await setup();const state=await f.store.read(f.ref,f.principal),bytes=update(state.doc);
  const connect=f.pool.connect.bind(f.pool);let failed=false;
