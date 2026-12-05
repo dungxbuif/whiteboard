@@ -263,10 +263,29 @@ func main() {
 			os.Exit(1)
 		}
 	}()
+	go runDuplicateMaintenance(context.Background(), agents, logger)
 	logger.Info("starting server", "addr", cfg.Addr)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
+	}
+}
+
+func runDuplicateMaintenance(ctx context.Context, agents *usecase.AgentService, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sweepCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			result, err := agents.SweepDuplicateReceipts(sweepCtx, 10)
+			cancel()
+			if err != nil || result.Failed > 0 {
+				logger.Warn("agent duplicate maintenance incomplete", "scanned", result.Scanned, "cleaned", result.Cleaned, "failed", result.Failed)
+			}
+		}
 	}
 }
 

@@ -348,3 +348,58 @@ func (s *AgentService) reconcileAgentDuplicateRepair(receipt domain.AgentDuplica
 	}
 	return nil, cause
 }
+
+type DuplicateSweepResult struct {
+	Scanned int
+	Cleaned int
+	Failed  int
+}
+
+// SweepDuplicateReceipts only compensates stale hidden copies. It never
+// publishes a scene or uses a caller's agent credential.
+func (s *AgentService) SweepDuplicateReceipts(ctx domain.Context, limit int) (DuplicateSweepResult, error) {
+	var result DuplicateSweepResult
+	repo, ok := s.repo.(domain.AgentDuplicateReceiptRepository)
+	maintenance, maintenanceOK := s.repo.(domain.AgentDuplicateMaintenanceRepository)
+	if !ok || !maintenanceOK || s.duplicate == nil || s.duplicate.scenes == nil || s.duplicate.stager == nil {
+		return result, domain.ErrInaccessible
+	}
+	receipts, err := maintenance.ListStaleDuplicateReceipts(ctx, limit)
+	if err != nil {
+		return result, err
+	}
+	result.Scanned = len(receipts)
+	for _, receipt := range receipts {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		var claimed bool
+		switch receipt.State {
+		case "pending":
+			if receipt.LeaseToken != nil {
+				claimed, err = repo.BeginExpiredDuplicateCleanup(claimCtx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, *receipt.LeaseToken)
+			} else {
+				err = domain.ErrInaccessible
+			}
+		case "repair":
+			claimed, err = repo.ClaimStaleDuplicateRepair(claimCtx, receipt.WorkspaceID, receipt.KeyID, receipt.RequestID)
+		default:
+			err = domain.ErrInaccessible
+		}
+		cancel()
+		if err != nil {
+			result.Failed++
+			continue
+		}
+		if !claimed {
+			continue
+		}
+		if err := s.completeDuplicateRepair(repo, domain.AgentKey{ID: receipt.KeyID}, receipt, domain.ErrAgentDuplicateRepair); err != nil {
+			result.Failed++
+			continue
+		}
+		result.Cleaned++
+	}
+	return result, nil
+}

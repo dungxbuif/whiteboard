@@ -24,6 +24,7 @@ CREATE TABLE agent_scene_duplicate_requests (
   CHECK ((state='pending') = (lease_token IS NOT NULL))
 );
 CREATE INDEX agent_scene_duplicate_requests_pending ON agent_scene_duplicate_requests(state,lease_until) WHERE state='pending';
+CREATE INDEX agent_scene_duplicate_requests_repair ON agent_scene_duplicate_requests(updated_at) WHERE state='repair';
 ALTER TABLE scene_assets DROP CONSTRAINT scene_assets_principal_check;
 ALTER TABLE scene_assets ADD CONSTRAINT scene_assets_principal_check CHECK (
   (uploaded_principal_id IS NULL AND uploaded_principal_type IS NULL) OR

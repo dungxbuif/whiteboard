@@ -188,6 +188,10 @@ type AgentDuplicateReceiptRepository interface {
 	MarkDuplicatePublished(Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, AgentDuplicateResult) error
 }
 
+type AgentDuplicateMaintenanceRepository interface {
+	ListStaleDuplicateReceipts(Context, int) ([]AgentDuplicateReceipt, error)
+}
+
 type AgentScopeRepository interface {
 	RequireAgentScope(Context, Principal, SceneRef, string) error
 }

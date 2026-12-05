@@ -49,6 +49,37 @@ func (r *AgentRepository) FindDuplicateReceipt(ctx domain.Context, workspaceID, 
 	return out, true, nil
 }
 
+func (r *AgentRepository) ListStaleDuplicateReceipts(ctx domain.Context, limit int) ([]domain.AgentDuplicateReceipt, error) {
+	if limit < 1 || limit > 10 {
+		return nil, domain.ErrAgentInput
+	}
+	var rows []struct {
+		WorkspaceID   uuid.UUID
+		KeyID         uuid.UUID
+		RequestID     uuid.UUID
+		TargetSceneID uuid.UUID
+		State         string
+		LeaseToken    *uuid.UUID
+		UpdatedAt     time.Time
+	}
+	err := r.dbFor(ctx).Raw(`SELECT workspace_id,key_id,request_id,target_scene_id,state,lease_token,updated_at
+		FROM agent_scene_duplicate_requests
+		WHERE (state='pending' AND lease_until<clock_timestamp())
+		   OR (state='repair' AND updated_at<clock_timestamp()-interval '2 minutes')
+		ORDER BY updated_at ASC LIMIT ?`, limit).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	receipts := make([]domain.AgentDuplicateReceipt, 0, len(rows))
+	for _, row := range rows {
+		receipts = append(receipts, domain.AgentDuplicateReceipt{
+			WorkspaceID: row.WorkspaceID, KeyID: row.KeyID, RequestID: row.RequestID,
+			TargetSceneID: row.TargetSceneID, State: row.State, LeaseToken: row.LeaseToken, UpdatedAt: row.UpdatedAt,
+		})
+	}
+	return receipts, nil
+}
+
 func (r *AgentRepository) ReserveDuplicateReceipt(ctx domain.Context, receipt domain.AgentDuplicateReceipt) (bool, error) {
 	result := r.dbFor(ctx).Exec(`INSERT INTO agent_scene_duplicate_requests
 		(workspace_id,key_id,request_id,source_scene_id,target_scene_id,folder_id,title,payload_hash,source_writer_mode,source_content,state,lease_until,lease_token)

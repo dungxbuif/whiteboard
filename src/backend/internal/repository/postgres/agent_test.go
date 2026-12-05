@@ -1641,6 +1641,151 @@ func TestAgentDuplicateSceneCleanupFailureStaysInRepair(t *testing.T) {
 	}
 }
 
+func TestAgentDuplicateMaintenanceCleansAbandonedPendingWithoutPublishing(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}'::jsonb WHERE id=?`, ref.SceneID)
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stager := &agentLeaseRecoveryStager{entered: make(chan struct{}), release: make(chan struct{})}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), stager, a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	oldCtx, cancelOld := context.WithCancel(ctx)
+	defer cancelOld()
+	old := make(chan error, 1)
+	go func() {
+		_, err := s.DuplicateScene(oldCtx, principal, ref, requestID, "Abandoned copy", nil)
+		old <- err
+	}()
+	select {
+	case <-stager.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("copy did not begin staging")
+	}
+	cancelOld()
+	mustExec(t, r.db, `UPDATE agent_scene_duplicate_requests SET lease_until=clock_timestamp()-interval '1 second' WHERE request_id=?`, requestID)
+	result, err := s.SweepDuplicateReceipts(ctx, 10)
+	if err != nil || result.Scanned != 1 || result.Cleaned != 1 || result.Failed != 0 {
+		t.Fatalf("sweep: %+v %v", result, err)
+	}
+	stored, found, err := r.FindDuplicateReceipt(ctx, ref.WorkspaceID, key.ID, requestID)
+	if err != nil || !found || stored.State != "retryable" || len(stored.SourceContent) == 0 {
+		t.Fatalf("receipt after sweep: %+v %v", stored, err)
+	}
+	var hidden, visible int64
+	if err := r.db.Unscoped().Model(&domain.Scene{}).Where("id=?", stored.TargetSceneID).Count(&hidden).Error; err != nil || hidden != 0 {
+		t.Fatalf("hidden scene remained: %d %v", hidden, err)
+	}
+	if err := r.db.Model(&domain.Scene{}).Where("workspace_id=? AND pending_duplicate=false", ref.WorkspaceID).Count(&visible).Error; err != nil || visible != 1 {
+		t.Fatalf("unexpected published scene: %d %v", visible, err)
+	}
+	close(stager.release)
+	select {
+	case <-old:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled worker did not stop")
+	}
+	copy, err := s.DuplicateScene(ctx, principal, ref, requestID, "Abandoned copy", nil)
+	if err != nil || copy.ID != stored.TargetSceneID {
+		t.Fatalf("exact retry: %+v %v", copy, err)
+	}
+}
+
+func TestAgentDuplicateMaintenanceRetriesStaleRepair(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}'::jsonb WHERE id=?`, ref.SceneID)
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stager := &agentDuplicateStagerStub{fail: errors.New("copy failed"), cleanupErr: errors.New("object delete failed")}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), stager, a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	if _, err := s.DuplicateScene(ctx, principal, ref, requestID, "Repair copy", nil); err == nil {
+		t.Fatal("expected failed asset cleanup")
+	}
+	stager.cleanupErr = nil
+	stager.fail = nil
+	mustExec(t, r.db, `UPDATE agent_scene_duplicate_requests SET updated_at=clock_timestamp()-interval '3 minutes' WHERE request_id=?`, requestID)
+	result, err := s.SweepDuplicateReceipts(ctx, 10)
+	if err != nil || result.Scanned != 1 || result.Cleaned != 1 || result.Failed != 0 {
+		t.Fatalf("sweep: %+v %v", result, err)
+	}
+	stored, found, err := r.FindDuplicateReceipt(ctx, ref.WorkspaceID, key.ID, requestID)
+	if err != nil || !found || stored.State != "retryable" {
+		t.Fatalf("receipt after sweep: %+v %v", stored, err)
+	}
+	copy, err := s.DuplicateScene(ctx, principal, ref, requestID, "Repair copy", nil)
+	if err != nil || copy.ID != stored.TargetSceneID {
+		t.Fatalf("exact retry: %+v %v", copy, err)
+	}
+}
+
+func TestAgentDuplicateMaintenanceScanIsBoundedAndExcludesPublished(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 12; i++ {
+		lease := uuid.New()
+		receipt := domain.AgentDuplicateReceipt{
+			WorkspaceID: ref.WorkspaceID, KeyID: key.ID, RequestID: uuid.New(),
+			SourceSceneID: ref.SceneID, TargetSceneID: uuid.New(), Title: "Copy",
+			PayloadHash: strings.Repeat("a", 64), SourceWriterMode: "v1",
+			SourceContent: json.RawMessage(`{"elements":[],"appState":{},"files":{}}`), LeaseToken: &lease,
+		}
+		created, err := r.ReserveDuplicateReceipt(ctx, receipt)
+		if err != nil || !created {
+			t.Fatalf("reserve %d: %t %v", i, created, err)
+		}
+		if i == 11 {
+			response := domain.AgentDuplicateResult{ID: receipt.TargetSceneID, WorkspaceID: ref.WorkspaceID, Title: "Copy", ContentVersion: 2}
+			if err := r.MarkDuplicatePublished(ctx, ref.WorkspaceID, key.ID, receipt.RequestID, lease, response); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			mustExec(t, r.db, `UPDATE agent_scene_duplicate_requests SET lease_until=clock_timestamp()-interval '1 second' WHERE request_id=?`, receipt.RequestID)
+		}
+	}
+	if _, err := r.ListStaleDuplicateReceipts(ctx, 11); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("unbounded scan accepted: %v", err)
+	}
+	rows, err := r.ListStaleDuplicateReceipts(ctx, 10)
+	if err != nil || len(rows) != 10 {
+		t.Fatalf("bounded scan: %d %v", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.State != "pending" || row.LeaseToken == nil || len(row.SourceContent) != 0 || row.Response != nil {
+			t.Fatalf("unexpected scan row: %+v", row)
+		}
+	}
+}
+
 func TestAgentWorkspaceRead(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
 	ctx := context.Background()
