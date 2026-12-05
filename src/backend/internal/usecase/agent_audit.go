@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "rename_folder", "move_folder", "set_folder_star", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -155,6 +155,11 @@ func (s *AgentService) ListFolders(ctx domain.Context, p domain.Principal, w uui
 		return s.listFolders(ctx, p, w, cursor, limit)
 	})
 }
+func (s *AgentService) CreateFolder(ctx domain.Context, p domain.Principal, w, requestID uuid.UUID, name string, parentID *uuid.UUID) (domain.AgentFolder, error) {
+	return auditedAgentResult(s, ctx, p, "create_folder", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentFolder, error) {
+		return s.createFolder(ctx, p, w, requestID, name, parentID)
+	})
+}
 func (s *AgentService) RenameFolder(ctx domain.Context, p domain.Principal, w, id uuid.UUID, name string) (domain.AgentFolder, error) {
 	return auditedAgentResult(s, ctx, p, "rename_folder", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentFolder, error) { return s.renameFolder(ctx, p, w, id, name) })
 }
@@ -203,7 +208,7 @@ func agentAuditScope(tool string) string {
 	switch tool {
 	case "list_workspaces", "list_folders":
 		return domain.ScopeWorkspaceRead
-	case "rename_folder", "move_folder", "set_folder_star":
+	case "create_folder", "rename_folder", "move_folder", "set_folder_star":
 		return domain.ScopeFolderManage
 	case "list_comment_threads", "get_comment_thread":
 		return domain.ScopeCommentRead

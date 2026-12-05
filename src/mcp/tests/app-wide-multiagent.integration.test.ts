@@ -113,7 +113,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
       const discovery = await client.listTools();
-      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'rename_folder', 'move_folder', 'set_folder_star', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star', 'list_trashed_scenes', 'trash_scene', 'restore_scene', 'list_comment_threads', 'get_comment_thread', 'create_comment_thread', 'reply_comment_thread', 'edit_comment_message', 'delete_comment_message', 'set_comment_thread_resolved']));
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'create_folder', 'rename_folder', 'move_folder', 'set_folder_star', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star', 'list_trashed_scenes', 'trash_scene', 'restore_scene', 'list_comment_threads', 'get_comment_thread', 'create_comment_thread', 'reply_comment_thread', 'edit_comment_message', 'delete_comment_message', 'set_comment_thread_resolved']));
       return client;
     };
     const agentA = await connect('full'), agentB = await connect('write');
@@ -130,7 +130,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: tool === 'list_folders' ? 'workspace:read' : ['rename_folder','move_folder','set_folder_star'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
+        scope: tool === 'list_folders' ? 'workspace:read' : ['create_folder','rename_folder','move_folder','set_folder_star'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
         outcome: ['INVALID_INPUT','REQUEST_ID_REUSED','REVISION_CONFLICT'].includes(denied??'') ? 'invalid' : denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -147,6 +147,20 @@ it('attributes two independent agents moving one scene through folders/root and 
       expect(second.items).toEqual([expectedFolders[1]]);
       expect(second.nextCursor ?? '').toBe('');
     }
+    const createdRequest = randomUUID();
+    const createArgs = {workspaceId:f.ref.workspaceId,requestId:createdRequest,name:'  Created by agent  ',parentId:folderA};
+    const createdFolder=await call(agentA,'full','create_folder',createArgs);
+    expect(createdFolder).toMatchObject({name:'Created by agent',parentId:folderA});
+    expect((await call(agentA,'full','create_folder',{...createArgs,name:'Created by agent'})).id).toBe(createdFolder.id);
+    await call(agentA,'full','create_folder',{...createArgs,name:'Changed'},'REQUEST_ID_REUSED');
+    const secondFolder=await call(agentB,'write','create_folder',{workspaceId:f.ref.workspaceId,requestId:randomUUID(),name:'Second agent root',parentId:null});
+    expect(secondFolder).toMatchObject({name:'Second agent root',parentId:null});
+    expectedFolders.push(createdFolder,secondFolder);
+    expectedFolders.sort((a,b)=>a.id.localeCompare(b.id));
+    await call(reader,'read','create_folder',{workspaceId:f.ref.workspaceId,requestId:randomUUID(),name:'Denied',parentId:null},'ACCESS_DENIED');
+    await call(targeted,'export','create_folder',{workspaceId:f.ref.workspaceId,requestId:randomUUID(),name:'Targeted',parentId:null},'ACCESS_DENIED');
+    expect((await pool.query('SELECT count(*)::int AS count FROM folders WHERE workspace_id=$1 AND name=$2',[f.ref.workspaceId,'Created by agent'])).rows[0].count).toBe(1);
+    expect((await pool.query('SELECT count(*)::int AS count FROM agent_folder_create_receipts WHERE workspace_id=$1 AND key_id=$2 AND request_id=$3',[f.ref.workspaceId,f.keyIds.full,createdRequest])).rows[0].count).toBe(1);
     const renamedFolder=await call(agentA,'full','rename_folder',{workspaceId:f.ref.workspaceId,folderId:folderA,name:'  Renamed folder  '});
     expect(renamedFolder).toMatchObject({id:folderA,name:'Renamed folder',isStarred:false});
     expect(await call(agentB,'write','set_folder_star',{workspaceId:f.ref.workspaceId,folderId:folderA,isStarred:true})).toMatchObject({id:folderA,isStarred:true});

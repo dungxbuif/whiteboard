@@ -261,6 +261,10 @@ test('two agents manage folders and two fresh dashboards load the same tree', as
       .toMatchObject({id:parentId,isStarred:true});
     expect(await call(clients[0],'move_folder',{workspaceId,folderId:childId,parentId}))
       .toMatchObject({id:childId,parentId});
+    const createArgs={workspaceId,requestId:randomUUID(),name:'Created by second agent',parentId:childId};
+    const created=await call(clients[1],'create_folder',createArgs);
+    expect(created).toMatchObject({name:'Created by second agent',parentId:childId});
+    expect((await call(clients[1],'create_folder',createArgs)).id).toBe(created.id);
     contexts.push(await browser.newContext(),await browser.newContext());
     const pages=await Promise.all(contexts.map(context=>context.newPage()));
     await Promise.all([login(pages[0],stack),login(pages[1],stack,stack.editor)]);
@@ -273,6 +277,7 @@ test('two agents manage folders and two fresh dashboards load the same tree', as
       })).toEqual(expect.arrayContaining([
         {id:parentId,name:'Shared parent',parentId:null,isStarred:true},
         {id:childId,name:'Child before agents',parentId:parentId,isStarred:false},
+        {id:created.id,name:'Created by second agent',parentId:childId,isStarred:false},
       ]));
     }
   } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}

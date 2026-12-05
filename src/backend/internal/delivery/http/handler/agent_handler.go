@@ -41,6 +41,8 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 401, "UNAUTHENTICATED", "Invalid or revoked agent key")
 	case errors.Is(e, domain.ErrAgentInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid agent request")
+	case errors.Is(e, domain.ErrRequestIDReused):
+		writeSharingError(w, r, 409, "REQUEST_ID_REUSED", "Request ID already used with different input")
 	case errors.Is(e, domain.ErrAgentProjection):
 		writeSharingError(w, r, 413, "PROJECTION_TOO_LARGE", "Agent projection exceeds its limit; request a smaller page")
 	default:
@@ -202,6 +204,41 @@ func (h *AgentHandler) Routes() http.Handler {
 			return
 		}
 		writeJSONResponse(w, 200, out)
+	})
+	r.Post("/workspaces/{workspaceId}/folders", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.WorkspaceID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			RequestID string          `json:"requestId"`
+			Name      string          `json:"name"`
+			ParentID  json.RawMessage `json:"parentId"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		requestID, err := uuid.Parse(in.RequestID)
+		if err != nil || requestID == uuid.Nil || requestID.String() != in.RequestID || in.ParentID == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var parent *uuid.UUID
+		if string(in.ParentID) != "null" {
+			var id uuid.UUID
+			if err = json.Unmarshal(in.ParentID, &id); err != nil || id == uuid.Nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+			parent = &id
+		}
+		out, err := h.agents.CreateFolder(r.Context(), agentPrincipal(r), ref.WorkspaceID, requestID, in.Name, parent)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 201, out)
 	})
 	r.Put("/workspaces/{workspaceId}/folders/{folderId}/name", func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, folderID, err := agentFolderRef(r)

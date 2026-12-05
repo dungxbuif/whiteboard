@@ -9,6 +9,7 @@ import (
 	"devtool/internal/domain"
 	"devtool/internal/usecase"
 	"encoding/json"
+	"fmt"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -90,6 +91,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(commentMigration))
+	folderCreateMigration, e := os.ReadFile("../../../migrations/000039_agent_folder_create.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(folderCreateMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -734,6 +740,94 @@ func TestAgentFolderManagement(t *testing.T) {
 	var path string
 	if e := r.db.Raw("SELECT path FROM folders WHERE id=?", root.ID).Scan(&path).Error; e != nil || !strings.Contains(path, strings.ReplaceAll(child.ID.String(), "-", "")) {
 		t.Fatalf("path: %s %v", path, e)
+	}
+}
+func TestAgentCreateFolderReceipt(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	newKey := func(scopes []string) domain.Principal {
+		t.Helper()
+		key, err := s.CreateAgentKey(ctx, owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a, b := newKey([]string{domain.ScopeFolderManage}), newKey([]string{domain.ScopeFolderManage})
+	readOnly := newKey([]string{domain.ScopeWorkspaceRead})
+	requestID := uuid.New()
+	root, err := s.CreateFolder(ctx, a, ref.WorkspaceID, requestID, "  Agent root  ", nil)
+	if err != nil || root.Name != "Agent root" || root.ParentID != nil {
+		t.Fatalf("root: %+v %v", root, err)
+	}
+	retry, err := s.CreateFolder(ctx, a, ref.WorkspaceID, requestID, "Agent root", nil)
+	if err != nil || retry.ID != root.ID {
+		t.Fatalf("retry: %+v %v", retry, err)
+	}
+	if _, err := s.CreateFolder(ctx, a, ref.WorkspaceID, requestID, "Changed", nil); err != domain.ErrRequestIDReused {
+		t.Fatalf("reuse: %v", err)
+	}
+	child, err := s.CreateFolder(ctx, b, ref.WorkspaceID, requestID, "Agent child", &root.ID)
+	if err != nil || child.ParentID == nil || *child.ParentID != root.ID {
+		t.Fatalf("child: %+v %v", child, err)
+	}
+	if child.ID == root.ID {
+		t.Fatal("different keys shared a receipt")
+	}
+	if _, err := s.CreateFolder(ctx, b, ref.WorkspaceID, uuid.New(), "Foreign", &[]uuid.UUID{uuid.New()}[0]); err != domain.ErrInaccessible {
+		t.Fatalf("foreign parent: %v", err)
+	}
+	if _, err := s.CreateFolder(ctx, readOnly, ref.WorkspaceID, uuid.New(), "Denied", nil); err != domain.ErrAccessDenied {
+		t.Fatalf("scope: %v", err)
+	}
+	var count int
+	if err := r.db.Raw("SELECT count(*) FROM folders WHERE workspace_id=?", ref.WorkspaceID).Scan(&count).Error; err != nil || count != 2 {
+		t.Fatalf("folder count: %d %v", count, err)
+	}
+	var receiptCount int
+	if err := r.db.Raw("SELECT count(*) FROM agent_folder_create_receipts WHERE workspace_id=? AND key_id=? AND request_id=?", ref.WorkspaceID, uuid.MustParse(a.GrantID), requestID).Scan(&receiptCount).Error; err != nil || receiptCount != 1 {
+		t.Fatalf("receipt count: %d %v", receiptCount, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000039_agent_folder_create.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("down migration discarded an existing folder receipt")
+	}
+	mustExec(t, r.db, "UPDATE workspace_members SET role='editor' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if _, err := s.CreateFolder(ctx, a, ref.WorkspaceID, requestID, "Agent root", nil); err != domain.ErrAccessDenied {
+		t.Fatalf("owner role loss: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_members SET role='owner' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	deepest := child.ID
+	folders := usecase.NewFolderUsecase(NewFolderRepository(r.db))
+	for depth := 2; depth < domain.MaxFolderDepth; depth++ {
+		folder, err := folders.Create(ctx, ref.WorkspaceID, owner, fmt.Sprintf("Depth %d", depth), &deepest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deepest = folder.ID
+	}
+	if _, err := s.CreateFolder(ctx, b, ref.WorkspaceID, uuid.New(), "Too deep", &deepest); err != domain.ErrAgentInput {
+		t.Fatalf("depth: %v", err)
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, uuid.MustParse(a.GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateFolder(ctx, a, ref.WorkspaceID, requestID, "Agent root", nil); err != domain.ErrAgentCredential {
+		t.Fatalf("revoked replay: %v", err)
+	}
+	var audits []string
+	if err := r.db.Raw("SELECT outcome FROM agent_operation_audit WHERE workspace_id=? AND tool='create_folder' ORDER BY created_at", ref.WorkspaceID).Scan(&audits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) < 6 {
+		t.Fatalf("missing operation audit: %v", audits)
 	}
 }
 func TestAgentSceneTitleSearch(t *testing.T) {

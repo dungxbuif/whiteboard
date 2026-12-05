@@ -21,6 +21,7 @@ const scene = z.object({ workspaceId: z.uuid(), sceneId: z.uuid() }).strict();
 const schemas = {
   list_workspaces: z.object(page).strict(),
   list_folders: workspace,
+  create_folder: z.object({workspaceId:z.uuid(),requestId:z.uuid(),name:z.string().trim().min(1).refine(value=>[...value].length<=100),parentId:z.uuid().nullable()}).strict(),
   rename_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid(),name:z.string().trim().min(1).refine(value=>[...value].length<=100)}).strict(),
   move_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid(),parentId:z.uuid().nullable()}).strict(),
   set_folder_star: z.object({workspaceId:z.uuid(),folderId:z.uuid(),isStarred:z.boolean()}).strict(),
@@ -38,6 +39,7 @@ const schemas = {
 const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
+  create_folder: 'Create a root or child folder with a durable request ID. Requires folder:manage, a workspace-wide key and current workspace owner authority.',
   rename_folder: 'Set a folder name. Requires folder:manage, workspace-wide key and current workspace owner authority.',
   move_folder: 'Set a folder parent, or null for workspace root. Requires folder:manage and current workspace owner authority.',
   set_folder_star: 'Set a folder starred state. Requires folder:manage and current workspace owner authority.',
@@ -57,7 +59,7 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['create_scene','rename_folder','move_folder','set_folder_star','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene',
+    readOnlyHint: !['create_scene','create_folder','rename_folder','move_folder','set_folder_star','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene',
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -88,6 +90,11 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a = schemas.list_folders.parse(args);
             const query = new URLSearchParams({ limit: String(a.limit), ...(a.cursor ? { cursor: a.cursor } : {}) });
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders?${query}`);
+            break;
+          }
+          case 'create_folder': {
+            const a=schemas.create_folder.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders`,'POST',{requestId:a.requestId,name:a.name,parentId:a.parentId});
             break;
           }
           case 'rename_folder': {

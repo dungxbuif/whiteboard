@@ -57,6 +57,18 @@ type AgentFolder struct {
 	ParentID    *uuid.UUID `json:"parentId"`
 	Name        string     `json:"name"`
 	IsStarred   bool       `json:"isStarred"`
+	Depth       int        `json:"-"`
+}
+type AgentFolderCreateReceipt struct {
+	WorkspaceID uuid.UUID
+	KeyID       uuid.UUID
+	RequestID   uuid.UUID
+	PayloadHash string
+	Response    AgentFolder
+}
+type AgentFolderCreateReceiptRepository interface {
+	FindFolderCreateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (AgentFolderCreateReceipt, bool, error)
+	SaveFolderCreateReceipt(Context, AgentFolderCreateReceipt) error
 }
 type AgentSceneLocation struct {
 	SceneID     uuid.UUID  `json:"sceneId"`

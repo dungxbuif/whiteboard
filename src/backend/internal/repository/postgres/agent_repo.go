@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"devtool/internal/domain"
+	"encoding/json"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -9,6 +10,29 @@ import (
 	"strings"
 	"time"
 )
+
+func (r *AgentRepository) FindFolderCreateReceipt(ctx domain.Context, workspaceID, keyID, requestID uuid.UUID) (domain.AgentFolderCreateReceipt, bool, error) {
+	var row struct {
+		PayloadHash string
+		Response    json.RawMessage
+	}
+	q := r.dbFor(ctx).Raw("SELECT payload_hash,response FROM agent_folder_create_receipts WHERE workspace_id=? AND key_id=? AND request_id=?", workspaceID, keyID, requestID).Scan(&row)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return domain.AgentFolderCreateReceipt{}, false, q.Error
+	}
+	receipt := domain.AgentFolderCreateReceipt{WorkspaceID: workspaceID, KeyID: keyID, RequestID: requestID, PayloadHash: row.PayloadHash}
+	if err := json.Unmarshal(row.Response, &receipt.Response); err != nil {
+		return domain.AgentFolderCreateReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+func (r *AgentRepository) SaveFolderCreateReceipt(ctx domain.Context, receipt domain.AgentFolderCreateReceipt) error {
+	response, err := json.Marshal(receipt.Response)
+	if err != nil {
+		return err
+	}
+	return r.dbFor(ctx).Exec("INSERT INTO agent_folder_create_receipts(workspace_id,key_id,request_id,payload_hash,response) VALUES (?,?,?,?,?::jsonb)", receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, receipt.PayloadHash, string(response)).Error
+}
 
 type AgentRepository struct{ db *gorm.DB }
 
@@ -69,7 +93,7 @@ func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]
 }
 func (r *AgentRepository) Folder(ctx domain.Context, w, id uuid.UUID) (domain.AgentFolder, error) {
 	var out domain.AgentFolder
-	e := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name,is_starred").Where("workspace_id=? AND id=?", w, id).First(&out).Error
+	e := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name,is_starred,depth").Where("workspace_id=? AND id=?", w, id).First(&out).Error
 	return out, accessError(e)
 }
 func (r *AgentRepository) Scenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentScene, error) {
