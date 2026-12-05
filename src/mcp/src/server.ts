@@ -18,12 +18,14 @@ const workspace = z.object({ workspaceId: z.uuid(), ...page }).strict();
 const scene = z.object({ workspaceId: z.uuid(), sceneId: z.uuid() }).strict();
 const schemas = {
   list_workspaces: z.object(page).strict(),
+  list_folders: workspace,
   list_scenes: workspace,
   get_scene: scene,
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
 };
 const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
+  list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
   list_scenes: 'List scene metadata in an allowed workspace. Requires scene:read.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
@@ -58,6 +60,12 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a = schemas.list_workspaces.parse(args);
             const query = new URLSearchParams({ limit: String(a.limit), ...(a.cursor ? { cursor: a.cursor } : {}) });
             result = await api.request(`/api/v1/agent/workspaces?${query}`);
+            break;
+          }
+          case 'list_folders': {
+            const a = schemas.list_folders.parse(args);
+            const query = new URLSearchParams({ limit: String(a.limit), ...(a.cursor ? { cursor: a.cursor } : {}) });
+            result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders?${query}`);
             break;
           }
           case 'list_scenes': {

@@ -47,6 +47,12 @@ type AgentWorkspace struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 }
+type AgentFolder struct {
+	ID          uuid.UUID  `json:"id"`
+	WorkspaceID uuid.UUID  `json:"workspaceId"`
+	ParentID    *uuid.UUID `json:"parentId"`
+	Name        string     `json:"name"`
+}
 type AgentScene struct {
 	ID             uuid.UUID       `json:"id"`
 	WorkspaceID    uuid.UUID       `json:"workspaceId"`
@@ -64,6 +70,7 @@ type AgentRepository interface {
 	List(Context, uuid.UUID) ([]AgentKey, error)
 	Revoke(Context, uuid.UUID, uuid.UUID) error
 	Workspace(Context, uuid.UUID) (AgentWorkspace, error)
+	Folders(Context, uuid.UUID, uuid.UUID, int) ([]AgentFolder, error)
 	Scenes(Context, AgentKey, uuid.UUID, int) ([]AgentScene, error)
 	Scene(Context, SceneRef) (AgentScene, error)
 	CreateScene(Context, *Scene) error

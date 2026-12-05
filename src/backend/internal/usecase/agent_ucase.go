@@ -173,6 +173,33 @@ func (s *AgentService) listScenes(ctx domain.Context, p domain.Principal, w uuid
 	})
 	return out, e
 }
+func (s *AgentService) listFolders(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentFolder], error) {
+	out := domain.AgentPage[domain.AgentFolder]{Items: []domain.AgentFolder{}}
+	c, e := agentCursor(cursor)
+	if e != nil || limit < 1 || limit > 50 {
+		return out, domain.ErrAgentInput
+	}
+	e = s.access.WithWorkspaceLock(ctx, w, uuid.Nil, func(ctx domain.Context) error {
+		k, e := s.key(ctx, p, w, domain.ScopeWorkspaceRead)
+		if e != nil {
+			return e
+		}
+		if len(k.SceneIDs) > 0 {
+			return domain.ErrAccessDenied
+		}
+		rows, e := s.repo.Folders(ctx, w, c, limit+1)
+		if e != nil {
+			return e
+		}
+		if len(rows) > limit {
+			out.NextCursor = rows[limit-1].ID.String()
+			rows = rows[:limit]
+		}
+		out.Items = rows
+		return nil
+	})
+	return out, e
+}
 func (s *AgentService) RequireScope(ctx domain.Context, p domain.Principal, ref domain.SceneRef, scope string) error {
 	k, e := s.key(ctx, p, ref.WorkspaceID, scope)
 	if e != nil {

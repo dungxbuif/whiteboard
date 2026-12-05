@@ -174,6 +174,24 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/folders", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		c, n, e := agentPageInput(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		out, e := h.agents.ListFolders(r.Context(), agentPrincipal(r), ref.WorkspaceID, c, n)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Get("/workspaces/{workspaceId}/scenes", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

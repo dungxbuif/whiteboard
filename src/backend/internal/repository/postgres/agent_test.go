@@ -41,6 +41,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(addElementsMigration))
+	folderMigration, e := os.ReadFile("../../../migrations/000031_agent_list_folders.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(folderMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -189,6 +194,49 @@ func TestAgentRoomAndExactScopes(t *testing.T) {
 	}
 	if _, e = rooms.MintRoomToken(ctx, identity.Principal, ref); e == nil {
 		t.Fatal("revoked agent room renewed")
+	}
+}
+func TestAgentFolderDiscovery(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	for _, name := range []string{"Alpha", "Beta"} {
+		mustExec(t, r.db, "INSERT INTO folders(id,workspace_id,name,path) VALUES (?,?,?,?)", uuid.New(), ref.WorkspaceID, name, "/"+name)
+	}
+	k, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := s.AuthenticateAgent(ctx, k.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	first, e := s.ListFolders(ctx, p, ref.WorkspaceID, "", 1)
+	if e != nil || len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatalf("first page: %+v %v", first, e)
+	}
+	second, e := s.ListFolders(ctx, p, ref.WorkspaceID, first.NextCursor, 1)
+	if e != nil || len(second.Items) != 1 || second.Items[0].ID == first.Items[0].ID {
+		t.Fatalf("second page: %+v %v", second, e)
+	}
+	if _, e := s.ListFolders(ctx, p, uuid.New(), "", 50); e != domain.ErrAccessDenied && e != domain.ErrInaccessible {
+		t.Fatalf("cross-workspace: %v", e)
+	}
+	if _, e := s.ListFolders(ctx, p, ref.WorkspaceID, "bad", 50); e != domain.ErrAgentInput {
+		t.Fatalf("cursor: %v", e)
+	}
+	if _, e := s.ListFolders(ctx, p, ref.WorkspaceID, "", 51); e != domain.ErrAgentInput {
+		t.Fatalf("limit: %v", e)
+	}
+	targeted, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	tp, e := s.AuthenticateAgent(ctx, targeted.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.ListFolders(ctx, tp, ref.WorkspaceID, "", 50); e != domain.ErrAccessDenied {
+		t.Fatalf("scene-targeted key: %v", e)
 	}
 }
 func TestAgentDiscoveryCreateProjection(t *testing.T) {

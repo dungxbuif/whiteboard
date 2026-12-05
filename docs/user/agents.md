@@ -29,15 +29,16 @@ must never be placed in a URL, source file, prompt, or chat transcript.
 
 Scopes are `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:trash`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes. Current owner permissions also apply.
 
-MCP exposes `list_workspaces`, `list_scenes`, `get_scene`, `create_scene`, native diagram discovery/validation, `generate_diagram`, `add_elements`, `patch_elements`, `delete_elements`, and `get_scene_activity`. Lists return at most 50 results and a cursor, without global totals. Scene projection returns at most 500 elements and 256 KiB. Oversized projection is rejected rather than silently truncated.
+MCP exposes `list_workspaces`, `list_folders`, `list_scenes`, `get_scene`, `create_scene`, native diagram discovery/validation, `generate_diagram`, `add_elements`, `patch_elements`, `delete_elements`, and `get_scene_activity`. Lists return at most 50 results and a cursor, without global totals. Scene projection returns at most 500 elements and 256 KiB. Oversized projection is rejected rather than silently truncated.
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **14 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **15 tools in this release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
 | `list_workspaces` | `workspace:read` | Discover workspaces allowed by the key. |
+| `list_folders` | `workspace:read` | Page folder IDs, names and parents with a workspace-wide key; scene-targeted keys are denied. |
 | `list_scenes` | `scene:read` | Page scene metadata within an allowed workspace. |
 | `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
 | `create_scene` | `scene:create` | Create an empty scene with a workspace-wide key. Creation is not automatically idempotent. |
@@ -68,7 +69,7 @@ revocation. Real MCP HTTP and stdio tests check initialization, tool discovery,
 authentication on each call, origin validation, principal-bound sessions and
 bounded tenant-filtered pagination. Owner dashboard routing and local
 MCP-to-browser mutation/export acceptance passes locally. The production HTTP
-adapter authenticates and exposes the expected 13 tools. The 2026-10-19
+adapter authenticates and exposes the expected baseline tools. The 2026-10-19
 Collaboration v2 public HTTPS release checklist records native MCP read/write/
 export and revoked-key denial as passing. The newer owner goal still needs
 acceptance with the owner-supplied external agent and the proposed new tools;

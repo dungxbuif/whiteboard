@@ -38,6 +38,7 @@ Do not put a key in a URL, source file, prompt, or logs.
 - `patch_elements({sceneRef,patches:[{id,fields}],requestId,expectedSequence})` patches targeted fields. Before setting a text `containerId` or the container's `boundElements`, read the current `get_scene.content.elements` order. The container must precede its text; otherwise do not submit that binding patch until the shared writer fix is available. The current validator may accept reversed order, but a fresh Excalidraw browser can fail with `InvalidFractionalIndexError`. `expectedSequence` alone does not check element order.
 - `delete_elements({sceneRef,ids,requestId,expectedSequence})` writes tombstones.
 - `get_scene_activity({sceneRef,cursor?,limit?})` returns at most50 metadata events.
+- `list_folders({workspaceId,cursor?,limit?})` returns at most 50 folder IDs, names and parent IDs per page. Requires `workspace:read` on a workspace-wide key; scene-targeted keys are denied.
 - `get_scene({workspaceId,sceneId})` returns current durable `sequence`, content and document identity; maximum500 elements/256KiB.
 - `expectedSequence` is a decimal string, not contentVersion. New empty scenes start at `"0"`. A write-only key can write with a supplied sequence; it cannot read content/activity.
 - Successful writes return `{receipt:{requestId,sequence,stateVector},sceneUrl,createdIds,warnings}`. Keep identical request IDs and bytes on uncertain retries. Conflict requires a fresh read and deliberate new request; never blindly replace a whole scene.

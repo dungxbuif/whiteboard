@@ -57,6 +57,15 @@ func (r *AgentRepository) Workspace(ctx domain.Context, w uuid.UUID) (domain.Age
 	e := r.dbFor(ctx).Model(&domain.Workspace{}).Select("id,name").Where("id=?", w).First(&x).Error
 	return x, accessError(e)
 }
+func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]domain.AgentFolder, error) {
+	out := []domain.AgentFolder{}
+	q := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name").Where("workspace_id=?", w)
+	if c != uuid.Nil {
+		q = q.Where("id > ?", c)
+	}
+	e := q.Order("id").Limit(n).Find(&out).Error
+	return out, e
+}
 func (r *AgentRepository) Scenes(ctx domain.Context, k domain.AgentKey, c uuid.UUID, n int) ([]domain.AgentScene, error) {
 	out := []domain.AgentScene{}
 	q := r.dbFor(ctx).Model(&domain.Scene{}).Select("id,workspace_id,title,content_version").Where("workspace_id=?", k.WorkspaceID)
