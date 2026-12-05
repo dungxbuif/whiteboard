@@ -1,0 +1,211 @@
+import { expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Pool } from 'pg';
+import { AuditJournal, type AdapterAuditEvent } from '../src/audit.js';
+import { createMcpHTTP } from '../src/server.js';
+
+const LOOPBACK = '127.0.0.1';
+const FIXTURE_START_TIMEOUT = 30_000;
+const FIXTURE_STOP_TIMEOUT = 15_000;
+const TEST_TIMEOUT = 60_000;
+
+type Fixture = {
+  api: string; schema: string;
+  ref: { workspaceId: string; sceneId: string };
+  keys: Record<string, string>; keyIds: Record<string, string>;
+};
+type Folder = { id: string; workspaceId: string; parentId: string | null; name: string };
+type AuditExpectation = {
+  correlation_id: string; key_id: string; principal_id: string;
+  workspace_id: string; requested_workspace_id: string; scene_id: string | null;
+  tool: string; scope: string; outcome: string; failure_class: string;
+};
+
+async function until(check: () => boolean, timeout: number) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for Go agent fixture');
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+
+// WB-MCP-APP-WIDE: real HTTP MCP -> Go authority -> PostgreSQL. Metadata moves
+// do not use the collaboration writer. Seed only the fixture's private schema;
+// leave the shared Go fixture, application code and documentation to integration.
+it('attributes two independent agents moving one scene through folders/root and fences restricted keys', async () => {
+  const databaseURL = process.env.ACCESS_TEST_DATABASE_URL;
+  if (!databaseURL) throw new Error('ACCESS_TEST_DATABASE_URL must point to disposable loopback PostgreSQL');
+  const database = new URL(databaseURL);
+  if (![LOOPBACK, 'localhost'].includes(database.hostname) || !database.pathname.endsWith('_test')) {
+    throw new Error('Refusing non-local/non-test PostgreSQL');
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'wb-app-multiagent-'));
+  const ready = join(dir, 'ready.json');
+  const auditPath = join(dir, 'audit.jsonl');
+  const child = spawn('go', ['test', './internal/repository/postgres', '-run', '^TestAgentLiveFixture$', '-count=1', '-timeout=100s'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+    env: {
+      ...process.env, PATH: `${process.env.PATH ?? ''}:/opt/homebrew/bin:/usr/local/go/bin`,
+      ACCESS_TEST_DATABASE_URL: databaseURL, D3_FIXTURE_READY: ready,
+      D3_COLLAB_URL: `http://${LOOPBACK}:1`,
+    },
+  });
+  let logs = '';
+  let spawnError: Error | undefined;
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  child.on('error', error => { spawnError = error; });
+  let pool: Pool | undefined;
+  let mcp: ReturnType<typeof createMcpHTTP> | undefined;
+  const clients: Client[] = [];
+  try {
+    await until(() => {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Go fixture exited: ${logs}`);
+      return existsSync(ready);
+    }, FIXTURE_START_TIMEOUT);
+    const f = JSON.parse(readFileSync(ready, 'utf8')) as Fixture;
+    expect(f.schema).toMatch(/^access_[a-f0-9]+$/);
+    pool = new Pool({ connectionString: databaseURL, options: `-c search_path=${f.schema},public`, max: 2 });
+    const folderA = randomUUID(), folderB = randomUUID(), unrelatedScene = randomUUID();
+    const foreignWorkspace = randomUUID(), foreignFolder = randomUUID();
+    const owner = (await pool.query('SELECT owner_id FROM workspaces WHERE id=$1', [f.ref.workspaceId])).rows[0].owner_id;
+    await pool.query('INSERT INTO workspaces(id,name,owner_id) VALUES ($1,$2,$3)', [foreignWorkspace, 'Foreign workspace', owner]);
+    for (const [id, workspace, name] of [
+      [folderA, f.ref.workspaceId, 'Agent folder A'],
+      [folderB, f.ref.workspaceId, 'Agent folder B'],
+      [foreignFolder, foreignWorkspace, 'Foreign folder'],
+    ]) {
+      await pool.query('INSERT INTO folders(id,workspace_id,name,path) VALUES ($1,$2,$3,$4)', [id, workspace, name, `/${id}/`]);
+    }
+    await pool.query('INSERT INTO scenes(id,workspace_id,folder_id,title,content) VALUES ($1,$2,$3,$4,$5)', [
+      unrelatedScene, f.ref.workspaceId, folderB, 'Unrelated scene',
+      JSON.stringify({ elements: [{ id: 'untouched', type: 'rectangle', x: 17 }], appState: {}, files: {} }),
+    ]);
+    // The shared fixture issues four real, hash-backed credentials. Give the
+    // first two only discovery/move scopes and the fourth a single-scene target.
+    const moverScopes = ['workspace:read', 'scene:move'];
+    for (const label of ['full', 'write']) {
+      await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
+    }
+    await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(['workspace:read', 'scene:read']), f.keyIds.read]);
+    await pool.query('UPDATE agent_keys SET scopes=$1,scene_ids=$2 WHERE id=$3', [JSON.stringify(moverScopes), JSON.stringify([f.ref.sceneId]), f.keyIds.export]);
+    expect(new Set(Object.values(f.keyIds)).size).toBe(4);
+    expect(new Set(Object.values(f.keys)).size).toBe(4);
+
+    const snapshot = async (sceneId: string) => (await pool!.query('SELECT to_jsonb(s) AS scene FROM scenes s WHERE id=$1', [sceneId])).rows[0].scene;
+    const original = await snapshot(f.ref.sceneId);
+    const unrelated = await snapshot(unrelatedScene);
+    mcp = createMcpHTTP({ apiURL: f.api, allowedOrigins: [], audit: new AuditJournal(auditPath) });
+    await new Promise<void>(resolve => mcp!.listen(0, LOOPBACK, resolve));
+    const endpoint = new URL(`http://${LOOPBACK}:${(mcp.address() as { port: number }).port}/mcp`);
+    const connect = async (label: string) => {
+      const client = new Client({ name: `app-wide-${label}`, version: '1' });
+      clients.push(client);
+      await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
+      const discovery = await client.listTools();
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene']));
+      return client;
+    };
+    const agentA = await connect('full'), agentB = await connect('write');
+    const reader = await connect('read'), targeted = await connect('export');
+    const expectedAudit: AuditExpectation[] = [];
+    const call = async (client: Client, label: string, tool: string, args: Record<string, unknown>, denied?: string) => {
+      const result = await client.callTool({ name: tool, arguments: args });
+      const text = (result.content as { text: string }[])[0].text;
+      expect(result.isError === true, text).toBe(Boolean(denied));
+      if (denied) expect(text).toBe(denied);
+      const correlation = result._meta?.agentCallId;
+      expect(correlation).toMatch(/^[a-f0-9-]{36}$/);
+      expectedAudit.push({
+        correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
+        workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
+        scene_id: (args.sceneId as string | undefined) ?? null, tool,
+        scope: tool === 'list_folders' ? 'workspace:read' : 'scene:move',
+        outcome: denied ? 'denied' : 'success', failure_class: denied ?? '',
+      });
+      return denied ? undefined : JSON.parse(text);
+    };
+    const expectedFolders: Folder[] = [
+      { id: folderA, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder A' },
+      { id: folderB, workspaceId: f.ref.workspaceId, parentId: null, name: 'Agent folder B' },
+    ].sort((a, b) => a.id.localeCompare(b.id));
+    for (const [client, label] of [[agentA, 'full'], [agentB, 'write']] as const) {
+      const first = await call(client, label, 'list_folders', { workspaceId: f.ref.workspaceId, limit: 1 });
+      expect(first.items).toEqual([expectedFolders[0]]);
+      expect(first.nextCursor).toBe(expectedFolders[0].id);
+      const second = await call(client, label, 'list_folders', { workspaceId: f.ref.workspaceId, limit: 1, cursor: first.nextCursor });
+      expect(second.items).toEqual([expectedFolders[1]]);
+      expect(second.nextCursor ?? '').toBe('');
+    }
+    const assertState = async (folderId: string | null) => {
+      const current = await snapshot(f.ref.sceneId);
+      expect(current.folder_id).toBe(folderId);
+      const { folder_id: _folder, updated_at: _time, updated_by: _actor, ...unchanged } = current;
+      const { folder_id: _oldFolder, updated_at: _oldTime, updated_by: _oldActor, ...before } = original;
+      expect(unchanged).toEqual(before);
+      expect(await snapshot(unrelatedScene)).toEqual(unrelated);
+      expect((await pool!.query('SELECT count(*) FROM scenes')).rows[0].count).toBe('2');
+    };
+    for (const [client, label, folderId] of [
+      [agentA, 'full', folderA], [agentB, 'write', folderB],
+      [agentA, 'full', null], [agentB, 'write', folderA], [agentB, 'write', null],
+      [targeted, 'export', folderB], [agentA, 'full', null],
+    ] as const) {
+      expect(await call(client, label, 'move_scene', { ...f.ref, folderId })).toEqual({ ...f.ref, folderId });
+      await assertState(folderId);
+    }
+    const beforeDenied = await snapshot(f.ref.sceneId);
+    expect((await call(reader, 'read', 'list_folders', { workspaceId: f.ref.workspaceId })).items).toEqual(expectedFolders);
+    await call(reader, 'read', 'move_scene', { ...f.ref, folderId: folderB }, 'ACCESS_DENIED');
+    await call(targeted, 'export', 'list_folders', { workspaceId: f.ref.workspaceId }, 'ACCESS_DENIED');
+    await call(targeted, 'export', 'move_scene', { ...f.ref, sceneId: unrelatedScene, folderId: folderA }, 'NOT_FOUND');
+    await call(agentB, 'write', 'list_folders', { workspaceId: foreignWorkspace }, 'ACCESS_DENIED');
+    expect(await snapshot(f.ref.sceneId)).toEqual(beforeDenied);
+    await assertState(null);
+
+    const rows = (await pool.query(`SELECT correlation_id,key_id,principal_id,workspace_id,requested_workspace_id,scene_id,
+      tool,scope,outcome,failure_class FROM agent_operation_audit`)).rows;
+    expect(rows).toHaveLength(expectedAudit.length);
+    expect(rows).toEqual(expect.arrayContaining(expectedAudit));
+    expect(new Set(rows.map(row => row.correlation_id)).size).toBe(expectedAudit.length);
+    const journal = readFileSync(auditPath, 'utf8');
+    const events = journal.trim().split('\n').map(line => JSON.parse(line) as AdapterAuditEvent);
+    expect(events).toHaveLength(expectedAudit.length * 2);
+    for (const expected of expectedAudit) {
+      const pair = events.filter(event => event.correlationId === expected.correlation_id);
+      expect(pair.map(event => event.outcome)).toEqual(['started', expected.outcome]);
+      for (const event of pair) expect(event).toMatchObject({
+        keyId: expected.key_id, principalId: expected.principal_id,
+        workspaceId: expected.requested_workspace_id, sceneId: expected.scene_id,
+        tool: expected.tool, scope: expected.scope, provenance: 'adapter_observed', identitySource: 'prior_verified',
+      });
+      expect(pair[1].failureClass).toBe(expected.failure_class);
+    }
+    for (const key of Object.values(f.keys)) expect(journal).not.toContain(key);
+    expect(journal).not.toContain('Unrelated scene');
+  } finally {
+    try {
+      for (const client of clients) await client.close();
+      if (mcp) await new Promise<void>(resolve => { mcp!.closeAllConnections(); mcp!.close(() => resolve()); });
+      await pool?.end();
+    } finally {
+      writeFileSync(join(dir, 'stop'), 'stop');
+      try {
+        await until(() => child.exitCode !== null || child.signalCode !== null || Boolean(spawnError), FIXTURE_STOP_TIMEOUT);
+      } finally {
+        if (child.exitCode === null && child.signalCode === null && !spawnError) child.kill('SIGKILL');
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+  expect(child.exitCode, logs).toBe(0);
+}, TEST_TIMEOUT);
