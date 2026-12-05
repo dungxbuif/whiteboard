@@ -145,6 +145,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(generatedMigration))
+	presentationMigration, e := os.ReadFile("../../../migrations/000047_agent_presentation_order.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(presentationMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)

@@ -208,6 +208,62 @@ func TestAgentGeneratedBridgeBindsToolKindAndWriteScope(t *testing.T) {
 	}
 }
 
+func TestAgentPresentationOrderCommandScopeAndAudit(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	caps, _ := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	keyFor := func(scope string) domain.Principal {
+		key, err := agents.CreateAgentKey(ctx, owner, []string{scope}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := agents.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write, read := keyFor(domain.ScopeSceneWrite), keyFor(domain.ScopeSceneRead)
+	command := func(op string, ids any) usecase.AgentCommandInput {
+		payload, err := json.Marshal(map[string]any{
+			"workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String(), "requestId": uuid.NewString(), "expectedSequence": "0",
+			"commands": []map[string]any{{"op": op, "frameIds": ids}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return usecase.AgentCommandInput{Tool: "reorder_presentation", MutationBase64: base64.StdEncoding.EncodeToString(payload)}
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("patch", []string{"one"})); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("accepted wrong command kind: %v", err)
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("presentation-order", nil)); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("accepted null frame IDs: %v", err)
+	}
+	if _, err := bridge.Commands(ctx, read, ref, command("presentation-order", []string{"one"})); err == nil {
+		t.Fatal("read key reordered presentation")
+	}
+	if remote.calls != 0 {
+		t.Fatalf("denied commands reached writer: %d", remote.calls)
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("presentation-order", []string{})); err != nil {
+		t.Fatalf("valid empty deck failed: %v", err)
+	}
+	if remote.calls != 1 || remote.operation != "commands" {
+		t.Fatalf("presentation command not forwarded: %d %s", remote.calls, remote.operation)
+	}
+	down, err := os.ReadFile("../../../migrations/000047_agent_presentation_order.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded presentation audit row")
+	}
+}
+
 func TestAgentExportScopeIndependent(t *testing.T) {
 	r, s, a, owner, ref := agentFixture(t)
 	ctx := context.Background()

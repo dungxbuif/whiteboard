@@ -47,7 +47,7 @@ func (b *AgentBridge) grant(ctx domain.Context, p domain.Principal, ref domain.S
 
 type AgentCommandInput struct {
 	MutationBase64 string `json:"mutationBase64" validate:"required"`
-	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements create_chart create_table"`
+	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements create_chart create_table reorder_presentation"`
 }
 
 func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domain.SceneRef, in AgentCommandInput) (json.RawMessage, error) {
@@ -74,6 +74,7 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 				Source          json.RawMessage `json:"source,omitempty"`
 				FrameID         *string         `json:"frameId,omitempty"`
 				ReplaceModified *bool           `json:"replaceModified,omitempty"`
+				FrameIDs        json.RawMessage `json:"frameIds,omitempty"`
 			} `json:"commands"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -81,12 +82,18 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 		if decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF || command.WorkspaceID != ref.WorkspaceID.String() || command.SceneID != ref.SceneID.String() || len(command.Commands) != 1 || command.ExpectedSequence == "" {
 			return nil, domain.ErrAgentInput
 		}
-		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated"}[in.Tool]
+		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated", "reorder_presentation": "presentation-order"}[in.Tool]
 		if command.Commands[0].Op != op {
 			return nil, domain.ErrAgentInput
 		}
 		if (in.Tool == "create_chart" || in.Tool == "create_table") && (command.Commands[0].Kind != strings.TrimPrefix(in.Tool, "create_") || command.Commands[0].ObjectID == "" || len(command.Commands[0].Source) == 0 || len(command.Commands[0].Elements) == 0 || command.Commands[0].ReplaceModified == nil) {
 			return nil, domain.ErrAgentInput
+		}
+		if in.Tool == "reorder_presentation" {
+			var ids []string
+			if len(command.Commands[0].FrameIDs) == 0 || command.Commands[0].FrameIDs[0] != '[' || json.Unmarshal(command.Commands[0].FrameIDs, &ids) != nil || len(ids) > 1000 {
+				return nil, domain.ErrAgentInput
+			}
 		}
 		digest := sha256.Sum256(raw)
 		grant, e := b.grant(ctx, p, ref, domain.ActionSceneCommand, command.RequestID, hex.EncodeToString(digest[:]), command.ExpectedSequence)

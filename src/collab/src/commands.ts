@@ -9,7 +9,7 @@ import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
   const mutation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assertSerializable(mutation);
-  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated')&&mutation.commands.length!==1)throw new Error();
+  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order')&&mutation.commands.length!==1)throw new Error();
   requestID(mutation.requestId);return mutation;
  }catch{throw new CollabError('INVALID_UPDATE','Invalid command envelope',400);}
 }
@@ -31,6 +31,11 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
    if(command.op==='add'){
     if(Object.keys(command).some(k=>!['op','elements'].includes(k))||!Array.isArray(command.elements))throw new Error();
     for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');if(element.type==='frame')seedFrameOrder();const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame')doc.getArray('presentationOrder').push([element.id]);}
+   }else if(command.op==='presentation-order'){
+    if(Object.keys(command).some(k=>!['op','frameIds'].includes(k))||!Array.isArray(command.frameIds)||command.frameIds.length>1000||command.frameIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id)))throw new Error('Invalid presentation order');
+    const live=original.elements.filter(element=>element.type==='frame'&&!element.isDeleted).map(element=>element.id),requested=new Set(command.frameIds);
+    if(requested.size!==command.frameIds.length||requested.size!==live.length||live.some(id=>!requested.has(id)))throw new Error('Presentation order must contain every live frame exactly once');
+    const saved=doc.getArray<string>('presentationOrder');if(saved.length)saved.delete(0,saved.length);if(command.frameIds.length)saved.push(command.frameIds);
    }else if(command.op==='generated'){
     if(Object.keys(command).some(k=>!['op','objectId','kind','source','frameId','elements','replaceModified'].includes(k))||typeof command.objectId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.objectId)||!['chart','table'].includes(command.kind)||!Array.isArray(command.elements)||command.elements.length<1||command.elements.length>1000||typeof command.replaceModified!=='boolean'||command.frameId!==null&&(typeof command.frameId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.frameId)))throw new Error('Invalid generated command');
     if(!command.source||typeof command.source!=='object'||Array.isArray(command.source)||command.source.objectId!==command.objectId||command.source.frameId!==command.frameId)throw new Error('Generated source does not match command');

@@ -394,6 +394,47 @@ test('agent frame append preserves legacy implicit slide order for two fresh bro
   } finally { await Promise.allSettled([client.close(), ...contexts.map(context => context.close())]); }
 });
 
+test('two agents save slide order and two fresh browsers present the same deck', async ({ browser, stack }) => {
+  const base = { angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1,
+    strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,
+    version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false };
+  const ids = ['agent-slide-one', 'agent-slide-two', 'agent-slide-three'];
+  const frame = (id: string, x: number) => ({ ...base, id, type: 'frame', name: id, x, y: 0, width: 400, height: 300 });
+  const scene = await stack.json('/scenes', stack.owner.token, stack.owner.workspaceId, 'POST', {
+    title: 'Agent ordered slides', content: { elements: [frame(ids[0], 0), frame(ids[1], 500)], appState: {}, files: {}, presentationOrder: ids.slice(0, 2) },
+  });
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,
+    stack.owner.token, sceneRef.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = [new Client({ name: 'slide-creator', version: '1' }), new Client({ name: 'slide-orderer', version: '1' })];
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  try {
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const before = await call(clients[0], 'get_scene', sceneRef);
+    const added = await call(clients[0], 'add_elements', {
+      sceneRef, requestId: 'agent-add-third-slide', expectedSequence: before.sequence, elements: [frame(ids[2], 1000)],
+    });
+    const wanted = [ids[2], ids[0], ids[1]];
+    const ordered = await call(clients[1], 'reorder_presentation', {
+      sceneRef, requestId: 'agent-order-deck', expectedSequence: added.receipt.sequence, frameIds: wanted,
+    });
+    expect(ordered.receipt.sequence).toBe(String(BigInt(added.receipt.sequence) + 1n));
+    expect((await call(clients[0], 'get_scene', sceneRef)).content.presentationOrder).toEqual(wanted);
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(pages[0], stack, scene), openScene(pages[1], stack, scene, stack.editor)]);
+    for (const page of pages) {
+      await expect.poll(async () => (await elements(page)).filter((element: any) => wanted.includes(element.id)).length).toBe(3);
+      await page.getByRole('button', { name: 'Present', exact: true }).first().click();
+      const slides = page.getByRole('complementary', { name: 'Slide navigator' }).locator('div > button:first-child');
+      await expect(slides).toHaveCount(3);
+      for (const [index, id] of wanted.entries()) await expect(slides.nth(index)).toContainText(id.slice(0, 8));
+    }
+    expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool IN ('add_elements','reorder_presentation') AND outcome='success'")).rows[0].count).toBe('2');
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
+
 test('concurrent agent writes from one revision commit once each after refresh and retry', async ({ browser, stack }) => {
   const scene = await stack.scene('Concurrent agent submissions');
   const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };

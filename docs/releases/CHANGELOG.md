@@ -19,6 +19,7 @@ shared_fields: [status]
 ## Unreleased
 
 - Native chart/table MCP candidate (2026-12-06): `create_chart` draws nine editable chart forms and `create_table` draws native bound cells. Both use one scoped durable command, preserve source/fingerprints through Yjs, and refuse to overwrite a manually edited mark without explicit override. Go audit migration `000046` and authenticated JSON schema resources accompany the tools. Local diagram-kit 120/120 and MCP→Go→collab three-key tests pass; browser visual/export, capacity and production acceptance remain. [Design](../work/tickets/WB-PLUS-CHART-TABLE/DETAIL_DESIGN.md).
+- Agent saved slide order candidate (2026-12-06): `reorder_presentation` stores a complete live-frame permutation through one scene-write command and exact-sequence receipt. Go audit migration `000047` guards rollback after use; version-2 presentation format guidance documents the tool. Local Go/collab/MCP suites and a two-agent/two-fresh-browser Present flow pass. Live presentation controls, notes/reveals, owner-agent acceptance and production promotion remain. [Proof](../work/verification/2026-12-06-agent-presentation-order.md).
 
 - App-wide MCP candidate (2026-12-05): `list_folders` and `move_scene` expose audited folder navigation/scene placement; pinned Excalidraw CLI 1.3.0 adds `check_layout` for revision-bound diagnostics under `scene:export`. Local Go/MCP and multi-agent tests pass; broader dashboard control and production acceptance remain open. [Verification](../work/verification/2026-12-05-layout-check-integration.md).
 

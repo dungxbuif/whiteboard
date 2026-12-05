@@ -18,16 +18,17 @@ const guides={
   limits:['Only presets returned by list_diagram_types are supported.','compile_mermaid accepts the documented flowchart/sequence subset and does not write the scene.','Each generated diagram is committed through one durable scene mutation; no automatic update of an existing diagram source is provided.'],
  },
  presentation:{
-  version:1,format:'presentation',summary:'Use native frame elements as editable slides in a Whiteboard scene.',
+  version:2,format:'presentation',summary:'Use native frame elements as editable slides and save their presentation order in a Whiteboard scene.',
   workflow:[
    'Read whiteboard://elements/frame and whiteboard://elements/frame-child-example for complete native element fields.',
    'Read the scene sequence with get_scene using scene:read. A write-only key needs the sequence supplied independently.',
    'Call add_elements with a native frame and its children in one batch; give each direct child the frame ID in frameId. Use unique element IDs, requestId and expectedSequence.',
+   'To change the saved slide order, read all live frame IDs and call reorder_presentation with each ID exactly once, the latest scene sequence and a fresh requestId.',
    'After writing, inspect the receipt and reload the scene. On CONFLICT, inspect current content and submit a new requestId; retry uncertain completion with the identical request.',
   ],
-  example:{resource:'whiteboard://elements/frame-child-example',write:{tool:'add_elements',arguments:{sceneRef:{workspaceId:'<workspace UUID>',sceneId:'<scene UUID>'},requestId:'<unique request ID>',expectedSequence:'<current decimal sequence>',elements:'Use complete elements from the frame-child-example resource with fresh IDs'}}},
+  example:{resource:'whiteboard://elements/frame-child-example',write:{tool:'add_elements',arguments:{sceneRef:{workspaceId:'<workspace UUID>',sceneId:'<scene UUID>'},requestId:'<unique request ID>',expectedSequence:'<current decimal sequence>',elements:'Use complete elements from the frame-child-example resource with fresh IDs'}},order:{tool:'reorder_presentation',arguments:{sceneRef:{workspaceId:'<workspace UUID>',sceneId:'<scene UUID>'},requestId:'<new request ID>',expectedSequence:'<latest decimal sequence>',frameIds:['<every live frame ID in desired order>']}}},
   resources:['whiteboard://elements/frame','whiteboard://elements/frame-child-example','whiteboard://elements/text'],
-  limits:['Only type frame appears in the slide navigator; magicframe does not.','New frames append after the currently visible slide order. MCP slide reorder, speaker notes, reveal effects and semantic slide composition are not implemented.','add_elements accepts 1–100 complete native elements under the 1 MiB command limit.'],
+  limits:['Only type frame appears in the slide navigator; magicframe does not.','New frames append after the currently visible slide order. reorder_presentation sets the complete saved order; it does not control a live host or audience. Speaker notes, reveal effects and semantic slide composition are not implemented.','add_elements accepts 1–100 complete native elements under the 1 MiB command limit. reorder_presentation accepts at most 1000 live frame IDs.'],
  },
  freeform:{
   version:1,format:'freeform',summary:'Build and edit native shapes, text, arrows and frames with revision-fenced scene mutations.',

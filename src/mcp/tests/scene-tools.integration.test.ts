@@ -176,6 +176,20 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   expect(replaced.receipt.sequence).toBe('7');
   expect((await call(full,'get_scene',createdRef)).content.generatedObjects['live-chart'].source.series[0].values).toEqual([11,15]);
   expect((await pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool IN ('create_chart','create_table') AND outcome='success'")).rows[0].count).toBe('3');
+  const secondFrame={...frame,id:'agent-frame-2',name:'Second slide',x:450};
+  const second=await call(full,'add_elements',{sceneRef:createdRef,elements:[secondFrame],requestId:'add-second-slide',expectedSequence:'7'});
+  expect(second.receipt.sequence).toBe('8');
+  const slideOrder={sceneRef:createdRef,frameIds:['agent-frame-2','agent-frame'],requestId:'order-slides',expectedSequence:'8'};
+  const ordered=await call(write,'reorder_presentation',slideOrder);
+  expect(ordered.receipt.sequence).toBe('9');
+  expect((await call(full,'get_scene',createdRef)).content.presentationOrder).toEqual(slideOrder.frameIds);
+  expect(await call(write,'reorder_presentation',slideOrder)).toEqual(ordered);
+  await expect(call(write,'reorder_presentation',{...slideOrder,frameIds:['agent-frame','agent-frame-2']})).rejects.toThrow('REQUEST_ID_REUSED');
+  await expect(call(write,'reorder_presentation',{...slideOrder,requestId:'missing-slide',expectedSequence:'9',frameIds:['agent-frame']})).rejects.toThrow('INVALID_UPDATE');
+  await expect(call(write,'reorder_presentation',{...slideOrder,requestId:'duplicate-slide',expectedSequence:'9',frameIds:['agent-frame','agent-frame']})).rejects.toThrow();
+  await expect(call(write,'reorder_presentation',{...slideOrder,requestId:'stale-order'})).rejects.toThrow('CONFLICT');
+  expect((await pool.query("SELECT scope FROM agent_operation_audit WHERE tool='reorder_presentation' AND outcome='success' LIMIT 1")).rows[0].scope).toBe('scene:write');
+  expect(readFileSync(join(dir,'audit.jsonl'),'utf8')).toContain('reorder_presentation');
   const adapterAddRows=readFileSync(join(dir,'audit.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.tool==='add_elements');
   expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='success')).toBe(true);
   expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='invalid'&&row.failureClass==='INVALID_INPUT')).toBe(true);
@@ -183,6 +197,7 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   // A second key cannot claim the first key's receipt; revoked keys cannot replay.
   await expect(call(full,'generate_diagram',args)).rejects.toThrow('REQUEST_ID_REUSED');
   await pool.query('UPDATE agent_keys SET revoked_at=now() WHERE id=$1',[f.keyIds.write]);await expect(call(write,'generate_diagram',args)).rejects.toThrow();
+  await expect(call(write,'reorder_presentation',{...slideOrder,requestId:'revoked-order',expectedSequence:'9'})).rejects.toThrow();
   // All new private reads require ingress authentication and fresh bound authority.
   for(const operation of ['projection','activity','export-projection']){
    const response=await fetch(runtime.internalURL+`/internal/scenes/${f.ref.sceneId}/${operation}`,{method:'POST',headers:{authorization:'Bearer wrong','content-type':'application/json'},body:'{}'});expect(response.status).toBe(401);
