@@ -40,3 +40,11 @@ No new ADR is expected because this merge introduces no new decision. UAT of the
 The merge changed the already-approved MCP tool, audit constraint, shared writer and agent guides on top of the active GitLab release baseline. Internal backlog, validation and context retain both the GitOps release record and the MCP candidate state. Public human and agent-readable MCP Markdown describes the valid bound-text ordering constraint. The release scripts and pipeline were not changed. No ERD or new ADR is needed: migration `000030` only extends an existing audit check constraint, and the MCP decision is already recorded in ADR 0011.
 
 These are local checks. A protected `prod-<semver>` source tag, owner-supplied external agent, production-origin canary and the separate bound-text, dependency and command-boundary decisions remain open. The integrated branch is for review; no default branch, production tag or VM100 service was changed.
+
+## Draft merge request review gate
+
+- Review the `add_elements` public tool/schema resources, migration `000030`, Go/adapter audit and frame-order writer diff against the approved design.
+- Keep this MR draft until the accepted text-before-container reload failure is resolved and regression-tested. The current public guide documents the temporary ordering constraint.
+- Decide and verify the separate dependency and direct-command boundary work before a production release. The scratch dependency lockfile is not included here.
+- Run the owner-provided external agent and production-origin canary against the exact protected-tag release candidate. A local browser suite does not substitute for these checks.
+- Promote only through the established `main` → protected `prod-<semver>` tag → Mac build runner → `homelab-ops/main` digest → VM100 deploy contract. This branch creates no release tag.
