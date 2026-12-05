@@ -12,6 +12,7 @@ Self-hosted workspaces and editable Excalidraw scenes.
 - [Live presentations](docs/live-presentation.md): waiting-room isolation, existing-socket controls, revision rules, audience reactions and viewport lock.
 - [Workspace invitations](docs/collaboration.md): locally verified release-candidate invitation API, roles, registration, credential-attempt 429/Retry-After handling and replacement-scene recovery limits.
 - [Diagram catalog](docs/diagram-catalog.md): native presets and supported input schemas.
+- [Embedded figure planning API](docs/ai-figure-plan.md): authenticated prompt contract, four native presets, preview and explicit editor apply.
 - [Version history](docs/version-history.md): immutable checkpoint API, authorization, retry semantics and limits.
 - [Comments and notifications](docs/comments-and-notifications.md): anchored threads, guest policy, moderation, pagination, inbox routes and current-authority rules.
 - [Activity](docs/activity.md): authorized workspace/scene event pages, opaque cursors, retained boundary and privacy rules.

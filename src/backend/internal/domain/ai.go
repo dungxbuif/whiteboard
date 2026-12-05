@@ -3,9 +3,10 @@ package domain
 import "encoding/json"
 
 const (
-	AIKindChat    = "chat"
-	AIKindDiagram = "diagram"
-	AIKindCode    = "code"
+	AIKindChat       = "chat"
+	AIKindDiagram    = "diagram"
+	AIKindCode       = "code"
+	AIKindFigurePlan = "figure-plan"
 )
 
 type AIRequest struct {
@@ -28,4 +29,5 @@ type AIUsecase interface {
 	Chat(ctx Context, request AIRequest) (*AIResponse, error)
 	GenerateDiagram(ctx Context, request AIRequest) (*AIResponse, error)
 	ToCode(ctx Context, request AIRequest) (*AIResponse, error)
+	PlanFigure(ctx Context, request AIRequest) (*AIResponse, error)
 }

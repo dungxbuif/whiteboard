@@ -3,7 +3,8 @@ import { create } from "zustand";
 import api from "@/lib/api";
 import type { SceneContent } from "@/store/scene-store";
 
-type AIKind = "chat" | "diagram" | "code";
+type AIKind = "chat" | "diagram" | "code" | "figure-plan";
+export type FigurePreview = { preset: string; scene: SceneContent };
 
 interface AIState {
   isLoading: boolean;
@@ -12,6 +13,7 @@ interface AIState {
   runChat: (prompt: string, imageDataUrl?: string) => Promise<void>;
   generateDiagram: (prompt: string, imageDataUrl?: string) => Promise<SceneContent | null>;
   toCode: (prompt: string, scene: SceneContent) => Promise<void>;
+  planFigure: (prompt: string) => Promise<FigurePreview | null>;
   reset: () => void;
 }
 
@@ -48,6 +50,25 @@ const useAIStore = create<AIState>((set) => ({
     } catch (error) {
       set({ error: "Code generation failed. Check the server configuration.", isLoading: false });
       throw error;
+    }
+  },
+  planFigure: async (prompt) => {
+    set({ isLoading: true, error: null, result: null });
+    try {
+      const response = await api.post("/ai/plan-figure", { prompt });
+      const { compileDiagram, validateDiagram } = await import("@collab/diagram-kit");
+      const content = response.data?.content;
+      if (response.data?.kind !== "figure-plan" || !content || typeof content !== "object") throw new Error("Invalid figure plan");
+      const plan = { preset: content.preset, data: content.data, instanceId: crypto.randomUUID(), schemaVersion: 1, theme: "sketch", direction: "LR" };
+      const validation = validateDiagram(plan);
+      if (!validation.valid) throw new Error(validation.errors.map((item) => item.message).join("; "));
+      const compiled = await compileDiagram(plan);
+      const preview = { preset: content.preset as string, scene: { elements: compiled.elements, appState: {}, files: {} } };
+      set({ result: response.data, isLoading: false });
+      return preview;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : "Figure planning failed.", isLoading: false });
+      return null;
     }
   },
   reset: () => set({ isLoading: false, error: null, result: null }),

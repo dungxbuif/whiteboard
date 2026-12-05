@@ -86,6 +86,8 @@ The diagram package exposes19typed native presets with deterministic layout and 
 
 The unreleased native-figure candidate adds four typed layouts to that same package and browser renderer. It adds no new service, database table, credential or export path. [Design](../work/tickets/WB-NATIVE-FIGURES/DETAIL_DESIGN.md).
 
+The embedded figure assistant asks the server-side AI provider for typed `preset`/`data`, loads the same diagram-kit compiler in the editor on demand, and applies only after a signed-in editor confirms. External MCP remains a separate scoped agent transport that writes through the same collaboration scene path. Its present catalog does not control every dashboard action; see the [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+
 SVG, PNG and Excalidraw JSON export use the current authorized durable projection. Native rendering uses pinned fonts/licenses and isolated Chromium processes, with parent-owned startup/termination and temporary-directory cleanup. Authenticated cached artifacts recheck current export permission. See [MCP guide](../user/agents.md), [catalog](../user/diagram-catalog.md) and the public Markdown surfaces under `src/frontend/public/docs/`.
 
 ## Deployment and recovery

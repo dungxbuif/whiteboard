@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@collab/contracts": "0.1.0",
+    "@collab/diagram-kit": "0.1.0",
     "@excalidraw/excalidraw": "0.18.1",
     "@radix-ui/react-dialog": "1.1.15",
     "@radix-ui/react-dropdown-menu": "2.1.16",

@@ -19,6 +19,8 @@ Presets: flowchart, sequence, architecture, deployment, infrastructure, c4-conte
 
 The native-figure release candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` (23 presets total). These explain a comparison, a numeric limit, a shrinking quantity, or reinforcing/balancing relationships. They generate ordinary editable Excalidraw shapes and arrows; the owner can rearrange them after insertion. This is inspired by [drawing-excalidraw-figures](https://github.com/nv-minh/drawing-excalidraw-figures), an independent MIT-licensed skill. It does not install that project's Python renderer.
 
+In the editor, open **AI assistant**, describe the figure, and select **Plan figure**. Review the chosen preset and element count, then choose **Apply to board**. If the board changes while the plan is being prepared, plan again before applying. The agent uses the configured server-side AI provider; it never needs an MCP key in the browser. This embedded workflow and the external MCP catalog compile the same four native presets. The plan action requires edit access.
+
 For example, this chart puts 52 and 104 requests against a real limit of 80:
 
 ```json

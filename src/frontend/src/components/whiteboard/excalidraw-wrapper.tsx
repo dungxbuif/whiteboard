@@ -294,6 +294,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
   const retry = () => { setUploadError(''); transport.retry(); void retryUploads(); };
   const togglePresentation = () => { if (isPresenting) exit(); else enter(); };
   const applyDiagram = (generated: StoreSceneContent) => {
+    if (!canEdit) return;
     if (state.status === 'legacy') {
       const desired = { ...renderedContent, elements: [...renderedContent.elements, ...generated.elements] } as SceneContent;
       void offlineStore.saveDraft(legacyScope, desired).then(() => {
@@ -338,7 +339,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
       {collab.livePresentation && liveState.status === 'audience' ? <AudienceView elements={renderedContent.elements} live={collab.livePresentation} onFocusFrame={frame => api?.scrollToContent(frame as never,{fitToViewport:true,viewportZoomFactor:0.8,animate:true,duration:300})} /> : null}
       {collab.livePresentation && liveState.status === 'host' ? <AudienceView elements={renderedContent.elements} live={collab.livePresentation} onFocusFrame={frame => api?.scrollToContent(frame as never,{fitToViewport:true,viewportZoomFactor:0.8,animate:true,duration:300})} showControls={false} /> : null}
       {isPresentationGuest ? <div className="pointer-events-auto absolute left-3 top-3 z-30 max-w-[calc(100vw-1.5rem)]"><CollaborationToolbar /></div> : null}
-      <ScenePanel id="ai" title="AI assistant"><AICommandPanel embedded scene={renderedContent} onApplyDiagram={applyDiagram} /></ScenePanel>
+      <ScenePanel id="ai" title="AI assistant"><AICommandPanel embedded scene={renderedContent} canEdit={canEdit} onApplyDiagram={applyDiagram} /></ScenePanel>
       {!isPresentationGuest ? <ScenePanel id="comments" title="Comments"><CommentPanel anchor={commentAnchor} initialThreadId={initialThreadId} onThreadsChange={setCommentThreads} principal={collab.principal.current.kind === 'public' ? { kind: 'public', id: collab.principal.current.id, token: collab.principal.current.session.token } : { kind: 'user', id: collab.principal.current.id, owner: workspaceRole === 'owner', canResolve: canEdit }} registerRefetch={collab.registerFeatureRefetch} sceneRef={sceneRef} /></ScenePanel> : null}
       {collab.principal.current.kind === 'user' ? <ScenePanel id="activity" title="Activity"><ActivityPanel registerRefetch={collab.registerFeatureRefetch} sceneId={sceneRef.sceneId} workspaceId={sceneRef.workspaceId} /></ScenePanel> : null}
       {collab.principal.current.kind === 'user' && state.status !== 'legacy' ? <ScenePanel id="history" title="Version history"><HistoryPanel canRestore={canEdit} currentSequence={state.sequence ?? '0'} onRestored={result => { transport.noteCommittedSequence(result.sequence); undo.clear(); api?.history.clear(); void collab.refreshFeatures(); }} registerRefetch={collab.registerFeatureRefetch} sceneRef={sceneRef} /></ScenePanel> : null}

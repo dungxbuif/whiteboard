@@ -64,6 +64,53 @@ func (u *aiUsecase) ToCode(ctx domain.Context, request domain.AIRequest) (*domai
 	return &domain.AIResponse{Kind: domain.AIKindCode, Content: stripCodeFence(text), Model: u.reasoningModel}, nil
 }
 
+func (u *aiUsecase) PlanFigure(ctx domain.Context, request domain.AIRequest) (*domain.AIResponse, error) {
+	userPrompt, err := cleanPrompt(request.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	prompt := `Return only a JSON object with keys "preset" and "data". Choose exactly one preset and use its fields:
+matrix-2x2: {"xAxis":"Effort →","yAxis":"Impact ↑","cells":[{"id":"a","label":"top left"},{"id":"b","label":"top right"},{"id":"c","label":"bottom left"},{"id":"d","label":"bottom right"}]}. Exactly four cells, row order.
+threshold: {"title":"Capacity","max":100,"limit":80,"bars":[{"id":"a","label":"A","value":50},{"id":"b","label":"B","value":90}]}. Nonnegative values <= max.
+funnel: {"stages":[{"id":"a","label":"Start","value":100},{"id":"b","label":"Finish","value":30}]}. Two to ten positive nonincreasing stages.
+causal-loop: {"variables":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],"links":[{"id":"ab","from":"a","to":"b","polarity":"+"},{"id":"bc","from":"b","to":"c","polarity":"+"},{"id":"ca","from":"c","to":"a","polarity":"-"}]}. Three to eight variables, directed cycle, signed links.
+Use only facts and numbers in the user's request. Keep labels short. Do not invent measurements. User request: ` + userPrompt
+	text, err := u.repo.Generate(ctx, prompt, "", u.fastModel)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := parseFigurePlan(text)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.AIResponse{Kind: domain.AIKindFigurePlan, Content: plan, Model: u.fastModel}, nil
+}
+
+func parseFigurePlan(value string) (map[string]any, error) {
+	value = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(value), "```json"), "```"))
+	value = strings.TrimSpace(strings.TrimPrefix(value, "```"))
+	if len(value) > 50000 {
+		return nil, fmt.Errorf("figure plan exceeds 50000 bytes")
+	}
+	var plan map[string]any
+	if err := json.Unmarshal([]byte(value), &plan); err != nil {
+		return nil, fmt.Errorf("invalid figure plan JSON: %w", err)
+	}
+	if len(plan) != 2 {
+		return nil, fmt.Errorf("figure plan requires only preset and data")
+	}
+	preset, _ := plan["preset"].(string)
+	switch preset {
+	case "matrix-2x2", "threshold", "funnel", "causal-loop":
+	default:
+		return nil, fmt.Errorf("unsupported figure preset")
+	}
+	if _, ok := plan["data"].(map[string]any); !ok {
+		return nil, fmt.Errorf("figure data must be an object")
+	}
+	return plan, nil
+}
+
 func cleanPrompt(prompt string) (string, error) {
 	value := strings.TrimSpace(prompt)
 	if value == "" {

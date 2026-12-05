@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Embedded figure assistant candidate (2026-12-05): editors can ask the AI panel for a matrix, threshold, funnel or causal loop, review the typed plan and apply native elements to the board. Stale previews disable Apply. Server-side AI configuration remains required. Local tests/build pass; no production release or live provider acceptance yet. [Guide](../user/diagram-catalog.md) · [proof](../work/verification/2026-12-05-embedded-figure-agent.md).
+
 - Native explanatory figure candidate (2026-12-05): MCP's existing diagram tools now discover and generate editable matrix 2×2, threshold, funnel and causal-loop figures from bounded typed data. A dry run previews native elements; a scoped write uses the durable scene command. Local compiler, pinned browser and live Go/Node/PostgreSQL tests pass. [Catalog](../user/diagram-catalog.md) · [verification](../work/verification/2026-12-05-native-explanatory-figures.md). Production release remains pending.
 
 - Whiteboard MCP release candidate (2026-12-05): `add_elements` adds complete native shapes and frames through the scoped durable writer. Authenticated per-type JSON schemas and a frame-child example guide agents. Agent-created `frame` slides preserve older implicit order and append atomically; Go audit migration `000030` retains the new operation history, and both Go and adapter audit classify the tool. Local MCP/Go/Node/browser tests pass; production deployment remains pending.
