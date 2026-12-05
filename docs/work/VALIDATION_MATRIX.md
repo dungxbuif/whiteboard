@@ -13,7 +13,7 @@ ai_fields:
 shared_fields:
   - matrix_rows
   - validation_status
-updated: 2026-11-19
+updated: 2026-12-05
 ---
 
 # Validation Matrix
@@ -53,6 +53,10 @@ Policy lives in `docs/standards/VALIDATION.md`. This matrix is runtime project s
 | Requirement | Phase | Ticket/Bug | Contract/Behavior | Unit | Integration | E2E | UAT | Platform/Manual | Docs Review | Status | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Release operations | Homelab | DEVTOOL-GITOPS | Protected exact-main tag, Swarm deployment, data preservation and runtime verification | yes | yes | yes | — | yes | yes | implemented | [Production release](../releases/2026-11-19-whiteboard-gitops.md) |
+| Owner Whiteboard MCP | Collaboration v2 | WB-MCP-ADD-ELEMENTS | Scoped agents add complete native elements and frames with exact sequence, immutable replay, Go/adapter audit and saved slide order | yes | yes | GitLab-main integration: local multi-agent 7/7 plus authorized-asset image 1/1 across two-agent/two-browser reload cases; valid bound-text order only; baseline Linux/amd64 images build and import; raw HTTP two-key discovery | pending | production pending | yes | in_progress | [Design](tickets/WB-MCP-ADD-ELEMENTS/DETAIL_DESIGN.md), [GitLab-main integration proof](verification/2026-12-05-mcp-main-integration.md), [MCP proof, review and image smoke](verification/2026-12-05-mcp-add-elements.md), [two stdio agents](verification/2026-12-05-two-stdio-agents.md), [raw HTTP proof](verification/2026-12-05-raw-http-client.md), [owner-origin canary plan](verification/2026-12-05-add-elements-external-agent-canary.md) |
+| MCP dependency review | Collaboration v2 | WB-MCP-DEPENDENCIES | Disposition npm advisory inventory for shipped runtime before promotion | no | scratch zero-audit and npm-ci proof only | Linux images/full regression pending | no | production pending | yes | design pending approval | [Dependency design](tickets/WB-MCP-DEPENDENCIES/DETAIL_DESIGN.md), [scratch evidence](verification/2026-12-05-mcp-dependency-audit.md) |
+| MCP command boundary | Collaboration v2 | WB-MCP-COMMAND-BOUNDARY | Decide authoritative add-element limit and Go tool-audit provenance for direct agent REST calls | isolated Node 101-element check | Go route static plus five inconclusive real-stack attempts (101→503, 1→400; zero durable mutations) | full dummy-key Go/Node proof unverified | pending | production pending | yes | ticket blocked for diagnostic review and owner decision | [Source, isolated Node check and direct-route attempt](verification/2026-12-05-mcp-command-boundary-review.md), [design options](tickets/WB-MCP-COMMAND-BOUNDARY/DETAIL_DESIGN.md) |
+| MCP bound text order | Collaboration v2 | WB-MCP-BOUND-ELEMENT-ORDER | Prevent accepted native text-before-container batches from breaking Excalidraw on browser reload | two real-stack red reloads | valid-order two-browser green 1/1 | shared-writer regression pending | pending | production pending | yes | design pending approval | [Finding and design](tickets/WB-MCP-BOUND-ELEMENT-ORDER/DETAIL_DESIGN.md), [real-stack evidence](verification/2026-12-05-mcp-add-elements.md) |
 | REQ-01 | 1 | EXC-001 | Go Backend Scaffold | yes | yes | no | no | no | no | implemented | [EXC-001](tickets/phase-01/EXC-001/EXC-001-go-backend-scaffold.md) |
 | REQ-01 | 1 | EXC-002 | Frontend Scaffold Vite+React | yes | no | no | no | no | no | implemented | [EXC-002](tickets/phase-01/EXC-002/EXC-002-frontend-scaffold-vite-react.md) |
 | REQ-02 | 1 | EXC-003 | DB Migrations & Multi-tenant Schema | yes | yes | no | no | no | yes | implemented | Migration assertions and `go test ./...` pass. |

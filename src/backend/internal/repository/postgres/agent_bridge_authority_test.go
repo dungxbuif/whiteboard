@@ -4,10 +4,72 @@ import (
 	"context"
 	"devtool/internal/domain"
 	"devtool/internal/usecase"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 )
+
+type recordingAgentCollab struct{ calls int }
+
+func (remote *recordingAgentCollab) Call(domain.Context, string, domain.SceneRef, map[string]any, int64) (json.RawMessage, error) {
+	remote.calls++
+	return json.RawMessage(`{"requestId":"bridge-test","sequence":"1","stateVector":""}`), nil
+}
+
+func TestAgentAddElementsBridgeRejectsWrongOpAndReadOnlyKey(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	rooms, err := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	principal := func(scope string) domain.Principal {
+		key, e := agents.CreateAgentKey(ctx, owner, []string{scope}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		p, e := agents.AuthenticateAgent(ctx, key.Key)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	write, read := principal(domain.ScopeSceneWrite), principal(domain.ScopeSceneRead)
+	command := func(op, requestID string) usecase.AgentCommandInput {
+		payload, e := json.Marshal(map[string]any{
+			"workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String(),
+			"requestId": requestID, "expectedSequence": "0",
+			"commands": []map[string]any{{"op": op, "elements": []any{}}},
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return usecase.AgentCommandInput{Tool: "add_elements", MutationBase64: base64.StdEncoding.EncodeToString(payload)}
+	}
+	if _, err = bridge.Commands(ctx, write, ref, command("patch", "wrong-op")); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("add_elements accepted patch op: %v", err)
+	}
+	if _, err = bridge.Commands(ctx, read, ref, command("add", "read-only")); err == nil {
+		t.Fatal("read-only key accepted add_elements")
+	}
+	if remote.calls != 0 {
+		t.Fatalf("denied commands reached collaboration writer %d times", remote.calls)
+	}
+	if _, err = bridge.Commands(ctx, write, ref, command("add", "valid-add")); err != nil {
+		t.Fatalf("valid add did not reach collaboration writer: %v", err)
+	}
+	if remote.calls != 1 {
+		t.Fatalf("valid add reached collaboration writer %d times", remote.calls)
+	}
+}
 
 func TestAgentExportScopeIndependent(t *testing.T) {
 	r, s, a, owner, ref := agentFixture(t)

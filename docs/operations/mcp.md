@@ -1,8 +1,11 @@
 # MCP rendering operations
 
-D4 is implemented and deployed on VM100. Public MCP authentication, discovery,
-workspace/scene reads and revoked-key rejection pass; native production
-write/export remains a final release canary. See the
+Release candidate `add_elements` adds a Go audit value through migration `000030`; deploy the additive constraint before the API/MCP adapter. The down migration refuses to proceed after any `add_elements` audit event, so application rollback must retain the expanded constraint and audit rows. The Node writer preserves older implicit frame order before appending newly added `frame` IDs in the same command transaction. Verify agent-created frame order and `add_elements` attribution in both Go and adapter audits after restart before production promotion.
+
+D4 is implemented and deployed on VM100. The 2026-10-19 public HTTPS release
+checklist records MCP authentication, discovery, read/write/export and
+revoked-key denial passing for that baseline. Owner-supplied external-agent
+acceptance and proposed new tools remain open. See the
 [Collaboration v2 programme](../superpowers/plans/2026-10-16-collaboration-v2.md).
 
 ## Personal agent endpoint
