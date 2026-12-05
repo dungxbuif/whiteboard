@@ -70,6 +70,29 @@ type AgentFolderCreateReceiptRepository interface {
 	FindFolderCreateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (AgentFolderCreateReceipt, bool, error)
 	SaveFolderCreateReceipt(Context, AgentFolderCreateReceipt) error
 }
+type AgentTrashedFolder struct {
+	ID               uuid.UUID  `json:"id"`
+	WorkspaceID      uuid.UUID  `json:"workspaceId"`
+	ParentID         *uuid.UUID `json:"parentId"`
+	Name             string     `json:"name"`
+	DeletedAt        *time.Time `json:"deletedAt"`
+	RestoreSupported bool       `json:"restoreSupported"`
+}
+type AgentFolderLifecycle struct {
+	ID               uuid.UUID
+	WorkspaceID      uuid.UUID
+	DeletedAt        *time.Time
+	RestoreSupported bool
+}
+type AgentFolderTrashStatus struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Trashed     bool      `json:"trashed"`
+}
+type AgentFolderLifecycleRepository interface {
+	TrashedFolders(Context, uuid.UUID, uuid.UUID, int) ([]AgentTrashedFolder, error)
+	LifecycleFolder(Context, uuid.UUID, uuid.UUID) (AgentFolderLifecycle, error)
+}
 type AgentSceneLocation struct {
 	SceneID     uuid.UUID  `json:"sceneId"`
 	WorkspaceID uuid.UUID  `json:"workspaceId"`

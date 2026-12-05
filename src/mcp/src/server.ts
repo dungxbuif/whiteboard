@@ -25,6 +25,9 @@ const schemas = {
   rename_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid(),name:z.string().trim().min(1).refine(value=>[...value].length<=100)}).strict(),
   move_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid(),parentId:z.uuid().nullable()}).strict(),
   set_folder_star: z.object({workspaceId:z.uuid(),folderId:z.uuid(),isStarred:z.boolean()}).strict(),
+  list_trashed_folders: workspace,
+  trash_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid()}).strict(),
+  restore_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid()}).strict(),
   list_scenes: workspace,
   search_scenes: z.object({workspaceId: z.uuid(), query: z.string().trim().min(1).refine(value=>[...value].length<=100), ...page}).strict(),
   list_trashed_scenes: workspace,
@@ -43,6 +46,9 @@ const descriptions = {
   rename_folder: 'Set a folder name. Requires folder:manage, workspace-wide key and current workspace owner authority.',
   move_folder: 'Set a folder parent, or null for workspace root. Requires folder:manage and current workspace owner authority.',
   set_folder_star: 'Set a folder starred state. Requires folder:manage and current workspace owner authority.',
+  list_trashed_folders: 'List trashed folder metadata and whether agent restore is supported. Requires folder:manage and current workspace owner authority.',
+  trash_folder: 'Trash a folder subtree and its active scenes. Requires folder:manage and current workspace owner authority.',
+  restore_folder: 'Restore only rows trashed by the selected folder cascade. Requires folder:manage; legacy trash needs human review.',
   list_scenes: 'List scene metadata in an allowed workspace. Requires scene:read.',
   search_scenes: 'Search scene titles as literal case-insensitive text. Returns paged metadata only; requires scene:read.',
   list_trashed_scenes: 'List soft-deleted scenes visible to a scene:trash key whose owner is still workspace owner.',
@@ -59,7 +65,7 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['create_scene','create_folder','rename_folder','move_folder','set_folder_star','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene',
+    readOnlyHint: !['create_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='trash_scene'||name==='trash_folder',
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -110,6 +116,22 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'set_folder_star': {
             const a=schemas.set_folder_star.parse(args);
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders/${a.folderId}/star`,'PUT',{isStarred:a.isStarred});
+            break;
+          }
+          case 'list_trashed_folders': {
+            const a=schemas.list_trashed_folders.parse(args);
+            const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/trashed-folders?${query}`);
+            break;
+          }
+          case 'trash_folder': {
+            const a=schemas.trash_folder.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders/${a.folderId}/trash`,'POST');
+            break;
+          }
+          case 'restore_folder': {
+            const a=schemas.restore_folder.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/folders/${a.folderId}/restore`,'POST');
             break;
           }
           case 'list_scenes': {

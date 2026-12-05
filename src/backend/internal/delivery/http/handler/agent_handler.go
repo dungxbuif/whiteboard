@@ -205,6 +205,24 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/trashed-folders", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.WorkspaceID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		cursor, limit, err := agentPageInput(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		out, err := h.agents.ListTrashedFolders(r.Context(), agentPrincipal(r), ref.WorkspaceID, cursor, limit)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Post("/workspaces/{workspaceId}/folders", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil || ref.WorkspaceID == uuid.Nil {
@@ -239,6 +257,32 @@ func (h *AgentHandler) Routes() http.Handler {
 			return
 		}
 		writeJSONResponse(w, 201, out)
+	})
+	r.Post("/workspaces/{workspaceId}/folders/{folderId}/trash", func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, folderID, err := agentFolderRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		out, err := h.agents.TrashFolder(r.Context(), agentPrincipal(r), workspaceID, folderID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Post("/workspaces/{workspaceId}/folders/{folderId}/restore", func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, folderID, err := agentFolderRef(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		out, err := h.agents.RestoreFolder(r.Context(), agentPrincipal(r), workspaceID, folderID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
 	})
 	r.Put("/workspaces/{workspaceId}/folders/{folderId}/name", func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, folderID, err := agentFolderRef(r)

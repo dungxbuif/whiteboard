@@ -265,6 +265,11 @@ test('two agents manage folders and two fresh dashboards load the same tree', as
     const created=await call(clients[1],'create_folder',createArgs);
     expect(created).toMatchObject({name:'Created by second agent',parentId:childId});
     expect((await call(clients[1],'create_folder',createArgs)).id).toBe(created.id);
+    expect(await call(clients[0],'trash_folder',{workspaceId,folderId:created.id})).toMatchObject({id:created.id,trashed:true});
+    expect((await call(clients[1],'list_trashed_folders',{workspaceId})).items).toEqual([
+      expect.objectContaining({id:created.id,restoreSupported:true}),
+    ]);
+    expect(await call(clients[1],'restore_folder',{workspaceId,folderId:created.id})).toMatchObject({id:created.id,trashed:false});
     contexts.push(await browser.newContext(),await browser.newContext());
     const pages=await Promise.all(contexts.map(context=>context.newPage()));
     await Promise.all([login(pages[0],stack),login(pages[1],stack,stack.editor)]);

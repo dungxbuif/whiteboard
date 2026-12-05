@@ -19,6 +19,13 @@ name (1–100 characters), and select a parent folder or the root. A folder cann
 move into itself, a descendant, or a location beyond the nesting depth limit.
 Its subfolders move with it.
 
+Moving a folder to Trash also moves its active scenes, including scenes directly
+inside that folder. Restoring a newly trashed folder restores only the folders
+and scenes moved by that folder action. A scene you had trashed separately stays
+in Trash, including if a child folder was restored and trashed again later.
+Older trashed folders keep their previous restore behavior; review their
+contents before restoring them.
+
 Owners and editors with scene edit access can use a scene's menu to **Move** it
 to a folder or **Duplicate** it with a new name and destination. The copy opens
 as a new scene with the latest durable drawing, including acknowledged

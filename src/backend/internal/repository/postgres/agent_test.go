@@ -96,6 +96,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(folderCreateMigration))
+	folderLifecycleMigration, e := os.ReadFile("../../../migrations/000040_agent_folder_lifecycle.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(folderLifecycleMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -828,6 +833,134 @@ func TestAgentCreateFolderReceipt(t *testing.T) {
 	}
 	if len(audits) < 6 {
 		t.Fatalf("missing operation audit: %v", audits)
+	}
+}
+func TestAgentFolderTrashProvenance(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	folders := usecase.NewFolderUsecase(NewFolderRepository(r.db))
+	root, err := folders.Create(ctx, ref.WorkspaceID, owner, "Trash root", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := folders.Create(ctx, ref.WorkspaceID, owner, "Trash child", &root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, prior, pending := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{active, prior, pending} {
+		mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,folder_id,title,pending_duplicate) VALUES (?,?,?,?,?)", id, ref.WorkspaceID, child.ID, id.String(), id == pending)
+	}
+	mustExec(t, r.db, "UPDATE scenes SET deleted_at=? WHERE id IN (?,?)", time.Now().Add(-time.Hour), prior, pending)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeFolderManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.TrashFolder(ctx, p, ref.WorkspaceID, root.ID); err != nil || !out.Trashed {
+		t.Fatalf("trash: %+v %v", out, err)
+	}
+	if out, err := s.TrashFolder(ctx, p, ref.WorkspaceID, root.ID); err != nil || !out.Trashed {
+		t.Fatalf("repeat trash: %+v %v", out, err)
+	}
+	page, err := s.ListTrashedFolders(ctx, p, ref.WorkspaceID, "", 50)
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("trash list: %+v %v", page, err)
+	}
+	for _, item := range page.Items {
+		if !item.RestoreSupported {
+			t.Fatalf("new cascade marked legacy: %+v", item)
+		}
+	}
+	readKey, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := s.AuthenticateAgent(ctx, readKey.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListTrashedFolders(ctx, reader, ref.WorkspaceID, "", 50); err != domain.ErrAccessDenied {
+		t.Fatalf("missing lifecycle scope: %v", err)
+	}
+	if err := r.db.Exec("UPDATE folders SET deleted_at=NULL WHERE id=?", root.ID).Error; err == nil {
+		t.Fatal("old restore path bypassed folder provenance guard")
+	}
+	down, err := os.ReadFile("../../../migrations/000040_agent_folder_lifecycle.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("down migration discarded folder provenance")
+	}
+	if out, err := s.RestoreFolder(ctx, p, ref.WorkspaceID, child.ID); err != nil || out.Trashed {
+		t.Fatalf("child restore: %+v %v", out, err)
+	}
+	if out, err := s.TrashFolder(ctx, p, ref.WorkspaceID, child.ID); err != nil || !out.Trashed {
+		t.Fatalf("child retrash: %+v %v", out, err)
+	}
+	if out, err := s.RestoreFolder(ctx, p, ref.WorkspaceID, root.ID); err != nil || out.Trashed {
+		t.Fatalf("root restore: %+v %v", out, err)
+	}
+	var childDeleted, activeDeleted, priorDeleted, pendingDeleted bool
+	if err := r.db.Raw("SELECT deleted_at IS NOT NULL FROM folders WHERE id=?", child.ID).Scan(&childDeleted).Error; err != nil || !childDeleted {
+		t.Fatalf("child retrash was revived: %v %v", childDeleted, err)
+	}
+	for _, tc := range []struct {
+		id     uuid.UUID
+		result *bool
+	}{{active, &activeDeleted}, {prior, &priorDeleted}, {pending, &pendingDeleted}} {
+		if err := r.db.Raw("SELECT deleted_at IS NOT NULL FROM scenes WHERE id=?", tc.id).Scan(tc.result).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !activeDeleted || !priorDeleted || !pendingDeleted {
+		t.Fatalf("scene trash lost: active=%v prior=%v pending=%v", activeDeleted, priorDeleted, pendingDeleted)
+	}
+	if out, err := s.RestoreFolder(ctx, p, ref.WorkspaceID, child.ID); err != nil || out.Trashed {
+		t.Fatalf("retrash restore: %+v %v", out, err)
+	}
+	if err := r.db.Raw("SELECT deleted_at IS NOT NULL FROM scenes WHERE id=?", active).Scan(&activeDeleted).Error; err != nil || activeDeleted {
+		t.Fatalf("active scene not restored: %v %v", activeDeleted, err)
+	}
+	if err := r.db.Raw("SELECT deleted_at IS NOT NULL FROM scenes WHERE id=?", prior).Scan(&priorDeleted).Error; err != nil || !priorDeleted {
+		t.Fatalf("prior trash revived: %v %v", priorDeleted, err)
+	}
+	legacy, err := folders.Create(ctx, ref.WorkspaceID, owner, "Legacy trash", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, "UPDATE folders SET deleted_at=?,cascade_delete_version=0 WHERE id=?", time.Now().Add(-time.Hour), legacy.ID)
+	legacyPage, err := s.ListTrashedFolders(ctx, p, ref.WorkspaceID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawLegacy bool
+	for _, item := range legacyPage.Items {
+		if item.ID == legacy.ID {
+			sawLegacy = true
+			if item.RestoreSupported {
+				t.Fatal("legacy folder marked safe")
+			}
+		}
+	}
+	if !sawLegacy {
+		t.Fatal("legacy folder missing from trash list")
+	}
+	if _, err := s.RestoreFolder(ctx, p, ref.WorkspaceID, legacy.ID); err != domain.ErrAgentInput {
+		t.Fatalf("legacy agent restore: %v", err)
+	}
+	if _, err := s.TrashFolder(ctx, p, uuid.New(), root.ID); err != domain.ErrInaccessible {
+		t.Fatalf("foreign workspace: %v", err)
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, uuid.MustParse(p.GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TrashFolder(ctx, p, ref.WorkspaceID, root.ID); err != domain.ErrAgentCredential {
+		t.Fatalf("revoked: %v", err)
 	}
 }
 func TestAgentSceneTitleSearch(t *testing.T) {

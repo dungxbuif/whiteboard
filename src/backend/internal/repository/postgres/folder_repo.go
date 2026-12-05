@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"devtool/internal/domain"
 
@@ -75,47 +76,54 @@ func (r *FolderRepository) DeleteRecursive(ctx context.Context, workspaceID uuid
 		if err := tx.First(&folder, "workspace_id = ? AND id = ?", workspaceID, folderID).Error; err != nil {
 			return err
 		}
-
-		// Delete descendants using path prefix
-		pathPrefix := folder.Path + "%"
-		folderIDs := tx.Unscoped().Model(&domain.Folder{}).
-			Select("id").
-			Where("workspace_id = ? AND path LIKE ?", workspaceID, pathPrefix)
-		if err := tx.Where("workspace_id = ? AND folder_id IN (?)", workspaceID, folderIDs).
-			Delete(&domain.Scene{}).Error; err != nil {
+		stamp := time.Now().UTC().Truncate(time.Microsecond)
+		prefix := folder.Path + "%"
+		// One timestamp records exactly which live rows this cascade removed.
+		if err := tx.Exec(`UPDATE scenes SET deleted_at=? WHERE workspace_id=? AND deleted_at IS NULL AND pending_duplicate=FALSE
+			AND folder_id IN (SELECT id FROM folders WHERE workspace_id=? AND path LIKE ?)`, stamp, workspaceID, workspaceID, prefix).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("workspace_id = ? AND path LIKE ?", workspaceID, pathPrefix).Delete(&domain.Folder{}).Error; err != nil {
-			return err
-		}
-
-		// Delete the folder itself
-		if err := tx.Delete(&folder).Error; err != nil {
-			return err
-		}
-
-		return nil
+		return tx.Exec(`UPDATE folders SET deleted_at=?,cascade_delete_version=1 WHERE workspace_id=? AND path LIKE ? AND deleted_at IS NULL`, stamp, workspaceID, prefix).Error
 	})
 }
 
 func (r *FolderRepository) RestoreRecursive(ctx context.Context, workspaceID uuid.UUID, folderID uuid.UUID) error {
 	return accessDB(ctx, r.db).Transaction(func(tx *gorm.DB) error {
-		var folder domain.Folder
-		if err := tx.Unscoped().First(&folder, "workspace_id = ? AND id = ?", workspaceID, folderID).Error; err != nil {
+		var row struct {
+			Path                 string
+			DeletedAt            *time.Time
+			CascadeDeleteVersion int
+		}
+		if err := tx.Raw("SELECT path,deleted_at,cascade_delete_version FROM folders WHERE workspace_id=? AND id=?", workspaceID, folderID).Scan(&row).Error; err != nil {
 			return fmt.Errorf("failed to find deleted folder: %w", err)
 		}
-
-		if err := tx.Unscoped().Model(&domain.Folder{}).
-			Where("workspace_id = ? AND path LIKE ?", workspaceID, folder.Path+"%").
-			Update("deleted_at", nil).Error; err != nil {
+		if row.Path == "" {
+			return domain.ErrInaccessible
+		}
+		if row.DeletedAt == nil {
+			return nil
+		}
+		prefix := row.Path + "%"
+		if row.CascadeDeleteVersion == 1 {
+			if err := tx.Exec("SELECT set_config('whiteboard.safe_folder_restore','1',true)").Error; err != nil {
+				return err
+			}
+		}
+		folderQuery := tx.Unscoped().Model(&domain.Folder{}).Where("workspace_id = ? AND path LIKE ?", workspaceID, prefix)
+		if row.CascadeDeleteVersion == 1 {
+			folderQuery = folderQuery.Where("deleted_at = ? AND cascade_delete_version=1", *row.DeletedAt)
+		}
+		if err := folderQuery.Update("deleted_at", nil).Error; err != nil {
 			return fmt.Errorf("failed to restore folder tree: %w", err)
 		}
 		folderIDs := tx.Unscoped().Model(&domain.Folder{}).
 			Select("id").
-			Where("workspace_id = ? AND path LIKE ?", workspaceID, folder.Path+"%")
-		if err := tx.Unscoped().Model(&domain.Scene{}).
-			Where("workspace_id = ? AND folder_id IN (?) AND pending_duplicate = FALSE", workspaceID, folderIDs).
-			Update("deleted_at", nil).Error; err != nil {
+			Where("workspace_id = ? AND path LIKE ?", workspaceID, prefix)
+		sceneQuery := tx.Unscoped().Model(&domain.Scene{}).Where("workspace_id = ? AND folder_id IN (?) AND pending_duplicate = FALSE", workspaceID, folderIDs)
+		if row.CascadeDeleteVersion == 1 {
+			sceneQuery = sceneQuery.Where("deleted_at = ?", *row.DeletedAt)
+		}
+		if err := sceneQuery.Update("deleted_at", nil).Error; err != nil {
 			return fmt.Errorf("failed to restore folder scenes: %w", err)
 		}
 		return nil

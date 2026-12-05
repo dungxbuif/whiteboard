@@ -35,7 +35,7 @@ from the remaining operational canaries.
 | `POST /api/v1/scenes/{id}/star` | HTTP | JWT + workspace | active | Explicitly set starred state; returns the updated scene. |
 | `POST /api/v1/scenes/{id}/restore` | HTTP | JWT + workspace | active | Restore a trashed scene. |
 | `POST /api/v1/folders/{id}/star` | HTTP | JWT + workspace | active | Toggle a folder's starred state. |
-| `POST /api/v1/folders/{id}/restore` | HTTP | JWT + workspace | active | Restore a trashed folder tree. |
+| `POST /api/v1/folders/{id}/restore` | HTTP | JWT + workspace | active | For newly trashed trees, restore only folders/scenes deleted by that folder cascade; independently trashed scenes remain deleted. Legacy trash follows its prior restore behavior. |
 | `GET /api/v1/search` | HTTP | JWT + workspace | active | Search folder and scene names with `q`; `view=all|starred|trash` selects the dashboard view. |
 | Scene `content.presentationOrder` | JSON field | JWT + workspace | active | Ordered Excalidraw frame IDs persisted with scene JSON for local presentation mode. |
 | `PUT /api/v1/scenes/{id}/share` | HTTP | JWT + workspace | active | Enable/revoke a public link and optionally set a bcrypt-protected password. |
@@ -332,6 +332,9 @@ Dedicated bearer routes (agent keys are rejected by login middleware):
 | `GET /api/v1/agent/workspaces?cursor&limit` | `workspace:read`; `{items,nextCursor?}` |
 | `GET /api/v1/agent/workspaces/{workspaceId}/folders?cursor&limit` | `workspace:read` and workspace-wide key; up to 50 folder metadata rows including `isStarred` |
 | `POST /api/v1/agent/workspaces/{workspaceId}/folders` | `folder:manage`, workspace-wide key and current owner; `{requestId:UUID,name,parentId:UUID|null}` creates a root/child folder. Exact retries return the original response; changed payload gives `REQUEST_ID_REUSED`. Folder, receipt and audit commit atomically. |
+| `GET /api/v1/agent/workspaces/{workspaceId}/trashed-folders?cursor&limit` | `folder:manage` plus current owner; up to 50 metadata rows, including `restoreSupported` for new provenance-backed trash |
+| `POST /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/trash` | `folder:manage` plus current owner; absolute trash state for a subtree and its active scenes, with no scene content in response |
+| `POST /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/restore` | `folder:manage` plus current owner; restores only rows from the selected folder cascade. Legacy trash without provenance is refused for agents. |
 | `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/name` | `folder:manage` plus current owner; `{name}` sets trimmed 1–100 character name |
 | `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/parent` | `folder:manage` plus current owner; `{parentId:UUID|null}` sets parent/root under existing cycle/depth rules |
 | `PUT /api/v1/agent/workspaces/{workspaceId}/folders/{folderId}/star` | `folder:manage` plus current owner; `{isStarred:boolean}` sets absolute shared state |

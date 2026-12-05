@@ -33,6 +33,24 @@ func (r *AgentRepository) SaveFolderCreateReceipt(ctx domain.Context, receipt do
 	}
 	return r.dbFor(ctx).Exec("INSERT INTO agent_folder_create_receipts(workspace_id,key_id,request_id,payload_hash,response) VALUES (?,?,?,?,?::jsonb)", receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, receipt.PayloadHash, string(response)).Error
 }
+func (r *AgentRepository) TrashedFolders(ctx domain.Context, workspaceID, cursor uuid.UUID, limit int) ([]domain.AgentTrashedFolder, error) {
+	rows := []domain.AgentTrashedFolder{}
+	err := r.dbFor(ctx).Raw(`SELECT id,workspace_id,parent_id,name,deleted_at,(cascade_delete_version=1) AS restore_supported
+		FROM folders WHERE workspace_id=? AND deleted_at IS NOT NULL AND id>? ORDER BY id LIMIT ?`, workspaceID, cursor, limit).Scan(&rows).Error
+	return rows, err
+}
+func (r *AgentRepository) LifecycleFolder(ctx domain.Context, workspaceID, id uuid.UUID) (domain.AgentFolderLifecycle, error) {
+	var row domain.AgentFolderLifecycle
+	q := r.dbFor(ctx).Raw(`SELECT id,workspace_id,deleted_at,(cascade_delete_version=1) AS restore_supported
+		FROM folders WHERE workspace_id=? AND id=?`, workspaceID, id).Scan(&row)
+	if q.Error != nil {
+		return domain.AgentFolderLifecycle{}, q.Error
+	}
+	if q.RowsAffected == 0 {
+		return domain.AgentFolderLifecycle{}, domain.ErrInaccessible
+	}
+	return row, nil
+}
 
 type AgentRepository struct{ db *gorm.DB }
 

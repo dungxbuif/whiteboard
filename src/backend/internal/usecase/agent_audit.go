@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -160,6 +160,21 @@ func (s *AgentService) CreateFolder(ctx domain.Context, p domain.Principal, w, r
 		return s.createFolder(ctx, p, w, requestID, name, parentID)
 	})
 }
+func (s *AgentService) ListTrashedFolders(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentTrashedFolder], error) {
+	return auditedAgentResult(s, ctx, p, "list_trashed_folders", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.AgentTrashedFolder], error) {
+		return s.listTrashedFolders(ctx, p, w, cursor, limit)
+	})
+}
+func (s *AgentService) TrashFolder(ctx domain.Context, p domain.Principal, w, id uuid.UUID) (domain.AgentFolderTrashStatus, error) {
+	return auditedAgentResult(s, ctx, p, "trash_folder", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentFolderTrashStatus, error) {
+		return s.setFolderTrashed(ctx, p, w, id, true)
+	})
+}
+func (s *AgentService) RestoreFolder(ctx domain.Context, p domain.Principal, w, id uuid.UUID) (domain.AgentFolderTrashStatus, error) {
+	return auditedAgentResult(s, ctx, p, "restore_folder", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentFolderTrashStatus, error) {
+		return s.setFolderTrashed(ctx, p, w, id, false)
+	})
+}
 func (s *AgentService) RenameFolder(ctx domain.Context, p domain.Principal, w, id uuid.UUID, name string) (domain.AgentFolder, error) {
 	return auditedAgentResult(s, ctx, p, "rename_folder", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentFolder, error) { return s.renameFolder(ctx, p, w, id, name) })
 }
@@ -208,7 +223,7 @@ func agentAuditScope(tool string) string {
 	switch tool {
 	case "list_workspaces", "list_folders":
 		return domain.ScopeWorkspaceRead
-	case "create_folder", "rename_folder", "move_folder", "set_folder_star":
+	case "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder":
 		return domain.ScopeFolderManage
 	case "list_comment_threads", "get_comment_thread":
 		return domain.ScopeCommentRead

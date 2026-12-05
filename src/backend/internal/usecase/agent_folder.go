@@ -82,6 +82,62 @@ func (s *AgentService) createFolder(ctx domain.Context, p domain.Principal, w, r
 	return result, nil
 }
 
+func (s *AgentService) listTrashedFolders(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentTrashedFolder], error) {
+	out := domain.AgentPage[domain.AgentTrashedFolder]{Items: []domain.AgentTrashedFolder{}}
+	c, err := agentCursor(cursor)
+	if err != nil || limit < 1 || limit > 50 {
+		return out, domain.ErrAgentInput
+	}
+	if _, err := s.folderWorkspaceAuthority(ctx, p, w); err != nil {
+		return out, err
+	}
+	repo, ok := s.repo.(domain.AgentFolderLifecycleRepository)
+	if !ok {
+		return out, domain.ErrAgentAuditUnavailable
+	}
+	rows, err := repo.TrashedFolders(ctx, w, c, limit+1)
+	if err != nil {
+		return out, err
+	}
+	if len(rows) > limit {
+		out.NextCursor = rows[limit-1].ID.String()
+		rows = rows[:limit]
+	}
+	out.Items = rows
+	return out, nil
+}
+
+func (s *AgentService) setFolderTrashed(ctx domain.Context, p domain.Principal, w, id uuid.UUID, trashed bool) (domain.AgentFolderTrashStatus, error) {
+	if id == uuid.Nil {
+		return domain.AgentFolderTrashStatus{}, domain.ErrAgentInput
+	}
+	if _, err := s.folderWorkspaceAuthority(ctx, p, w); err != nil {
+		return domain.AgentFolderTrashStatus{}, err
+	}
+	repo, ok := s.repo.(domain.AgentFolderLifecycleRepository)
+	if !ok {
+		return domain.AgentFolderTrashStatus{}, domain.ErrAgentAuditUnavailable
+	}
+	state, err := repo.LifecycleFolder(ctx, w, id)
+	if err != nil {
+		return domain.AgentFolderTrashStatus{}, err
+	}
+	if trashed != (state.DeletedAt != nil) {
+		if trashed {
+			err = s.folders.Delete(ctx, w, id)
+		} else {
+			if !state.RestoreSupported {
+				return domain.AgentFolderTrashStatus{}, domain.ErrAgentInput
+			}
+			err = s.folders.Restore(ctx, w, id)
+		}
+		if err != nil {
+			return domain.AgentFolderTrashStatus{}, err
+		}
+	}
+	return domain.AgentFolderTrashStatus{ID: id, WorkspaceID: w, Trashed: trashed}, nil
+}
+
 // folderAuthority runs inside the audited workspace transaction. Folder-wide
 // changes require a currently authorized owner and an unrestricted key.
 func (s *AgentService) folderAuthority(ctx domain.Context, p domain.Principal, w, id uuid.UUID) (domain.AgentFolder, error) {
