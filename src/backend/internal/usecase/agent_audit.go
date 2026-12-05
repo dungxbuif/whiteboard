@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	var remote *domain.AgentCollabError
@@ -155,6 +155,25 @@ func auditedAgentResult[T any](s *AgentService, ctx domain.Context, p domain.Pri
 	}
 	return result.(T), nil
 }
+func (s *AgentService) ListShareLinks(ctx domain.Context, p domain.Principal, ref domain.SceneRef, cursor string, limit int) (domain.AgentPage[domain.ShareLink], error) {
+	return auditedAgentResult(s, ctx, p, "list_share_links", ref, func(ctx domain.Context) (domain.AgentPage[domain.ShareLink], error) {
+		return s.listShareLinks(ctx, p, ref, cursor, limit)
+	})
+}
+func (s *AgentService) CreateShareLink(ctx domain.Context, p domain.Principal, bearer string, ref domain.SceneRef, requestID uuid.UUID, in domain.CreateShareLink) (domain.CreatedShareLink, error) {
+	passwordHash, preparedErr := s.prepareSharePassword(ctx, p, bearer, ref, requestID, in)
+	return auditedAgentResult(s, ctx, p, "create_share_link", ref, func(ctx domain.Context) (domain.CreatedShareLink, error) {
+		if preparedErr != nil {
+			return domain.CreatedShareLink{}, preparedErr
+		}
+		return s.createShareLink(ctx, p, bearer, ref, requestID, in, passwordHash)
+	})
+}
+func (s *AgentService) RevokeShareLink(ctx domain.Context, p domain.Principal, ref domain.SceneRef, id uuid.UUID) (domain.ShareLink, error) {
+	return auditedAgentResult(s, ctx, p, "revoke_share_link", ref, func(ctx domain.Context) (domain.ShareLink, error) {
+		return s.revokeShareLink(ctx, p, ref, id)
+	})
+}
 func (s *AgentService) ListWorkspaces(ctx domain.Context, p domain.Principal, cursor string, limit int) (domain.AgentPage[domain.AgentWorkspace], error) {
 	return auditedAgentResult(s, ctx, p, "list_workspaces", domain.SceneRef{}, func(ctx domain.Context) (domain.AgentPage[domain.AgentWorkspace], error) {
 		return s.listWorkspaces(ctx, p, cursor, limit)
@@ -269,6 +288,8 @@ func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uui
 
 func agentAuditScope(tool string) string {
 	switch tool {
+	case "list_share_links", "create_share_link", "revoke_share_link":
+		return domain.ScopeSceneShare
 	case "list_workspaces", "get_workspace", "get_workspace_policy", "list_folders":
 		return domain.ScopeWorkspaceRead
 	case "list_collections", "get_collection":

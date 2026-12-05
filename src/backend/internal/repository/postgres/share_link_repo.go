@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"devtool/internal/domain"
+	"encoding/json"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -25,6 +26,54 @@ func (r *ShareLinkRepository) List(ctx context.Context, ref domain.SceneRef) ([]
 	links := []domain.ShareLink{}
 	e := shareDB(ctx, r.db).Select("id,access,allow_comments,active,expires_at").Where("workspace_id=? AND scene_id=?", ref.WorkspaceID, ref.SceneID).Order("created_at,id").Find(&links).Error
 	return links, e
+}
+func (r *ShareLinkRepository) Page(ctx context.Context, ref domain.SceneRef, cursor uuid.UUID, limit int) ([]domain.ShareLink, error) {
+	links := []domain.ShareLink{}
+	q := shareDB(ctx, r.db).Model(&domain.ShareLink{}).Select("id,access,allow_comments,active,expires_at").Where("workspace_id=? AND scene_id=?", ref.WorkspaceID, ref.SceneID)
+	if cursor != uuid.Nil {
+		q = q.Where("id > ?", cursor)
+	}
+	err := q.Order("id").Limit(limit).Find(&links).Error
+	return links, err
+}
+func (r *ShareLinkRepository) ShareableScene(ctx context.Context, ref domain.SceneRef) error {
+	var count int64
+	err := shareDB(ctx, r.db).Model(&domain.Scene{}).Where("id=? AND workspace_id=? AND deleted_at IS NULL AND pending_duplicate=FALSE", ref.SceneID, ref.WorkspaceID).Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return domain.ErrInaccessible
+	}
+	return nil
+}
+func (r *ShareLinkRepository) FindCreateReceipt(ctx context.Context, workspaceID, keyID, requestID uuid.UUID) (domain.AgentShareLinkCreateReceipt, bool, error) {
+	var row struct {
+		PayloadHash string
+		LinkID      uuid.UUID
+		Response    json.RawMessage
+	}
+	q := shareDB(ctx, r.db).Raw("SELECT payload_hash,link_id,response FROM agent_share_link_create_receipts WHERE workspace_id=? AND key_id=? AND request_id=?", workspaceID, keyID, requestID).Scan(&row)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return domain.AgentShareLinkCreateReceipt{}, false, q.Error
+	}
+	receipt := domain.AgentShareLinkCreateReceipt{WorkspaceID: workspaceID, KeyID: keyID, RequestID: requestID, PayloadHash: row.PayloadHash, LinkID: row.LinkID}
+	if err := json.Unmarshal(row.Response, &receipt.Response); err != nil {
+		return domain.AgentShareLinkCreateReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+func (r *ShareLinkRepository) SaveCreateReceipt(ctx context.Context, receipt domain.AgentShareLinkCreateReceipt) error {
+	response, err := json.Marshal(receipt.Response)
+	if err != nil {
+		return err
+	}
+	return shareDB(ctx, r.db).Exec("INSERT INTO agent_share_link_create_receipts(workspace_id,key_id,request_id,payload_hash,link_id,response) VALUES (?,?,?,?,?,?::jsonb)", receipt.WorkspaceID, receipt.KeyID, receipt.RequestID, receipt.PayloadHash, receipt.LinkID, string(response)).Error
+}
+func (r *ShareLinkRepository) LinkMetadata(ctx context.Context, ref domain.SceneRef, id uuid.UUID) (domain.ShareLink, error) {
+	var link domain.ShareLink
+	err := shareDB(ctx, r.db).Model(&domain.ShareLink{}).Select("id,access,allow_comments,active,expires_at").Where("id=? AND workspace_id=? AND scene_id=?", id, ref.WorkspaceID, ref.SceneID).First(&link).Error
+	return link, accessError(err)
 }
 func (r *ShareLinkRepository) FindByHash(ctx context.Context, hash string) (*domain.ShareLink, error) {
 	var link domain.ShareLink

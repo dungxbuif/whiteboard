@@ -92,7 +92,7 @@ it('attributes two independent agents moving one scene through folders/root and 
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
-    const moverScopes = ['scene:duplicate', 'scene:export', 'scene:read', 'workspace:read', 'collection:read', 'collection:manage', 'folder:manage', 'comment:read', 'comment:write', 'scene:move', 'scene:manage', 'scene:trash'];
+    const moverScopes = ['scene:share', 'scene:duplicate', 'scene:export', 'scene:read', 'workspace:read', 'collection:read', 'collection:manage', 'folder:manage', 'comment:read', 'comment:write', 'scene:move', 'scene:manage', 'scene:trash'];
     for (const label of ['full', 'write']) {
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
@@ -133,9 +133,9 @@ it('attributes two independent agents moving one scene through folders/root and 
       expect(correlation).toMatch(/^[a-f0-9-]{36}$/);
       expectedAudit.push({
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
-        workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
-        scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: ['list_folders','get_workspace','get_workspace_policy'].includes(tool) ? 'workspace:read' : ['list_collections','get_collection'].includes(tool) ? 'collection:read' : ['create_collection','update_collection','delete_collection','add_scene_to_collection','remove_scene_from_collection','reorder_collection_scenes'].includes(tool) ? 'collection:manage' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
+        workspace_id: f.ref.workspaceId, requested_workspace_id: (args.workspaceId as string | undefined) ?? ((args.sceneRef as {workspaceId:string}|undefined)?.workspaceId as string),
+        scene_id: (args.sceneId as string | undefined) ?? ((args.sceneRef as {sceneId:string}|undefined)?.sceneId ?? null), tool,
+        scope: ['list_share_links','create_share_link','revoke_share_link'].includes(tool) ? 'scene:share' : ['list_folders','get_workspace','get_workspace_policy'].includes(tool) ? 'workspace:read' : ['list_collections','get_collection'].includes(tool) ? 'collection:read' : ['create_collection','update_collection','delete_collection','add_scene_to_collection','remove_scene_from_collection','reorder_collection_scenes'].includes(tool) ? 'collection:manage' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
         outcome: ['INVALID_INPUT','REQUEST_ID_REUSED','REVISION_CONFLICT'].includes(denied??'') ? 'invalid' : denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -351,6 +351,31 @@ it('attributes two independent agents moving one scene through folders/root and 
     expect((await pool.query('SELECT count(*)::int AS count FROM scenes WHERE id IN ($1,$2) AND pending_duplicate=false AND deleted_at IS NULL',[duplicate.id,duplicateB.id])).rows[0].count).toBe(2);
     await call(reader,'read','duplicate_scene',{...f.ref,requestId:randomUUID(),title:'Denied',folderId:null},'ACCESS_DENIED');
     await call(targeted,'export','duplicate_scene',{...f.ref,sceneId:unrelatedScene,requestId:randomUUID(),title:'Wrong target',folderId:null},'NOT_FOUND');
+    const shareRequestId=randomUUID();
+    const shareInput={sceneRef:f.ref,requestId:shareRequestId,access:'view',allowComments:true,password:'share-pass'};
+    const shareA=await call(agentA,'full','create_share_link',shareInput);
+    const shareB=await call(agentB,'write','create_share_link',shareInput);
+    expect(shareA).toMatchObject({access:'view',allowComments:true,active:true});
+    expect(shareA.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(shareB.id).not.toBe(shareA.id);
+    expect(shareB.token).not.toBe(shareA.token);
+    expect(await call(agentA,'full','create_share_link',shareInput)).toEqual(shareA);
+    await call(agentA,'full','create_share_link',{...shareInput,access:'edit'},'REQUEST_ID_REUSED');
+    await call(reader,'read','create_share_link',{...shareInput,requestId:randomUUID()},'ACCESS_DENIED');
+    const page=await call(agentA,'full','list_share_links',{sceneRef:f.ref,limit:50});
+    expect(page.items.map((link:{id:string})=>link.id).sort()).toEqual([shareA.id,shareB.id].sort());
+    expect(JSON.stringify(page)).not.toContain(shareA.token);
+    expect(JSON.stringify(page)).not.toContain('share-pass');
+    await call(reader,'read','list_share_links',{sceneRef:f.ref},'ACCESS_DENIED');
+    expect(await call(agentB,'write','revoke_share_link',{sceneRef:f.ref,linkId:shareA.id})).toMatchObject({id:shareA.id,active:false});
+    await call(agentA,'full','create_share_link',shareInput,'NOT_FOUND');
+    const shareRows=(await pool.query('SELECT id,token_hash,password_hash,active FROM share_links WHERE id IN ($1,$2)',[shareA.id,shareB.id])).rows;
+    expect(shareRows).toHaveLength(2);
+    expect(shareRows.find(row=>row.id===shareA.id)?.active).toBe(false);
+    for(const row of shareRows){expect(row.token_hash).not.toBe(shareA.token);expect(row.password_hash).not.toBe('share-pass')}
+    const receipts=(await pool.query('SELECT response::text AS response,payload_hash FROM agent_share_link_create_receipts WHERE request_id=$1',[shareRequestId])).rows;
+    expect(receipts).toHaveLength(2);
+    for(const receipt of receipts){expect(receipt.response).not.toContain(shareA.token);expect(receipt.response).not.toContain('share-pass')}
     const rows = (await pool.query(`SELECT correlation_id,key_id,principal_id,workspace_id,requested_workspace_id,scene_id,
       tool,scope,outcome,failure_class FROM agent_operation_audit`)).rows;
     expect(rows).toHaveLength(expectedAudit.length);
@@ -373,6 +398,9 @@ it('attributes two independent agents moving one scene through folders/root and 
     expect(journal).not.toContain('Unrelated scene');
     expect(journal).not.toContain('Agent review');
     expect(journal).not.toContain('I will revise');
+    expect(journal).not.toContain('share-pass');
+    expect(journal).not.toContain(shareA.token);
+    expect(journal).not.toContain(shareB.token);
   } finally {
     try {
       for (const client of clients) await client.close();

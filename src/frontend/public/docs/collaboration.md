@@ -33,6 +33,8 @@ Editors create and change content; viewers have reading controls. A scene overri
 3. Copy the new URL immediately. Closing the dialog clears the one-time URL; existing links show metadata and whether comments are allowed.
 4. Select **Revoke** beside the link to stop future access. Other links remain independent.
 
+If you revoke a link while a guest is editing, their connection closes and the canvas shows **Access revoked · Recovery retained** after its next authority check. They can export pending work from **More scene actions**; a new link and a new guest session are required to rejoin.
+
 A view link reads only its scene. An edit link asks guests for a display name; this does not create an account or grant workspace membership. The browser exchanges the link and optional password in POST bodies, then retains the scoped, short-lived scene session in the current tab's sessionStorage so reload preserves its guest identity. Public password mistakes leave your normal account signed in. Public requests never attach the account login token; scoped scene credentials never replace it.
 
 The public scene remains read-only until fresh room admission and synchronization. The B3 browser implementation has local protocol, guest reload/revocation UI, and native browser offline-replay verification. The runtime is deployed; full public guest mutation/revocation acceptance remains a release gate. Legacy public URLs still work through current access checks. Passwords in query strings are ignored.
@@ -72,7 +74,7 @@ Invitation metadata contains `id,workspaceId,email,role,inviterId,createdAt,expi
 
 SceneSession is `{token,expiresAt,workspaceId,sceneId,access,principalId,displayName}`. Edit guests require a trimmed 1–100 character display name. Share passwords require at least six characters and at most 72 UTF-8 bytes. Link expiry is a future RFC3339 timestamp. Public access grants exactly one scene, with no membership or management rights. Lists expose metadata, never token/hash/password.
 
-Room renewal validates current membership/link and scene/workspace status. For guests it returns a renewed sceneSession with the same guest ID; replace both credentials before expiry. Credentials last at most ten minutes and never outlive link expiry. Expired sessions require link/password exchange. Link/password changes invalidate earlier sessions. A room JWT is not a login or scene-session token. Browser live renewal and revoke/downgrade transport remain B3/E integration gates.
+Room renewal validates current membership/link and scene/workspace status. For guests it returns a renewed sceneSession with the same guest ID; replace both credentials before expiry. Credentials last at most ten minutes and never outlive link expiry. Expired sessions require link/password exchange. Link/password changes invalidate earlier sessions. A room JWT is not a login or scene-session token. Local real-stack browser tests cover live revocation and denied renewal; production-origin canary remains separate.
 
 Room claims: HS256, issuer `whiteboard-api`, audience `whiteboard-collab`, purpose `room`, scene/workspace scope, `principalType`, `principalId`, `grantId`, `displayName`, `access`, decimal-string `aclVersion`, `iat/exp/jti`. Public IDs begin `guest:` and include decimal-string `grantVersion`. Scene-session audience is `whiteboard-scene-session` and purpose is `scene-session`. Go/collab use a dedicated `COLLAB_JWT_SECRET` of at least 32 bytes, distinct from `JWT_SECRET`.
 

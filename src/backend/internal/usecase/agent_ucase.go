@@ -18,6 +18,7 @@ type AgentService struct {
 	comments         domain.CommentUsecase
 	duplicate        *VersionService
 	collections      domain.CollectionRepository
+	shareLinks       domain.AgentShareLinkRepository
 	collectionEvents interface {
 		AppendEvent(domain.Context, domain.EventInput) (domain.WorkspaceEvent, error)
 	}
@@ -26,10 +27,11 @@ type AgentService struct {
 func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *AgentService {
 	return &AgentService{repo: repo, access: access}
 }
-func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase)       { s.scenes = scenes }
-func (s *AgentService) SetFolderUsecase(folders domain.FolderUsecase)    { s.folders = folders }
-func (s *AgentService) SetCommentUsecase(comments domain.CommentUsecase) { s.comments = comments }
-func (s *AgentService) SetDuplicateService(duplicate *VersionService)    { s.duplicate = duplicate }
+func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase)          { s.scenes = scenes }
+func (s *AgentService) SetFolderUsecase(folders domain.FolderUsecase)       { s.folders = folders }
+func (s *AgentService) SetCommentUsecase(comments domain.CommentUsecase)    { s.comments = comments }
+func (s *AgentService) SetDuplicateService(duplicate *VersionService)       { s.duplicate = duplicate }
+func (s *AgentService) SetShareLinks(links domain.AgentShareLinkRepository) { s.shareLinks = links }
 func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRepository, events interface {
 	AppendEvent(domain.Context, domain.EventInput) (domain.WorkspaceEvent, error)
 }) {
@@ -37,7 +39,7 @@ func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRe
 }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}

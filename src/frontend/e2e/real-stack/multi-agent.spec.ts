@@ -11,6 +11,40 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { ...JSON.parse((result.content as { text: string }[])[0].text), callId };
 }
 
+test('two share agents and fresh owner/guest browsers enforce link revocation', async ({browser,stack})=>{
+  const scene=await stack.scene('Agent shared browser scene');
+  const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
+  const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,stack.owner.token,sceneRef.workspaceId,'POST',{scopes:['scene:share'],sceneIds:[scene.id]})));
+  const clients=keys.map((_,i)=>new Client({name:`share-agent-${i}`,version:'1'}));
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  try{
+    await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+    const owner=await contexts[0].newPage(),guest=await contexts[1].newPage();
+    await openScene(owner,stack,scene);
+    const created=await call(clients[0],'create_share_link',{sceneRef,requestId:randomUUID(),access:'edit',allowComments:false,password:'guest-pass'});
+    expect(created.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await guest.goto(stack.baseURL+'/p/'+created.token);
+    await guest.getByLabel('Share password').fill('guest-pass');
+    await guest.getByRole('button',{name:'Open shared scene'}).click();
+    await guest.getByLabel('Display name').fill('Agent guest');
+    await guest.getByRole('button',{name:'Open shared scene'}).click();
+    await expect(guest.getByRole('status')).toHaveText('Saved');
+    await draw(guest);
+    await expect(guest.getByRole('status')).toHaveText('Saved');
+    await expect.poll(async()=>(await elements(owner)).length).toBe(1);
+    const listed=await call(clients[1],'list_share_links',{sceneRef,limit:50});
+    expect(listed.items.map((link:{id:string})=>link.id)).toContain(created.id);
+    expect(JSON.stringify(listed)).not.toContain(created.token);
+    expect(await call(clients[1],'revoke_share_link',{sceneRef,linkId:created.id})).toMatchObject({id:created.id,active:false});
+    await expect(guest.getByRole('alert')).toContainText('Access revoked',{timeout:20000});
+    await expect(guest.getByTitle('Rectangle — R or 2',{exact:true})).toHaveCount(0);
+    const denied=await guest.context().request.post(stack.api+'/api/v1/public/scene-session',{data:{token:created.token,password:'guest-pass'}});
+    expect(denied.ok()).toBe(false);
+    const audits=(await stack.pool.query("SELECT key_id,tool,scope,outcome FROM agent_operation_audit WHERE tool IN ('create_share_link','list_share_links','revoke_share_link')")).rows;
+    expect(audits).toEqual(expect.arrayContaining([{key_id:keys[0].id,tool:'create_share_link',scope:'scene:share',outcome:'success'},{key_id:keys[1].id,tool:'list_share_links',scope:'scene:share',outcome:'success'},{key_id:keys[1].id,tool:'revoke_share_link',scope:'scene:share',outcome:'success'}]));
+  }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('owner provisions current MCP capabilities from Agent keys page', async ({ browser, stack }) => {
   const scene = await stack.scene('Key provisioning source');
   const context = await browser.newContext();

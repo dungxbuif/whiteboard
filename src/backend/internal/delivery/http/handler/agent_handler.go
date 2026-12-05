@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type AgentHandler struct {
@@ -189,6 +190,65 @@ func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
 	h.registerCollectionRoutes(r)
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/share-links", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		cursor, limit, err := agentPageInput(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		out, err := h.agents.ListShareLinks(r.Context(), agentPrincipal(r), ref, cursor, limit)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/share-links", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			RequestID     uuid.UUID  `json:"requestId"`
+			Access        string     `json:"access"`
+			AllowComments bool       `json:"allowComments"`
+			Password      string     `json:"password"`
+			ExpiresAt     *time.Time `json:"expiresAt"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.RequestID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, err := h.agents.CreateShareLink(r.Context(), agentPrincipal(r), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ref, in.RequestID, domain.CreateShareLink{Access: in.Access, AllowComments: in.AllowComments, Password: in.Password, ExpiresAt: in.ExpiresAt})
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 201, out)
+	})
+	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/share-links/{linkId}/revoke", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		id, parseErr := uuid.Parse(chi.URLParam(r, "linkId"))
+		if err != nil || ref.SceneID == uuid.Nil || parseErr != nil || id == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, err := h.agents.RevokeShareLink(r.Context(), agentPrincipal(r), ref, id)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Get("/auth", func(w http.ResponseWriter, r *http.Request) {
 		p := agentPrincipal(r)
 		writeJSONResponse(w, 200, map[string]string{"principalId": p.ID, "keyId": p.GrantID})

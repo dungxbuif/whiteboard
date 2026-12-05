@@ -55,6 +55,23 @@ type ShareLinkRepository interface {
 	Revoke(Context, SceneRef, uuid.UUID) error
 	UserDisplayName(Context, uuid.UUID) (string, error)
 }
+type AgentShareLinkRepository interface {
+	Page(Context, SceneRef, uuid.UUID, int) ([]ShareLink, error)
+	ShareableScene(Context, SceneRef) error
+	Create(Context, *ShareLink) error
+	FindCreateReceipt(Context, uuid.UUID, uuid.UUID, uuid.UUID) (AgentShareLinkCreateReceipt, bool, error)
+	SaveCreateReceipt(Context, AgentShareLinkCreateReceipt) error
+	LinkMetadata(Context, SceneRef, uuid.UUID) (ShareLink, error)
+	Revoke(Context, SceneRef, uuid.UUID) error
+}
+type AgentShareLinkCreateReceipt struct {
+	WorkspaceID uuid.UUID
+	KeyID       uuid.UUID
+	RequestID   uuid.UUID
+	PayloadHash string
+	LinkID      uuid.UUID
+	Response    ShareLink
+}
 type PublicAccessRepository interface {
 	PublicSceneState(Context, Principal, SceneRef) (AccessDecision, error)
 }

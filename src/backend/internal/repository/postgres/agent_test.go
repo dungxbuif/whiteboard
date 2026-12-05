@@ -150,6 +150,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(presentationMigration))
+	shareMigration, e := os.ReadFile("../../../migrations/000048_agent_share_links.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(shareMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -162,7 +167,280 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	events := usecase.NewEventService(NewEventRepository(db), a)
 	s.SetCommentUsecase(usecase.NewCommentService(NewCommentRepository(db), features, a, events))
 	s.SetCollectionDependencies(NewCollectionRepository(db), events)
+	s.SetShareLinks(NewShareLinkRepository(db))
 	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
+}
+func TestAgentShareScopeCanTargetOneScene(t *testing.T) {
+	_, agents, _, owner, ref := agentFixture(t)
+	key, err := agents.CreateAgentKey(context.Background(), owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatalf("scene-targeted share key: %v", err)
+	}
+	if len(key.Scopes) != 1 || key.Scopes[0] != "scene:share" || len(key.SceneIDs) != 1 || key.SceneIDs[0] != ref.SceneID {
+		t.Fatalf("incorrect share key target or scope: %+v", key.AgentKey)
+	}
+}
+func TestAgentShareLinksListStartsEmpty(t *testing.T) {
+	_, agents, access, owner, ref := agentFixture(t)
+	key, err := agents.CreateAgentKey(context.Background(), owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler.NewAgentHandler(agents, nil, access).Routes()
+	request := httptest.NewRequest("GET", "/workspaces/"+ref.WorkspaceID.String()+"/scenes/"+ref.SceneID.String()+"/share-links?limit=10", nil)
+	request.Header.Set("Authorization", "Bearer "+key.Key)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"items":[]`) {
+		t.Fatalf("empty share page: %d %s", response.Code, response.Body.String())
+	}
+}
+func TestAgentShareLinkAcceptsSixByteUnicodePassword(t *testing.T) {
+	_, agents, access, owner, ref := agentFixture(t)
+	key, err := agents.CreateAgentKey(context.Background(), owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler.NewAgentHandler(agents, nil, access).Routes()
+	body := fmt.Sprintf(`{"requestId":%q,"access":"view","allowComments":false,"password":"ééé"}`, uuid.New().String())
+	request := httptest.NewRequest("POST", "/workspaces/"+ref.WorkspaceID.String()+"/scenes/"+ref.SceneID.String()+"/share-links", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+key.Key)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if response.Code != 201 {
+		t.Fatalf("six-byte password rejected: %d %s", response.Code, response.Body.String())
+	}
+}
+func TestAgentShareLinkCreateRetryAndRevoke(t *testing.T) {
+	repo, agents, access, owner, ref := agentFixture(t)
+	key, err := agents.CreateAgentKey(context.Background(), owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler.NewAgentHandler(agents, nil, access).Routes()
+	base := "/workspaces/" + ref.WorkspaceID.String() + "/scenes/" + ref.SceneID.String() + "/share-links"
+	requestID := uuid.New()
+	body := fmt.Sprintf(`{"requestId":%q,"access":"view","allowComments":true,"password":"secret-pass"}`, requestID.String())
+	call := func(method, path, payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, path, strings.NewReader(payload))
+		request.Header.Set("Authorization", "Bearer "+key.Key)
+		if payload != "" {
+			request.Header.Set("Content-Type", "application/json")
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		return response
+	}
+	first := call("POST", base, body)
+	if first.Code != 201 {
+		t.Fatalf("create link: %d %s", first.Code, first.Body.String())
+	}
+	var created domain.CreatedShareLink
+	if err := json.Unmarshal(first.Body.Bytes(), &created); err != nil || created.Token == "" || created.ID == uuid.Nil {
+		t.Fatalf("created link: %+v %v", created, err)
+	}
+	rooms, err := usecase.NewRoomService(NewShareLinkRepository(repo.db), access, []byte(strings.Repeat("r", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rooms.ExchangePublicSession(context.Background(), created.Token, "wrong-pass", "Guest"); !errors.Is(err, domain.ErrSharePassword) {
+		t.Fatalf("share password bypass: %v", err)
+	}
+	guest, err := rooms.ExchangePublicSession(context.Background(), created.Token, "secret-pass", "Guest")
+	if err != nil {
+		t.Fatalf("share token cannot open public session: %v", err)
+	}
+	identity, err := rooms.ParseSceneSession(guest.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decision, err := access.Resolve(context.Background(), identity.Principal, ref); err != nil || decision.Access != domain.AccessView {
+		t.Fatalf("guest view access: %+v %v", decision, err)
+	}
+	replay := call("POST", base, body)
+	if replay.Code != 201 || !bytes.Equal(first.Body.Bytes(), replay.Body.Bytes()) {
+		t.Fatalf("exact retry: %d %s", replay.Code, replay.Body.String())
+	}
+	changed := call("POST", base, strings.Replace(body, `"view"`, `"edit"`, 1))
+	if changed.Code != 409 || !strings.Contains(changed.Body.String(), "REQUEST_ID_REUSED") {
+		t.Fatalf("changed retry: %d %s", changed.Code, changed.Body.String())
+	}
+	listed := call("GET", base+"?limit=10", "")
+	if listed.Code != 200 || !strings.Contains(listed.Body.String(), created.ID.String()) || strings.Contains(listed.Body.String(), created.Token) || strings.Contains(listed.Body.String(), "secret-pass") {
+		t.Fatalf("list metadata: %d %s", listed.Code, listed.Body.String())
+	}
+	revoked := call("POST", base+"/"+created.ID.String()+"/revoke", "")
+	if revoked.Code != 200 {
+		t.Fatalf("revoke link: %d %s", revoked.Code, revoked.Body.String())
+	}
+	if call("POST", base+"/"+created.ID.String()+"/revoke", "").Code != 200 {
+		t.Fatal("revoke retry did not converge")
+	}
+	if replayAfterRevoke := call("POST", base, body); replayAfterRevoke.Code != 404 {
+		t.Fatalf("revoked create receipt reissued dead token: %d %s", replayAfterRevoke.Code, replayAfterRevoke.Body.String())
+	}
+	if _, err := rooms.MintRoomToken(context.Background(), identity.Principal, ref); err == nil {
+		t.Fatal("revoked guest session retained access")
+	}
+	if _, err := rooms.ExchangePublicSession(context.Background(), created.Token, "secret-pass", "Guest"); err == nil {
+		t.Fatal("revoked token retained access")
+	}
+	var count int64
+	if err := repo.db.Table("share_links").Where("id=?", created.ID).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("link persisted once: %d %v", count, err)
+	}
+	var persisted struct {
+		TokenHash    string
+		PasswordHash string
+	}
+	if err := repo.db.Table("share_links").Select("token_hash,password_hash").Where("id=?", created.ID).Scan(&persisted).Error; err != nil || persisted.TokenHash == created.Token || persisted.PasswordHash == "secret-pass" {
+		t.Fatalf("plaintext credential persisted: %v", err)
+	}
+	var receipt struct {
+		PayloadHash string
+		Response    string
+	}
+	if err := repo.db.Table("agent_share_link_create_receipts").Select("payload_hash,response::text AS response").Where("key_id=? AND request_id=?", key.ID, requestID).Scan(&receipt).Error; err != nil || strings.Contains(receipt.Response, created.Token) || strings.Contains(receipt.Response, "secret-pass") || receipt.PayloadHash == "" {
+		t.Fatalf("receipt leaked secret: %+v %v", receipt, err)
+	}
+	for _, tool := range []string{"create_share_link", "list_share_links", "revoke_share_link"} {
+		count = 0
+		if err := repo.db.Table("agent_operation_audit").Where("key_id=? AND tool=? AND scope='scene:share' AND outcome='success'", key.ID, tool).Count(&count).Error; err != nil || count == 0 {
+			t.Fatalf("missing share operation audit %s: %d %v", tool, count, err)
+		}
+	}
+}
+func TestAgentShareLinkAuthorityAndReceiptReplay(t *testing.T) {
+	repo, agents, access, owner, ref := agentFixture(t)
+	otherScene := uuid.New()
+	mustExec(t, repo.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,'Other scene')", otherScene, ref.WorkspaceID)
+	share, err := agents.CreateAgentKey(context.Background(), owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := agents.CreateAgentKey(context.Background(), owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := handler.NewAgentHandler(agents, nil, access).Routes()
+	requestID := uuid.New()
+	body := fmt.Sprintf(`{"requestId":%q,"access":"view","allowComments":false}`, requestID.String())
+	path := func(scene uuid.UUID) string {
+		return "/workspaces/" + ref.WorkspaceID.String() + "/scenes/" + scene.String() + "/share-links"
+	}
+	call := func(key, method, url, payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, url, strings.NewReader(payload))
+		request.Header.Set("Authorization", "Bearer "+key)
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		return response
+	}
+	if response := call(read.Key, "POST", path(ref.SceneID), body); response.Code != 403 {
+		t.Fatalf("read key created link: %d %s", response.Code, response.Body.String())
+	}
+	if response := call(share.Key, "POST", path(otherScene), body); response.Code != 404 {
+		t.Fatalf("cross-scene share: %d %s", response.Code, response.Body.String())
+	}
+	mustExec(t, repo.db, "UPDATE scenes SET pending_duplicate=true WHERE id=?", ref.SceneID)
+	if response := call(share.Key, "POST", path(ref.SceneID), body); response.Code != 404 {
+		t.Fatalf("pending duplicate shared: %d %s", response.Code, response.Body.String())
+	}
+	mustExec(t, repo.db, "UPDATE scenes SET pending_duplicate=false WHERE id=?", ref.SceneID)
+	first := call(share.Key, "POST", path(ref.SceneID), body)
+	if first.Code != 201 {
+		t.Fatalf("create: %d %s", first.Code, first.Body.String())
+	}
+	mustExec(t, repo.db, "UPDATE workspace_members SET role='editor' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if response := call(share.Key, "POST", path(ref.SceneID), body); response.Code != 403 {
+		t.Fatalf("lost owner replayed receipt: %d %s", response.Code, response.Body.String())
+	}
+	mustExec(t, repo.db, "UPDATE workspace_members SET role='owner' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if err := agents.RevokeKey(context.Background(), owner, ref.WorkspaceID, share.ID); err != nil {
+		t.Fatal(err)
+	}
+	if response := call(share.Key, "POST", path(ref.SceneID), body); response.Code != 401 {
+		t.Fatalf("revoked key replayed receipt: %d %s", response.Code, response.Body.String())
+	}
+	if response := call(share.Key, "GET", path(ref.SceneID), ""); response.Code != 401 {
+		t.Fatalf("revoked key listed links: %d %s", response.Code, response.Body.String())
+	}
+}
+func TestAgentShareLinkConcurrentRetryAndIndependentKeys(t *testing.T) {
+	repo, agents, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	first, err := agents.CreateAgentKey(ctx, owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := agents.CreateAgentKey(ctx, owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := agents.AuthenticateAgent(ctx, first.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := agents.AuthenticateAgent(ctx, second.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	input := domain.CreateShareLink{Access: "edit", AllowComments: true}
+	type outcome struct {
+		link domain.CreatedShareLink
+		err  error
+	}
+	results := make(chan outcome, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			link, err := agents.CreateShareLink(ctx, a, first.Key, ref, requestID, input)
+			results <- outcome{link, err}
+		}()
+	}
+	left, right := <-results, <-results
+	if left.err != nil || right.err != nil || left.link.ID != right.link.ID || left.link.Token != right.link.Token {
+		t.Fatalf("same-key concurrent retry diverged: %+v %+v", left, right)
+	}
+	other, err := agents.CreateShareLink(ctx, b, second.Key, ref, requestID, input)
+	if err != nil || other.ID == left.link.ID || other.Token == left.link.Token {
+		t.Fatalf("independent key link: %+v %v", other, err)
+	}
+	var count int64
+	if err := repo.db.Table("share_links").Where("workspace_id=? AND scene_id=?", ref.WorkspaceID, ref.SceneID).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("expected two links, one per key: %d %v", count, err)
+	}
+}
+func TestAgentShareLinkMigrationDownKeepsReceiptsAndAudit(t *testing.T) {
+	repo, agents, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	key, err := agents.CreateAgentKey(ctx, owner, []string{"scene:share"}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := agents.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := agents.CreateShareLink(ctx, principal, key.Key, ref, uuid.New(), domain.CreateShareLink{Access: "view"})
+	if err != nil || created.Token == "" {
+		t.Fatalf("create: %+v %v", created, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000048_agent_share_links.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("lossy share-link rollback accepted")
+	}
+	var count int64
+	if err := repo.db.Table("agent_share_link_create_receipts").Where("link_id=?", created.ID).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("receipt lost: %d %v", count, err)
+	}
+	if err := repo.db.Table("agent_operation_audit").Where("tool='create_share_link' AND key_id=?", key.ID).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("audit lost: %d %v", count, err)
+	}
 }
 func TestAgentAddElementsAuditConstraintPreservesRows(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)

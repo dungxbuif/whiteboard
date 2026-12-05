@@ -28,6 +28,7 @@ const (
 	ScopeSceneTrash       = "scene:trash"
 	ScopeSceneExport      = "scene:export"
 	ScopeSceneDuplicate   = "scene:duplicate"
+	ScopeSceneShare       = "scene:share"
 )
 
 type AgentTargets struct {

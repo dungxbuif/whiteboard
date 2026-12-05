@@ -39,6 +39,8 @@ Editors create and change content; viewers have reading controls. A scene overri
 3. Copy the new URL immediately. Closing the dialog clears the one-time URL; existing links show metadata and whether comments are allowed.
 4. Select **Revoke** beside the link to stop future access. Other links remain independent.
 
+If you revoke a link while a guest is editing, their connection closes and the canvas shows **Access revoked · Recovery retained** after its next authority check. They can export pending work from **More scene actions**; a new link and a new guest session are required to rejoin.
+
 A view link reads only its scene. An edit link asks guests for a display name; this does not create an account or grant workspace membership. The browser exchanges the link and optional password in POST bodies, then retains the scoped, short-lived scene session in the current tab's sessionStorage so reload preserves its guest identity. Public password mistakes leave your normal account signed in. Public requests never attach the account login token; scoped scene credentials never replace it.
 
 The public scene remains read-only until fresh room admission and

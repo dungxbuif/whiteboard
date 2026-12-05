@@ -175,6 +175,7 @@ func main() {
 	agents := usecase.NewAgentService(postgresrepo.NewAgentRepository(db), accessService)
 	agents.SetSceneUsecase(sceneUsecase)
 	agents.SetFolderUsecase(folderUsecase)
+	agents.SetShareLinks(shareLinkRepo)
 	agentHandler := handler.NewAgentHandler(agents, rooms, accessService)
 	features := usecase.NewFeatureService(postgresrepo.NewFeatureRepository(db), accessService)
 	capabilityHandler.SetFeatureService(features)
