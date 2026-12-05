@@ -9,7 +9,7 @@ import { AccessError } from './auth.js';
 import type { GoClient } from './go-client.js';
 
 const scopes: Record<string, string> = {
-  list_workspaces: 'workspace:read', get_workspace: 'workspace:read', get_workspace_policy: 'workspace:read', list_collections: 'collection:read', get_collection: 'collection:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', get_scene: 'scene:read',
+  list_workspaces: 'workspace:read', get_workspace: 'workspace:read', get_workspace_policy: 'workspace:read', list_collections: 'collection:read', get_collection: 'collection:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', search_scene_content: 'scene:read', get_scene: 'scene:read',
   create_collection:'collection:manage',update_collection:'collection:manage',delete_collection:'collection:manage',add_scene_to_collection:'collection:manage',remove_scene_from_collection:'collection:manage',reorder_collection_scenes:'collection:manage',
   create_folder: 'folder:manage', rename_folder: 'folder:manage', move_folder: 'folder:manage', set_folder_star: 'folder:manage', list_trashed_folders: 'folder:manage', trash_folder: 'folder:manage', restore_folder: 'folder:manage', duplicate_scene: 'scene:duplicate',
   list_comment_threads:'comment:read',get_comment_thread:'comment:read',
@@ -25,7 +25,7 @@ const failureClasses = new Set([
   'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',
   'INVALID_INPUT', 'PROJECTION_TOO_LARGE', 'UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'FEATURE_DISABLED', 'REVISION_CONFLICT', 'COLLECTION_NAME_CONFLICT',
   'UNKNOWN_TOOL', 'AGENT_API_ERROR', 'INVALID_API_RESPONSE', 'UPSTREAM_UNAVAILABLE',
-  'CONFLICT', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT',
+  'CONFLICT', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT', 'SEARCH_OVERLOADED',
   'SESSION_NOT_FOUND', 'SESSION_PRINCIPAL_MISMATCH', 'INITIALIZE_REQUIRED', 'SESSION_LIMIT', 'INVALID_SESSION',
 ]);
 function uuid(value: unknown): string | null {

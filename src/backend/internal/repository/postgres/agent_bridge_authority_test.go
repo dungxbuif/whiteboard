@@ -7,15 +7,97 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
-type recordingAgentCollab struct{ calls int }
+type recordingAgentCollab struct {
+	calls     int
+	operation string
+	envelope  map[string]any
+	fault     error
+}
 
-func (remote *recordingAgentCollab) Call(domain.Context, string, domain.SceneRef, map[string]any, int64) (json.RawMessage, error) {
+func (remote *recordingAgentCollab) Call(_ domain.Context, operation string, _ domain.SceneRef, envelope map[string]any, _ int64) (json.RawMessage, error) {
 	remote.calls++
+	remote.operation, remote.envelope = operation, envelope
+	if remote.fault != nil {
+		return nil, remote.fault
+	}
 	return json.RawMessage(`{"requestId":"bridge-test","sequence":"1","stateVector":""}`), nil
+}
+
+func TestAgentSceneContentSearchBridgeChecksScopeAndAudits(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	caps, _ := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	keyFor := func(scope string) (domain.AgentKey, domain.Principal) {
+		issued, err := agents.CreateAgentKey(ctx, owner, []string{scope}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		principal, err := agents.AuthenticateAgent(ctx, issued.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return issued.AgentKey, principal
+	}
+	readKey, read := keyFor(domain.ScopeSceneRead)
+	_, write := keyFor(domain.ScopeSceneWrite)
+	other := uuid.New()
+	mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", other, ref.WorkspaceID, "Other")
+	targetedKey, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targeted, err := agents.AuthenticateAgent(ctx, targetedKey.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.SearchContent(ctx, targeted, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: other}, usecase.AgentSearchContentInput{Types: []string{"rectangle"}, Limit: 25}); !errors.Is(err, domain.ErrInaccessible) || remote.calls != 0 {
+		t.Fatalf("targeted key crossed scene: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.SearchContent(ctx, read, ref, usecase.AgentSearchContentInput{Limit: 25}); !errors.Is(err, domain.ErrAgentInput) || remote.calls != 0 {
+		t.Fatalf("unfiltered search reached collab: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.SearchContent(ctx, write, ref, usecase.AgentSearchContentInput{Query: "label", Limit: 25}); err == nil || remote.calls != 0 {
+		t.Fatalf("write-only key reached search: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.SearchContent(ctx, read, ref, usecase.AgentSearchContentInput{Query: "label", Types: []string{"text"}, Limit: 25}); err != nil || remote.calls != 1 || remote.operation != "search-content" || remote.envelope["query"] != "label" {
+		t.Fatalf("authorized search: calls=%d operation=%s envelope=%v err=%v", remote.calls, remote.operation, remote.envelope, err)
+	}
+	var count int64
+	if err := r.db.Table("agent_operation_audit").Where("key_id=? AND tool='search_scene_content' AND scope=?", readKey.ID, domain.ScopeSceneRead).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("search audit count=%d err=%v", count, err)
+	}
+	remote.fault = &domain.AgentCollabError{Status: 400, Code: "INVALID_INPUT"}
+	if _, err := bridge.SearchContent(ctx, read, ref, usecase.AgentSearchContentInput{Query: "label", Limit: 25}); err == nil {
+		t.Fatal("invalid cursor response was accepted")
+	}
+	var invalidAudit struct{ Outcome string }
+	if err := r.db.Table("agent_operation_audit").Select("outcome").Where("key_id=? AND tool='search_scene_content'", readKey.ID).Order("created_at DESC").First(&invalidAudit).Error; err != nil || invalidAudit.Outcome != "invalid" {
+		t.Fatalf("remote invalid input audit=%+v err=%v", invalidAudit, err)
+	}
+	remote.fault = nil
+	if err := agents.RevokeKey(ctx, owner, ref.WorkspaceID, readKey.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.SearchContent(ctx, read, ref, usecase.AgentSearchContentInput{Types: []string{"rectangle"}, Limit: 25}); !errors.Is(err, domain.ErrAgentCredential) || remote.calls != 2 {
+		t.Fatalf("revoked search: calls=%d err=%v", remote.calls, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000045_agent_scene_search.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("down migration discarded search audit rows")
+	}
 }
 
 func TestAgentAddElementsBridgeRejectsWrongOpAndReadOnlyKey(t *testing.T) {

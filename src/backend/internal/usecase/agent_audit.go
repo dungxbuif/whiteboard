@@ -9,12 +9,24 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
+	var remote *domain.AgentCollabError
 	switch {
 	case err == nil:
 		return "success", ""
+	case errors.As(err, &remote):
+		switch remote.Code {
+		case "INVALID_INPUT", "INVALID_UPDATE", "PROJECTION_TOO_LARGE", "CONFLICT":
+			return "invalid", remote.Code
+		case "FORBIDDEN", "UNAUTHENTICATED", "STALE_AUTHORITY", "FEATURE_DISABLED":
+			return "denied", remote.Code
+		case "SEARCH_OVERLOADED":
+			return "failure", remote.Code
+		default:
+			return "failure", "OPERATION_UNAVAILABLE"
+		}
 	case errors.Is(err, domain.ErrAccessDenied), errors.Is(err, domain.ErrOwnerProtected):
 		return "denied", "ACCESS_DENIED"
 	case errors.Is(err, domain.ErrAgentCredential), errors.Is(err, domain.ErrInvalidSceneSession):
@@ -269,7 +281,7 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeCommentRead
 	case "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved":
 		return domain.ScopeCommentWrite
-	case "list_scenes", "search_scenes", "get_scene", "get_scene_activity":
+	case "list_scenes", "search_scenes", "search_scene_content", "get_scene", "get_scene_activity":
 		return domain.ScopeSceneRead
 	case "create_scene":
 		return domain.ScopeSceneCreate

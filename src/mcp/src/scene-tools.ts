@@ -16,9 +16,20 @@ export const sceneSchemas={
  patch_elements:z.object({...mutationFields,patches:z.array(z.object({id:elementId,fields:z.record(z.string(),z.unknown())}).strict()).min(1).max(500)}).strict(),
  delete_elements:z.object({...mutationFields,ids:z.array(elementId).min(1).max(500)}).strict(),
  get_scene_activity:z.object({sceneRef:sceneRefSchema,cursor:sequenceSchema.default('0'),limit:z.number().int().min(1).max(50).default(50)}).strict(),
+ search_scene_content:z.object({sceneRef:sceneRefSchema,query:z.string().trim().min(1).max(200).optional(),types:z.array(z.enum(['rectangle','diamond','ellipse','text','line','arrow','freedraw','image','frame','magicframe'])).min(1).max(10).optional(),frameId:elementId.optional(),cursor:z.string().max(2048).optional(),limit:z.number().int().min(1).max(50).default(25)}).strict().refine(value=>value.query!==undefined||value.types!==undefined||value.frameId!==undefined,{message:'Provide text, type or frame locator'}),
 };
-export const sceneTools:Tool[]=Object.entries(sceneSchemas).map(([name,schema])=>({name,description:name==='get_scene_activity'?'Read bounded redacted committed activity. Requires scene:read.':'Apply targeted changes with an exact durable sequence. Requires scene:write; read is independent. Retain requestId and arguments on uncertain retries.',inputSchema:z.toJSONSchema(schema) as Tool['inputSchema'],annotations:{readOnlyHint:name==='get_scene_activity',destructiveHint:name==='patch_elements'||name==='delete_elements',idempotentHint:true,openWorldHint:false}}));
+export const sceneTools:Tool[]=Object.entries(sceneSchemas).map(([name,schema])=>({name,description:name==='get_scene_activity'?'Read bounded redacted committed activity. Requires scene:read.':name==='search_scene_content'?'Find text, type or direct frame members in a scene beyond get_scene size limits. Requires scene:read. Cursor is revision bound; retry from the first page after CONFLICT.':'Apply targeted changes with an exact durable sequence. Requires scene:write; read is independent. Retain requestId and arguments on uncertain retries.',inputSchema:z.toJSONSchema(schema) as Tool['inputSchema'],annotations:{readOnlyHint:name==='get_scene_activity'||name==='search_scene_content',destructiveHint:name==='patch_elements'||name==='delete_elements',idempotentHint:true,openWorldHint:false}}));
 export async function callSceneTool(name:string,args:Record<string,unknown>,api:GoClient):Promise<Record<string,unknown>|undefined>{
+ if(name==='search_scene_content'){
+  const a=sceneSchemas.search_scene_content.parse(args);
+  const params=new URLSearchParams();
+  if(a.query!==undefined)params.set('query',a.query);
+  for(const type of a.types??[])params.append('type',type);
+  if(a.frameId!==undefined)params.set('frameId',a.frameId);
+  if(a.cursor!==undefined)params.set('cursor',a.cursor);
+  params.set('limit',String(a.limit));
+  return api.request(agentScenePath(a.sceneRef)+'/content-search?'+params.toString());
+ }
  if(name==='get_scene_activity'){const a=sceneSchemas.get_scene_activity.parse(args);return api.request(agentScenePath(a.sceneRef)+`/activity?cursor=${a.cursor}&limit=${a.limit}`);}
  if(name==='add_elements'){const a=sceneSchemas.add_elements.parse(args);const receipt=await submitMutation(api,{...a.sceneRef,requestId:a.requestId,expectedSequence:a.expectedSequence,commands:[{op:'add',elements:a.elements}]},name);return mutationResult(api,a.sceneRef,receipt,a.elements.map(element=>element.id));}
  if(name==='patch_elements'){const a=sceneSchemas.patch_elements.parse(args);const receipt=await submitMutation(api,{...a.sceneRef,requestId:a.requestId,expectedSequence:a.expectedSequence,commands:[{op:'patch',patches:a.patches}]},name);return mutationResult(api,a.sceneRef,receipt);}

@@ -10,7 +10,10 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 	"io"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -98,6 +101,67 @@ func (b *AgentBridge) Projection(ctx domain.Context, p domain.Principal, ref dom
 }
 func (b *AgentBridge) LayoutProjection(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (json.RawMessage, error) {
 	return b.read(ctx, p, ref, "check_layout", domain.ActionSceneExport, "export-projection", map[string]any{}, agentExportBytes)
+}
+
+type AgentSearchContentInput struct {
+	Query   string   `json:"query,omitempty"`
+	Types   []string `json:"types,omitempty"`
+	FrameID string   `json:"frameId,omitempty"`
+	Cursor  string   `json:"cursor,omitempty"`
+	Limit   int      `json:"limit,omitempty"`
+}
+
+var agentNativeID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+var agentSearchCursor = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+
+func validAgentSearchContent(in AgentSearchContentInput) bool {
+	query := strings.TrimSpace(in.Query)
+	if utf8.RuneCountInString(query) > 200 || (in.Query != "" && query == "") || (query == "" && len(in.Types) == 0 && in.FrameID == "") || in.Limit < 1 || in.Limit > 50 || len(in.Types) > 10 {
+		return false
+	}
+	if in.FrameID != "" && !agentNativeID.MatchString(in.FrameID) || in.Cursor != "" && (len(in.Cursor) > 2048 || !agentSearchCursor.MatchString(in.Cursor)) {
+		return false
+	}
+	allowed := []string{"rectangle", "diamond", "ellipse", "text", "line", "arrow", "freedraw", "image", "frame", "magicframe"}
+	seen := map[string]bool{}
+	for _, kind := range in.Types {
+		if !slices.Contains(allowed, kind) || seen[kind] {
+			return false
+		}
+		seen[kind] = true
+	}
+	return true
+}
+
+func (b *AgentBridge) SearchContent(ctx domain.Context, p domain.Principal, ref domain.SceneRef, in AgentSearchContentInput) (json.RawMessage, error) {
+	result, err := b.agents.RunAuditedRemoteOperation(ctx, p, "search_scene_content", ref, func(ctx domain.Context) (any, error) {
+		if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil || !validAgentSearchContent(in) {
+			return nil, domain.ErrAgentInput
+		}
+		digest := sha256.Sum256(nil)
+		grant, err := b.grant(ctx, p, ref, domain.ActionSceneRead, uuid.NewString(), hex.EncodeToString(digest[:]), "")
+		if err != nil {
+			return nil, err
+		}
+		envelope := map[string]any{"grant": grant.Token, "workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String(), "limit": in.Limit}
+		if in.Query != "" {
+			envelope["query"] = strings.TrimSpace(in.Query)
+		}
+		if len(in.Types) > 0 {
+			envelope["types"] = in.Types
+		}
+		if in.FrameID != "" {
+			envelope["frameId"] = in.FrameID
+		}
+		if in.Cursor != "" {
+			envelope["cursor"] = in.Cursor
+		}
+		return b.remote.Call(ctx, "search-content", ref, envelope, agentProjectionBytes)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.(json.RawMessage), nil
 }
 func (b *AgentBridge) Activity(ctx domain.Context, p domain.Principal, ref domain.SceneRef, cursor string, limit int) (json.RawMessage, error) {
 	if cursor == "" {

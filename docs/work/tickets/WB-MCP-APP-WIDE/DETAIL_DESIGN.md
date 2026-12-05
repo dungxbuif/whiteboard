@@ -1,6 +1,6 @@
 # App-wide MCP control: capability gap
 
-Status: in_progress (48-tool local candidate includes workspace detail/policy reads, folder lifecycle, scene metadata/lifecycle and comments; workspace collection reads and mutations added locally; sharing, settings and presentation remain open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
+Status: in_progress (49-tool local candidate includes bounded scene-content search, workspace detail/policy reads, folder lifecycle, scene metadata/lifecycle and comments; workspace collection reads and mutations added locally; sharing, settings and presentation remain open). Owner requirement (2026-12-05): “MCP là control toàn app”. Related: [embedded agent](../WB-EMBEDDED-AGENT/DETAIL_DESIGN.md), [native MCP](../../../decisions/0011-native-mcp.md), [official Plus catalog comparison](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md), [backlog](../../BACKLOG.md).
 
 The preceding MCP baseline has 14 tools centered on workspace/scene listing, scene creation, native drawing, activity and export. The browser app also manages workspace membership, folders, scene moves/trash, collections, sharing, comments, versions, presentation and settings. These actions do not all have agent MCP tools today. Do not describe the current catalog as full-app control.
 

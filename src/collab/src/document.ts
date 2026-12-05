@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import {MAX_FRAME_BYTES,validateSceneContent,assertSerializable,type SceneContent} from '@collab/contracts';
+import {MAX_FRAME_BYTES,validateSceneContent,assertSerializable,type SceneContent,type NativeElement} from '@collab/contracts';
 import {runValidationJob} from './validation-job.js';
 export type ValidatedUpdate = {update:Uint8Array;content:SceneContent;stateVector:Uint8Array};
 export const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
@@ -91,6 +91,26 @@ export function materializeScene(doc:Y.Doc):SceneContent {
   }
   const presentationOrder=orderedIDs(doc.getArray('presentationOrder'),new Set(plainElements.keys()));
   return validateSceneContent({elements:[...order,...omitted].map(id=>plainElements.get(id)),appState:plainMap(doc.getMap('appState')),files,...(presentationOrder.length?{presentationOrder}:{})});
+}
+export function searchableSceneDoc(doc:Y.Doc):{length:number;at(index:number):NativeElement}{
+  for(const [key,type] of doc.share){
+    if(!roots.includes(key))throw new Error('Unknown document root');
+    if(mapRoots.has(key))assertMapShape(type);else assertArrayShape(type);
+  }
+  if(doc.store.pendingStructs||doc.store.pendingDs)throw new Error('Unresolved update dependencies');
+  const elements=doc.getMap<Y.Map<unknown>>('elements');
+  assertFieldMaps(elements);
+  const order=orderedIDs(doc.getArray('order'),new Set(elements.keys()));
+  const ordered=new Set(order);
+  const ids=[...order,...[...elements.keys()].filter(id=>!ordered.has(id)).sort()];
+  return {length:ids.length,at(index:number){
+    if(!Number.isInteger(index)||index<0||index>=ids.length)throw new Error('Invalid element offset');
+    const map=elements.get(ids[index]);
+    if(!(map instanceof Y.Map))throw new Error('Element must be a field map');
+    const value=plainMap(map);
+    if(value.id!==ids[index])throw new Error('Element ID mismatch');
+    return value as NativeElement;
+  }};
 }
 async function validateCandidateLimit(current:Y.Doc,update:Uint8Array,maxUpdateBytes:number):Promise<ValidatedUpdate> {
   if(!(update instanceof Uint8Array)||update.byteLength>maxUpdateBytes)throw new Error('Update byte limit exceeded');

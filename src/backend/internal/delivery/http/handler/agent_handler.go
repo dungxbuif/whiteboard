@@ -566,6 +566,40 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/content-search", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		if h.bridge == nil {
+			writeSharingError(w, r, 503, "UNAVAILABLE", "Durable scene service unavailable")
+			return
+		}
+		params := r.URL.Query()
+		for key := range params {
+			if key != "query" && key != "type" && key != "frameId" && key != "cursor" && key != "limit" || len(params[key]) != 1 && key != "type" {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+		}
+		limit := 25
+		if params.Has("limit") {
+			limit, err = strconv.Atoi(params.Get("limit"))
+			if err != nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+		}
+		out, err := h.bridge.SearchContent(r.Context(), agentPrincipal(r), ref, usecase.AgentSearchContentInput{
+			Query: params.Get("query"), Types: params["type"], FrameID: params.Get("frameId"), Cursor: params.Get("cursor"), Limit: limit,
+		})
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/folder", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil || ref.SceneID == uuid.Nil {

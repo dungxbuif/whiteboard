@@ -4,7 +4,7 @@ import type {Pool,PoolClient} from 'pg';
 import * as Y from 'yjs';
 import {MAX_FRAME_BYTES,validateSceneContent,type SceneRef,type MutationReceipt,type SceneContent} from '@collab/contracts';
 import {Authority,CollabError,hash,requestID,revision,type Principal,type Decision,type PresentationDecision} from './auth.js';
-import {createSceneDoc,materializeScene,validateCandidate,validateRestoreCandidate,MAX_SNAPSHOT_BYTES,SnapshotHistoryLimitError} from './document.js';
+import {createSceneDoc,materializeScene,searchableSceneDoc,validateCandidate,validateRestoreCandidate,MAX_SNAPSHOT_BYTES,SnapshotHistoryLimitError} from './document.js';
 import {parseMutation,commandUpdate} from './commands.js';
 import {promoteLegacy} from './promotion.js';
 import {RateLimit} from './rate-limit.js';
@@ -12,6 +12,7 @@ import {RuntimeOwnership,type OwnerLease} from './ownership.js';
 import {MAX_VERSION_BYTES,canonicalSceneBytes,canonicalVersionPayload,referencedAssetIDs,type CaptureVersionInput,type VersionSummary} from './versions.js';
 import {canonicalRestorePayload,restoreUpdate,type RestoreVersionInput,type RestoreVersionResult} from './version-restore.js';
 import {libraryInsertionUpdate,materializeLibraryInsertion,parseLibraryInsertion,type LibraryInsertionResult} from './library.js';
+import {searchContentPage,type SearchContentInput,type SearchContentPage} from './search-content.js';
 export type SceneState={doc:Y.Doc;content:SceneContent;documentId:string;sequence:string;stateVector:string;access:'view'|'edit'};
 type Row={document_id:string;sequence:string;snapshot_sequence:string;snapshot:Buffer;snapshot_at:Date;legacy_content:unknown;legacy_content_version:string};
 function versionSummary(row:Record<string,unknown>):VersionSummary{
@@ -83,6 +84,14 @@ export class Persistence extends EventEmitter {
     if(!exporting&&(content.elements.length>500||Buffer.byteLength(JSON.stringify(result))>256*1024-2048))throw new CollabError('PROJECTION_TOO_LARGE','Scene exceeds projection limit',413);
     return result;
    }finally{doc.destroy();}
+  });
+ }
+ async searchContent(grant:string,ref:SceneRef,input:SearchContentInput):Promise<SearchContentPage>{
+  const decision=await this.authority.verifyDecision(grant,{...ref,action:'scene:read',payloadHash:hash(new Uint8Array())});
+  return this.transaction(ref,decision,async client=>{
+   const {row,doc}=await this.load(client,ref);
+   try{return searchContentPage(searchableSceneDoc(doc),ref,row.sequence,input,this.authority.config.grantSecret);}
+   finally{doc.destroy();}
   });
  }
  async readActivity(grant:string,ref:SceneRef,cursor='0',limit=50):Promise<Record<string,unknown>>{
