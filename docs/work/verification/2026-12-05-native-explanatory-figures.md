@@ -2,6 +2,8 @@
 
 Ticket: [WB-NATIVE-FIGURES](../tickets/WB-NATIVE-FIGURES/DETAIL_DESIGN.md). Research: [source note](../research/2026-12-05-native-explanatory-figures.md). Branch: `feature/wb-native-figures`, based on `feature/wb-mcp-main-integration`; no source tag or production deployment.
 
+Implementation and initial documentation commit: `889bab5`. The branch is stacked on the MCP main-integration candidate for review.
+
 ## Commands and results (2026-12-05)
 
 | Command | Result | Scope |
