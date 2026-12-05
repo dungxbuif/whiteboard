@@ -66,3 +66,7 @@ At branch commit `3038f69`, before the separate [dependency remediation](../tick
 - MCP image module import of `/app/mcp/dist/server.js` passed. With an in-memory SDK transport and a stubbed authentication method inside the image, MCP `listTools()` returned **14 tools including `add_elements`**; this checks package wiring and discovery, not authorization. A disposable `--network none` container launched the image's normal HTTP command with dummy loopback API/public URLs and a writable audit journal; `docker exec ... node -e 'fetch("http://127.0.0.1:3002/no-route")...'` returned expected `404 {"error":"NOT_FOUND"}`. The container was stopped and removed. No authority, database, mutation, export, or production endpoint was exercised by this image smoke.
 
 These local image IDs are diagnostic artifacts, not promoted immutable release digests. Rebuild and rerun the image gate after any approved lockfile change.
+
+## Review branch
+
+`feature/wb-mcp-add-elements` was pushed to GitLab (`homelab/devtool`) and GitHub (`dungxbuif/whiteboard`) at `84573bf`. [GitHub draft PR #1](https://github.com/dungxbuif/whiteboard/pull/1) targets `master` and explicitly keeps the dependency update, production canary, and owner-supplied external-agent acceptance open. This is a review artifact, not a merge or deployment.
