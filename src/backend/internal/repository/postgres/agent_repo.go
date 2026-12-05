@@ -164,7 +164,7 @@ func (r *AccessRepository) RequireAgentScope(ctx domain.Context, p domain.Princi
 	if role != domain.WorkspaceRoleOwner && state.Override != "" {
 		role = state.Override
 	}
-	if scope == domain.ScopeSceneWrite || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneTrash {
+	if scope == domain.ScopeSceneWrite || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneManage || scope == domain.ScopeSceneTrash {
 		if role != domain.WorkspaceRoleOwner && role != domain.WorkspaceRoleEditor {
 			return domain.ErrAccessDenied
 		}

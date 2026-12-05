@@ -213,6 +213,33 @@ test('fresh browsers load text-first agent writes and reject invalid existing-te
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
 });
 
+test('two agents rename and star a scene for two fresh browser sessions', async ({ browser, stack }) => {
+  const scene=await stack.scene('Before agent metadata');
+  const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
+  const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
+    stack.owner.token,stack.owner.workspaceId,'POST',{scopes:['scene:manage'],sceneIds:[scene.id]})));
+  const clients=[new Client({name:'metadata-agent-a',version:'1'}),new Client({name:'metadata-agent-b',version:'1'})];
+  const contexts=[] as Awaited<ReturnType<typeof browser.newContext>>[];
+  try {
+    await Promise.all(clients.map((client,index)=>client.connect(new StreamableHTTPClientTransport(
+      new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[index].key}`}}}))));
+    const renamed=await call(clients[0],'rename_scene',{...sceneRef,title:'  Renamed by agents  '});
+    expect(renamed).toMatchObject({id:scene.id,title:'Renamed by agents',isStarred:false});
+    const starred=await call(clients[1],'set_scene_star',{...sceneRef,isStarred:true});
+    expect(starred).toMatchObject({id:scene.id,title:'Renamed by agents',isStarred:true});
+    expect(starred).not.toHaveProperty('content');
+    contexts.push(await browser.newContext(),await browser.newContext());
+    const pages=await Promise.all(contexts.map(context=>context.newPage()));
+    await Promise.all([openScene(pages[0],stack,scene),openScene(pages[1],stack,scene,stack.editor)]);
+    for(const page of pages){
+      await expect(page.getByRole('status')).toHaveText('Saved',{timeout:30000});
+      await expect.poll(()=>page.evaluate(async()=>{const s=await import('/src/store/scene-store.ts' as string);
+        const current=s.default.getState().activeScene;return current&&{title:current.title,isStarred:current.isStarred};}))
+        .toEqual({title:'Renamed by agents',isStarred:true});
+    }
+  } finally {await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('agent frame append preserves legacy implicit slide order for two fresh browsers', async ({ browser, stack }) => {
   const base = { angle: 0, strokeColor: '#111111', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1,
     strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,

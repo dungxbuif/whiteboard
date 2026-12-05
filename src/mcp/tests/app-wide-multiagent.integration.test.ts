@@ -92,7 +92,7 @@ it('attributes two independent agents moving one scene through folders/root and 
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
-    const moverScopes = ['workspace:read', 'scene:move'];
+    const moverScopes = ['workspace:read', 'scene:move', 'scene:manage'];
     for (const label of ['full', 'write']) {
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
@@ -112,7 +112,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       clients.push(client);
       await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { Authorization: `Bearer ${f.keys[label]}` } } }));
       const discovery = await client.listTools();
-      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes']));
+      expect(discovery.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_folders', 'move_scene', 'search_scenes', 'rename_scene', 'set_scene_star']));
       return client;
     };
     const agentA = await connect('full'), agentB = await connect('write');
@@ -129,7 +129,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : 'scene:move',
+        scope: tool === 'list_folders' ? 'workspace:read' : tool === 'search_scenes' ? 'scene:read' : tool === 'move_scene' ? 'scene:move' : 'scene:manage',
         outcome: denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -183,6 +183,23 @@ it('attributes two independent agents moving one scene through folders/root and 
     await call(agentB, 'write', 'list_folders', { workspaceId: foreignWorkspace }, 'ACCESS_DENIED');
     expect(await snapshot(f.ref.sceneId)).toEqual(beforeDenied);
     await assertState(null);
+
+    const beforeMetadata = await snapshot(f.ref.sceneId);
+    for (const [client,label] of [[agentA,'full'],[agentB,'write']] as const) {
+      const renamed = await call(client,label,'rename_scene',{...f.ref,title:'  Renamed by agents  '});
+      expect(renamed).toMatchObject({id:f.ref.sceneId,title:'Renamed by agents',isStarred:label==='write'});
+      const starred = await call(client,label,'set_scene_star',{...f.ref,isStarred:true});
+      expect(starred).toMatchObject({id:f.ref.sceneId,title:'Renamed by agents',isStarred:true});
+      expect(starred).not.toHaveProperty('content');
+    }
+    await call(reader,'read','rename_scene',{...f.ref,title:'Denied'},'ACCESS_DENIED');
+    await call(targeted,'export','set_scene_star',{...f.ref,sceneId:unrelatedScene,isStarred:true},'NOT_FOUND');
+    const afterMetadata = await snapshot(f.ref.sceneId);
+    expect(afterMetadata.title).toBe('Renamed by agents');
+    expect(afterMetadata.is_starred).toBe(true);
+    expect(afterMetadata.content).toEqual(beforeMetadata.content);
+    expect(afterMetadata.content_version).toBe(beforeMetadata.content_version);
+    expect(await snapshot(unrelatedScene)).toEqual(unrelated);
 
     const rows = (await pool.query(`SELECT correlation_id,key_id,principal_id,workspace_id,requested_workspace_id,scene_id,
       tool,scope,outcome,failure_class FROM agent_operation_audit`)).rows;

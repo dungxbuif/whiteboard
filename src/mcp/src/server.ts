@@ -25,6 +25,8 @@ const schemas = {
   get_scene: scene,
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
+  rename_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), title: z.string().trim().min(1).refine(value=>[...value].length<=200) }).strict(),
+  set_scene_star: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), isStarred: z.boolean() }).strict(),
 };
 const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
@@ -34,13 +36,15 @@ const descriptions = {
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
+  rename_scene: 'Set a scene title. Requires scene:manage and current edit access; repeating a title converges.',
+  set_scene_star: 'Set a scene starred state. Requires scene:manage and current edit access.',
 };
 const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   name,
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: name !== 'create_scene' && name !== 'move_scene', destructiveHint: false,
+    readOnlyHint: !['create_scene','move_scene','rename_scene','set_scene_star'].includes(name), destructiveHint: false,
     idempotentHint: name !== 'create_scene', openWorldHint: false,
   },
 }));
@@ -98,6 +102,16 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'move_scene': {
             const a = schemas.move_scene.parse(args);
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/folder`, 'PUT', { folderId: a.folderId });
+            break;
+          }
+          case 'rename_scene': {
+            const a = schemas.rename_scene.parse(args);
+            result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/title`, 'PUT', {title:a.title});
+            break;
+          }
+          case 'set_scene_star': {
+            const a = schemas.set_scene_star.parse(args);
+            result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/star`, 'PUT', {isStarred:a.isStarred});
             break;
           }
           default: {

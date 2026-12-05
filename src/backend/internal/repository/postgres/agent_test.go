@@ -63,6 +63,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(searchMigration))
+	metadataMigration, e := os.ReadFile("../../../migrations/000035_agent_scene_metadata.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(metadataMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -269,6 +274,78 @@ func TestAgentMoveScene(t *testing.T) {
 	}
 	if _, e := s.MoveScene(ctx, rp, ref, &folder); e != domain.ErrAccessDenied {
 		t.Fatalf("scope denial: %v", e)
+	}
+}
+func TestAgentSceneMetadataManagement(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	other := uuid.New()
+	mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", other, ref.WorkspaceID, "Unrelated scene")
+	key, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, _ := s.AuthenticateAgent(ctx, key.Key)
+	second, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	sp, _ := s.AuthenticateAgent(ctx, second.Key)
+	type persisted struct {
+		Content        string
+		ContentVersion int64
+		FolderID       *uuid.UUID
+	}
+	read := func(id uuid.UUID) persisted {
+		var out persisted
+		if e := r.db.Raw("SELECT content::text AS content,content_version,folder_id FROM scenes WHERE id=?", id).Scan(&out).Error; e != nil {
+			t.Fatal(e)
+		}
+		return out
+	}
+	baseline, unrelated := read(ref.SceneID), read(other)
+	for index, principal := range []domain.Principal{p, sp} {
+		out, e := s.RenameScene(ctx, principal, ref, "  New name  ")
+		if e != nil || out.Title != "New name" || out.IsStarred != (index == 1) || out.ID != ref.SceneID {
+			t.Fatalf("rename: %+v %v", out, e)
+		}
+		star, e := s.SetSceneStar(ctx, principal, ref, true)
+		if e != nil || !star.IsStarred || star.Title != "New name" {
+			t.Fatalf("star: %+v %v", star, e)
+		}
+	}
+	if got := read(ref.SceneID); got.Content != baseline.Content || got.ContentVersion != baseline.ContentVersion || got.FolderID != nil {
+		t.Fatalf("content changed: %+v", got)
+	}
+	if got := read(other); got != unrelated {
+		t.Fatalf("unrelated changed: %+v", got)
+	}
+	if _, e = s.RenameScene(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: other}, "Forbidden"); e != domain.ErrInaccessible {
+		t.Fatalf("targeted rename: %v", e)
+	}
+	if _, e = s.SetSceneStar(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: other}, true); e != domain.ErrInaccessible {
+		t.Fatalf("targeted star: %v", e)
+	}
+	if _, e = s.RenameScene(ctx, p, ref, " "); e != domain.ErrAgentInput {
+		t.Fatalf("empty title: %v", e)
+	}
+	writeKey, e := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	wp, _ := s.AuthenticateAgent(ctx, writeKey.Key)
+	if _, e = s.RenameScene(ctx, wp, ref, "Denied"); e != domain.ErrAccessDenied {
+		t.Fatalf("write-only rename: %v", e)
+	}
+	if e = s.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.SetSceneStar(ctx, p, ref, false); e == nil {
+		t.Fatal("revoked key changed star")
+	}
+	var count int64
+	if e = r.db.Raw("SELECT count(*) FROM agent_operation_audit WHERE tool IN ('rename_scene','set_scene_star') AND outcome='success' AND scene_id=?", ref.SceneID).Scan(&count).Error; e != nil || count != 4 {
+		t.Fatalf("audit: %d %v", count, e)
 	}
 }
 func TestAgentFolderDiscovery(t *testing.T) {

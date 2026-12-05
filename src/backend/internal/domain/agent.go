@@ -17,6 +17,7 @@ const (
 	ScopeSceneCreate   = "scene:create"
 	ScopeSceneWrite    = "scene:write"
 	ScopeSceneMove     = "scene:move"
+	ScopeSceneManage   = "scene:manage"
 	ScopeSceneTrash    = "scene:trash"
 	ScopeSceneExport   = "scene:export"
 )
@@ -57,6 +58,13 @@ type AgentSceneLocation struct {
 	SceneID     uuid.UUID  `json:"sceneId"`
 	WorkspaceID uuid.UUID  `json:"workspaceId"`
 	FolderID    *uuid.UUID `json:"folderId"`
+}
+type AgentSceneMetadata struct {
+	ID             uuid.UUID `json:"id"`
+	WorkspaceID    uuid.UUID `json:"workspaceId"`
+	Title          string    `json:"title"`
+	IsStarred      bool      `json:"isStarred"`
+	ContentVersion int64     `json:"contentVersion"`
 }
 type AgentScene struct {
 	ID             uuid.UUID       `json:"id"`

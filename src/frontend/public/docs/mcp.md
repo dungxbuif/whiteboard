@@ -28,7 +28,7 @@ Set the returned value as `WHITEBOARD_AGENT_KEY` and connect to
 stored server-side only as SHA-256 digests, and are shown once at creation.
 Do not put a key in a URL, source file, prompt, or logs.
 
-- Scopes are independent: `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:trash`, `scene:export`.
+- Scopes are independent: `workspace:read`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:export`.
 - Build from `src/` in order: `npm run build --workspace ./packages/collab-contracts`, `npm run build --workspace ./packages/diagram-kit`, then `npm run build --workspace ./mcp` (includes export renderer).
 - Configure `WHITEBOARD_API_URL` for Go, `WHITEBOARD_PUBLIC_URL` for the public frontend/reverse-proxy serving `/w/...` and `/mcp/...`, `WHITEBOARD_AGENT_KEY`, and a unique absolute `MCP_AUDIT_PATH`. Both origins require HTTPS remotely (loopback HTTP is allowed), with no credentials, path, query or fragment. Scene/artifact links and remote exports use the public origin; it does not fall back to the API origin. Never give remote adapters internal service secrets.
 - Discover with `list_diagram_types`, `get_diagram_template({preset})`, `validate_diagram({preset,data,instanceId,...})`. Catalog/schema resources provide structured inputs.
@@ -39,6 +39,7 @@ Do not put a key in a URL, source file, prompt, or logs.
 - `delete_elements({sceneRef,ids,requestId,expectedSequence})` writes tombstones.
 - `get_scene_activity({sceneRef,cursor?,limit?})` returns at most50 metadata events.
 - `move_scene({workspaceId,sceneId,folderId})` sets the scene folder; use `null` for workspace root. Requires `scene:move`, target membership and current edit access. Repeating the same destination is safe; audit and timestamps may advance.
+- `rename_scene({workspaceId,sceneId,title})` sets a trimmed title of 1–200 characters. `set_scene_star({workspaceId,sceneId,isStarred})` sets the shared starred state. Both require the separately granted `scene:manage` scope, scene target membership and current edit access. Repeating the same value converges; audit and timestamps may advance. Responses include bounded scene metadata without canvas content.
 - `check_layout({sceneRef,frameId?,maxIssues?})` diagnoses the current durable scene or one native frame with the pinned local Excalidraw CLI. It requires `scene:export`, does not write, and returns `{revision,issues,total,truncated}`. `maxIssues` defaults to 50 and caps at 100. Input is capped at 5,000 elements/25 MiB; images and nested frame selection return explicit unsupported errors. Layout checks can miss text overflow; use the returned revision when planning a fix.
 - `list_folders({workspaceId,cursor?,limit?})` returns at most 50 folder IDs, names and parent IDs per page. Requires `workspace:read` on a workspace-wide key; scene-targeted keys are denied.
 - `search_scenes({workspaceId,query,cursor?,limit?})` searches scene titles case-insensitively as literal text (1–100 characters). It returns at most 50 metadata rows per page, excludes trash, and honors scene-targeted keys. `%` and `_` are ordinary query characters. Requires `scene:read`; use `get_scene` separately for content.

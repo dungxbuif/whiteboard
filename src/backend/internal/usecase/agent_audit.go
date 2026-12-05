@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "search_scenes", "get_scene", "create_scene", "move_scene", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_workspaces", "list_folders", "list_scenes", "search_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	switch {
@@ -153,6 +153,14 @@ func (s *AgentService) MoveScene(ctx domain.Context, p domain.Principal, ref dom
 		return s.moveScene(ctx, p, ref, folderID)
 	})
 }
+func (s *AgentService) RenameScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, title string) (domain.AgentSceneMetadata, error) {
+	return auditedAgentResult(s, ctx, p, "rename_scene", ref, func(ctx domain.Context) (domain.AgentSceneMetadata, error) { return s.renameScene(ctx, p, ref, title) })
+}
+func (s *AgentService) SetSceneStar(ctx domain.Context, p domain.Principal, ref domain.SceneRef, isStarred bool) (domain.AgentSceneMetadata, error) {
+	return auditedAgentResult(s, ctx, p, "set_scene_star", ref, func(ctx domain.Context) (domain.AgentSceneMetadata, error) {
+		return s.setSceneStar(ctx, p, ref, isStarred)
+	})
+}
 func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uuid.UUID, title string) (domain.AgentScene, error) {
 	return auditedAgentResult(s, ctx, p, "create_scene", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentScene, error) { return s.createScene(ctx, p, w, title) })
 }
@@ -167,6 +175,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneCreate
 	case "move_scene":
 		return domain.ScopeSceneMove
+	case "rename_scene", "set_scene_star":
+		return domain.ScopeSceneManage
 	case "generate_diagram", "add_elements", "patch_elements", "delete_elements":
 		return domain.ScopeSceneWrite
 	case "export_scene", "check_layout":

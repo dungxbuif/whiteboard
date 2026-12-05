@@ -296,6 +296,48 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/title", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			Title string `json:"title"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		out, e := h.agents.RenameScene(r.Context(), agentPrincipal(r), ref, in.Title)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
+	r.Put("/workspaces/{workspaceId}/scenes/{sceneId}/star", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		var in struct {
+			IsStarred *bool `json:"isStarred"`
+		}
+		if !decodeSharing(w, r, &in) {
+			return
+		}
+		if in.IsStarred == nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		out, e := h.agents.SetSceneStar(r.Context(), agentPrincipal(r), ref, *in.IsStarred)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		writeJSONResponse(w, 200, out)
+	})
 	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/commands", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

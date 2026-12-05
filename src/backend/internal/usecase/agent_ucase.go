@@ -22,7 +22,7 @@ func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *
 func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase) { s.scenes = scenes }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneTrash, domain.ScopeSceneExport}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}
@@ -267,6 +267,57 @@ func (s *AgentService) moveScene(ctx domain.Context, p domain.Principal, ref dom
 		return out, e
 	}
 	return domain.AgentSceneLocation{SceneID: updated.ID, WorkspaceID: updated.WorkspaceID, FolderID: updated.FolderID}, nil
+}
+func (s *AgentService) sceneManager(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentKey, error) {
+	if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil || s.scenes == nil {
+		return domain.AgentKey{}, domain.ErrAgentInput
+	}
+	k, e := s.key(ctx, p, ref.WorkspaceID, domain.ScopeSceneManage)
+	if e != nil {
+		return k, e
+	}
+	if len(k.SceneIDs) > 0 && !slices.Contains(k.SceneIDs, ref.SceneID) {
+		return k, domain.ErrInaccessible
+	}
+	decision, e := s.access.Resolve(ctx, domain.UserPrincipal(k.OwnerID), ref)
+	if e != nil {
+		return k, e
+	}
+	if decision.Access != domain.AccessEdit {
+		return k, domain.ErrAccessDenied
+	}
+	return k, nil
+}
+func agentSceneMetadata(scene *domain.Scene) domain.AgentSceneMetadata {
+	return domain.AgentSceneMetadata{ID: scene.ID, WorkspaceID: scene.WorkspaceID, Title: scene.Title, IsStarred: scene.IsStarred, ContentVersion: scene.ContentVersion}
+}
+func (s *AgentService) renameScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, title string) (domain.AgentSceneMetadata, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || utf8.RuneCountInString(title) > 200 {
+		return domain.AgentSceneMetadata{}, domain.ErrAgentInput
+	}
+	k, e := s.sceneManager(ctx, p, ref)
+	if e != nil {
+		return domain.AgentSceneMetadata{}, e
+	}
+	scene, e := s.scenes.Update(ctx, ref.WorkspaceID, k.OwnerID, ref.SceneID, &title, nil, nil)
+	if e != nil {
+		return domain.AgentSceneMetadata{}, e
+	}
+	return agentSceneMetadata(scene), nil
+}
+func (s *AgentService) setSceneStar(ctx domain.Context, p domain.Principal, ref domain.SceneRef, isStarred bool) (domain.AgentSceneMetadata, error) {
+	if _, e := s.sceneManager(ctx, p, ref); e != nil {
+		return domain.AgentSceneMetadata{}, e
+	}
+	if e := s.scenes.SetStar(ctx, ref.WorkspaceID, ref.SceneID, isStarred); e != nil {
+		return domain.AgentSceneMetadata{}, e
+	}
+	scene, e := s.scenes.Get(ctx, ref.WorkspaceID, ref.SceneID)
+	if e != nil {
+		return domain.AgentSceneMetadata{}, e
+	}
+	return agentSceneMetadata(scene), nil
 }
 func (s *AgentService) getScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (domain.AgentScene, error) {
 	var out domain.AgentScene
