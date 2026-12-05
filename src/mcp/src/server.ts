@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { GoClient } from './go-client.js';
 import { AccessError, bearer, checkOrigin } from './auth.js';
 import { AuditJournal, runAuditedTool } from './audit.js';
-import {sceneTools,callSceneTool,elementResources,readElementResource} from './scene-tools.js';
+import {sceneTools,callSceneTool,elementResources,readElementResource,elementResourcePrefix} from './scene-tools.js';
 import {diagramTools,callDiagramTool,diagramResources,readDiagramResource} from './diagram-tools.js';
 import {ExportService} from './export-tools.js';
 import {exportTools,callExportTool,exportAuthority,renderAccessError} from './export-api.js';
@@ -45,7 +45,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
     return { tools: [...tools,...sceneTools,...diagramTools,...exportTools] };
   });
   server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...elementResources()]};});
-  server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith('whiteboard://elements/')?readElementResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
+  server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const name = request.params.name;
     const args = request.params.arguments || {};

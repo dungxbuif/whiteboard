@@ -17,7 +17,7 @@
 Files: `src/collab/src/commands.ts`, `src/collab/src/commands.test.ts`.
 
 1. Change the focused test to expect `presentationOrder` for a frame and to verify existing order plus multi-frame batch order; watch it fail.
-2. In the `add` transaction append only newly inserted `frame`/`magicframe` IDs to the Yjs presentation order. Preserve all existing entries.
+2. In the `add` transaction append only newly inserted `frame` IDs to the Yjs presentation order. Preserve all existing entries; `magicframe` is a native element but not a slide.
 3. Run focused collab tests and build.
 
 ## Task 2: MCP contract and resource

@@ -4,12 +4,15 @@ import type {GoClient} from './go-client.js';
 import {nativeElementSchema} from '@collab/contracts';
 import {AccessError} from './auth.js';
 import {agentScenePath,mutationResult,submitMutation} from './mutation-client.js';
+export const elementResourcePrefix='whiteboard://elements/';
+const frameChildExampleResource=elementResourcePrefix+'frame-child-example';
+const maxNativeElementsPerBatch=100;
 export const sceneRefSchema=z.object({workspaceId:z.uuid(),sceneId:z.uuid()}).strict();
 export const sequenceSchema=z.string().regex(/^(0|[1-9][0-9]*)$/).refine(v=>BigInt(v)<=9223372036854775807n);
 export const mutationFields={sceneRef:sceneRefSchema,requestId:z.string().regex(/^[\x20-\x7e]{1,128}$/),expectedSequence:sequenceSchema};
 const elementId=z.string().regex(/^[A-Za-z0-9_-]{1,256}$/);
 export const sceneSchemas={
- add_elements:z.object({...mutationFields,elements:z.array(nativeElementSchema).min(1).max(100)}).strict(),
+ add_elements:z.object({...mutationFields,elements:z.array(nativeElementSchema).min(1).max(maxNativeElementsPerBatch)}).strict(),
  patch_elements:z.object({...mutationFields,patches:z.array(z.object({id:elementId,fields:z.record(z.string(),z.unknown())}).strict()).min(1).max(500)}).strict(),
  delete_elements:z.object({...mutationFields,ids:z.array(elementId).min(1).max(500)}).strict(),
  get_scene_activity:z.object({sceneRef:sceneRefSchema,cursor:sequenceSchema.default('0'),limit:z.number().int().min(1).max(50).default(50)}).strict(),
@@ -22,13 +25,13 @@ export async function callSceneTool(name:string,args:Record<string,unknown>,api:
  if(name==='delete_elements'){const a=sceneSchemas.delete_elements.parse(args);const receipt=await submitMutation(api,{...a.sceneRef,requestId:a.requestId,expectedSequence:a.expectedSequence,commands:[{op:'delete',ids:a.ids}]},name);return mutationResult(api,a.sceneRef,receipt);}
 }
 const elementSchemas=nativeElementSchema.options.map(schema=>({type:schema.shape.type.value,schema}));
-export function elementResources(){return [...elementSchemas.map(({type})=>({uri:`whiteboard://elements/${type}`,name:`Native ${type} element schema`,mimeType:'application/json'})),{uri:'whiteboard://elements/frame-child-example',name:'Frame with child example',mimeType:'application/json'}];}
+export function elementResources(){return [...elementSchemas.map(({type})=>({uri:elementResourcePrefix+type,name:`Native ${type} element schema`,mimeType:'application/json'})),{uri:frameChildExampleResource,name:'Frame with child example',mimeType:'application/json'}];}
 export function readElementResource(uri:string):unknown{
- if(uri==='whiteboard://elements/frame-child-example'){
+ if(uri===frameChildExampleResource){
   const base={x:0,y:0,width:400,height:300,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false};
-  return {description:'Complete native elements for one atomic add_elements call. Supply your own unique IDs, sceneRef, requestId and expectedSequence.',elements:[{...base,type:'rectangle',id:'shape-1',frameId:'slide-1',x:40,y:40,width:100,height:80},{...base,type:'frame',id:'slide-1',name:'Slide 1',frameId:null}],schemaUris:['whiteboard://elements/frame','whiteboard://elements/rectangle']};
+  return {description:'Complete native elements for one atomic add_elements call. Supply your own unique IDs, sceneRef, requestId and expectedSequence.',elements:[{...base,type:'rectangle',id:'shape-1',frameId:'slide-1',x:40,y:40,width:100,height:80},{...base,type:'frame',id:'slide-1',name:'Slide 1',frameId:null}],schemaUris:[elementResourcePrefix+'frame',elementResourcePrefix+'rectangle']};
  }
- const type=uri.startsWith('whiteboard://elements/')?uri.slice('whiteboard://elements/'.length):'';
+ const type=uri.startsWith(elementResourcePrefix)?uri.slice(elementResourcePrefix.length):'';
  const match=elementSchemas.find(item=>item.type===type);if(!match)throw new AccessError(404,'NOT_FOUND');
  return z.toJSONSchema(match.schema);
 }

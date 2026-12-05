@@ -41,9 +41,10 @@ describe('native add command for a frame slide',()=>{
   const source=createSceneDoc({elements:[first],appState:{},files:{},presentationOrder:['existing-frame']});
   const laterA={...rectangle('later-a'),type:'frame',name:'A'} as NativeElement;
   const laterB={...rectangle('later-b'),type:'magicframe',name:'B'} as NativeElement;
+  const laterC={...rectangle('later-c'),type:'frame',name:'C'} as NativeElement;
   try{
-   const accepted=await validateCandidate(source,commandUpdate(source,mutation([laterA,rectangle('shape'),laterB])));
-   expect(accepted.content.presentationOrder).toEqual(['existing-frame','later-a']);
+   const accepted=await validateCandidate(source,commandUpdate(source,mutation([laterA,rectangle('shape'),laterB,laterC])));
+   expect(accepted.content.presentationOrder).toEqual(['existing-frame','later-a','later-c']);
   }finally{source.destroy();}
  });
 
