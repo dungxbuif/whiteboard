@@ -1,5 +1,7 @@
 # Whiteboard goal audit — 2026-12-04
 
+Historical snapshot: this report records the 13-tool baseline and local mixed-worktree probes as observed on 2026-12-04. The approved `add_elements` implementation and 14-tool local release candidate are tracked in the later [GitLab-main integration proof](2026-12-05-mcp-main-integration.md); neither report establishes a production rollout.
+
 Source: owner request to clean the backlog, make MCP suitable for future agent control, evaluate Excalidraw integrations, support a supplied external agent, prove multi-agent collaboration, use frames as presentation slides, and add a hand-drawn dashboard variant. See [backlog](../BACKLOG.md), [context](../../CONTEXT.md), [native MCP decision](../../decisions/0011-native-mcp.md), and [validation matrix](../VALIDATION_MATRIX.md).
 
 ## Current evidence
