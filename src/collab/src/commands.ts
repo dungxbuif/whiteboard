@@ -3,6 +3,8 @@ import {assertSerializable,validateElementPatch,type NativeElement,type SceneMut
 import {CollabError,requestID,revision} from './auth.js';
 import {materializeScene} from './document.js';
 import {generatedFingerprint} from './generated-fingerprint.js';
+import {compileChart,compileTable} from '@collab/diagram-kit';
+import {isDeepStrictEqual} from 'node:util';
 import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
@@ -31,6 +33,9 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
     for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');if(element.type==='frame')seedFrameOrder();const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame')doc.getArray('presentationOrder').push([element.id]);}
    }else if(command.op==='generated'){
     if(Object.keys(command).some(k=>!['op','objectId','kind','source','frameId','elements','replaceModified'].includes(k))||typeof command.objectId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.objectId)||!['chart','table'].includes(command.kind)||!Array.isArray(command.elements)||command.elements.length<1||command.elements.length>1000||typeof command.replaceModified!=='boolean'||command.frameId!==null&&(typeof command.frameId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.frameId)))throw new Error('Invalid generated command');
+    if(!command.source||typeof command.source!=='object'||Array.isArray(command.source)||command.source.objectId!==command.objectId||command.source.frameId!==command.frameId)throw new Error('Generated source does not match command');
+    const compiled=command.kind==='chart'?compileChart(command.source):compileTable(command.source);
+    if(!isDeepStrictEqual(JSON.parse(JSON.stringify(compiled.elements)),JSON.parse(JSON.stringify(command.elements))))throw new Error('Generated elements do not match compiled source');
     const existing=original.generatedObjects?.[command.objectId];
     if(existing&&existing.kind!==command.kind)throw new Error('Generated kind mismatch');
     if(command.frameId){
