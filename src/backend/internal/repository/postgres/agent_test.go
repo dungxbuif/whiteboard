@@ -1171,6 +1171,178 @@ type agentDuplicateStagerStub struct {
 	fail      error
 }
 
+type agentImageObjectCopier struct {
+	objects map[string][]byte
+	copies  int
+}
+
+func (c *agentImageObjectCopier) CopyObject(_ domain.Context, sourceBucket, sourceKey, targetBucket, targetKey string) error {
+	source, ok := c.objects[sourceBucket+"/"+sourceKey]
+	if !ok {
+		return errors.New("source object missing")
+	}
+	c.objects[targetBucket+"/"+targetKey] = append([]byte(nil), source...)
+	c.copies++
+	return nil
+}
+
+func (c *agentImageObjectCopier) Delete(_ domain.Context, bucket, key string) error {
+	delete(c.objects, bucket+"/"+key)
+	return nil
+}
+
+type agentBlockingDuplicateStager struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *agentBlockingDuplicateStager) StageSceneCopy(_ domain.Context, _ domain.Principal, _, _ domain.SceneRef, _ uuid.UUID, content json.RawMessage) (json.RawMessage, error) {
+	close(s.entered)
+	<-s.release
+	return content, nil
+}
+
+func (*agentBlockingDuplicateStager) CleanupSceneCopy(domain.Context, domain.SceneRef, uuid.UUID) error {
+	return nil
+}
+
+func TestAgentDuplicateSceneConcurrentSameRequest(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}'::jsonb WHERE id=?`, ref.SceneID)
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stager := &agentBlockingDuplicateStager{entered: make(chan struct{}), release: make(chan struct{})}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), stager, a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	type outcome struct {
+		result domain.AgentDuplicateResult
+		err    error
+	}
+	first := make(chan outcome, 1)
+	go func() {
+		result, err := s.DuplicateScene(ctx, principal, ref, requestID, "One copy", nil)
+		first <- outcome{result, err}
+	}()
+	select {
+	case <-stager.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first staging did not start")
+	}
+	_, competing := s.DuplicateScene(ctx, principal, ref, requestID, "One copy", nil)
+	if !errors.Is(competing, domain.ErrAgentDuplicateInProgress) {
+		t.Fatalf("concurrent duplicate: %v", competing)
+	}
+	close(stager.release)
+	var published outcome
+	select {
+	case published = <-first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first duplicate did not finish")
+	}
+	if published.err != nil || published.result.ID == uuid.Nil {
+		t.Fatalf("first duplicate: %+v", published)
+	}
+	replay, err := s.DuplicateScene(ctx, principal, ref, requestID, "One copy", nil)
+	if err != nil || replay.ID != published.result.ID {
+		t.Fatalf("replay: %+v %v", replay, err)
+	}
+	var copies int64
+	if err = r.db.Model(&domain.Scene{}).Where("workspace_id=? AND pending_duplicate=false", ref.WorkspaceID).Count(&copies).Error; err != nil || copies != 2 {
+		t.Fatalf("visible scenes=%d err=%v", copies, err)
+	}
+}
+
+func TestAgentDuplicateSceneCopiesImageBytesAndReferences(t *testing.T) {
+	r, s, a, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, "ALTER TABLE scene_assets ADD COLUMN uploaded_principal_id text NOT NULL DEFAULT ''")
+	mustExec(t, r.db, "ALTER TABLE scene_assets ADD COLUMN uploaded_principal_type text NOT NULL DEFAULT 'user'")
+	mustExec(t, r.db, `CREATE TABLE library_asset_stages (
+		workspace_id uuid NOT NULL, target_scene_id uuid NOT NULL, request_id uuid NOT NULL,
+		source_asset_id uuid NOT NULL, source_file_id text NOT NULL, target_asset_id uuid NOT NULL UNIQUE,
+		target_file_id text NOT NULL, storage_bucket text NOT NULL, storage_key text NOT NULL,
+		state text NOT NULL, cleanup_after timestamptz NOT NULL,
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(), updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		PRIMARY KEY(workspace_id,target_scene_id,request_id,source_file_id))`)
+	assetID := uuid.New()
+	image := `{"id":"image","type":"image","x":0,"y":0,"width":100,"height":100,"angle":0,"strokeColor":"#111111","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":1,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"roundness":null,"seed":1,"version":1,"versionNonce":1,"index":null,"isDeleted":false,"boundElements":null,"updated":1,"link":null,"locked":false,"fileId":"file","status":"saved","scale":[1,1],"crop":null}`
+	content := `{"elements":[` + image + `],"appState":{},"files":{"file":{"id":"file","mimeType":"image/png","created":1,"assetId":"` + assetID.String() + `"}}}`
+	mustExec(t, r.db, `UPDATE scenes SET content=?::jsonb WHERE id=?`, content, ref.SceneID)
+	mustExec(t, r.db, `INSERT INTO scene_assets(id,workspace_id,scene_id,uploaded_by,uploaded_principal_id,uploaded_principal_type,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size)
+		VALUES(?,?,?,?,?,'user','excalidraw_file','file','bucket','source.png','image/png',7)`, assetID, ref.WorkspaceID, ref.SceneID, owner, owner.String())
+	imageBytes := []byte("pngdata")
+	objects := &agentImageObjectCopier{objects: map[string][]byte{"bucket/source.png": imageBytes}}
+	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, nil)
+	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), NewLibraryAssetStager(r.db, objects, time.Hour), a)
+	s.SetDuplicateService(versions)
+	key, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := s.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	copy, err := s.DuplicateScene(ctx, principal, ref, requestID, "Image copy", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target domain.Scene
+	if err = r.db.First(&target, "id=?", copy.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Elements []struct {
+			FileID string `json:"fileId"`
+		} `json:"elements"`
+		Files map[string]struct {
+			AssetID uuid.UUID `json:"assetId"`
+		} `json:"files"`
+	}
+	if err = json.Unmarshal(target.Content, &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Elements) != 1 || result.Elements[0].FileID == "file" || result.Elements[0].FileID == "" {
+		t.Fatalf("image reference not rewritten: %s", target.Content)
+	}
+	newFileID := result.Elements[0].FileID
+	newAssetID := result.Files[newFileID].AssetID
+	if newAssetID == uuid.Nil || newAssetID == assetID {
+		t.Fatalf("image asset not rewritten: %s", target.Content)
+	}
+	var stored domain.SceneAsset
+	if err = r.db.Where("workspace_id=? AND scene_id=? AND id=? AND file_id=?", ref.WorkspaceID, copy.ID, newAssetID, newFileID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := objects.objects[stored.StorageBucket+"/"+stored.StorageKey]; !bytes.Equal(got, imageBytes) || objects.copies != 1 {
+		t.Fatalf("object bytes/copies: %q %d", got, objects.copies)
+	}
+	if stored.UploadedPrincipalType != "agent" || stored.UploadedPrincipalID != principal.ID {
+		t.Fatalf("copied asset principal: %+v", stored)
+	}
+	if _, err = s.DuplicateScene(ctx, principal, ref, requestID, "Image copy", nil); err != nil || objects.copies != 1 {
+		t.Fatalf("replay copied image again: copies=%d err=%v", objects.copies, err)
+	}
+}
+
 func (s *agentDuplicateStagerStub) StageSceneCopy(_ domain.Context, principal domain.Principal, _, _ domain.SceneRef, _ uuid.UUID, content json.RawMessage) (json.RawMessage, error) {
 	s.calls++
 	s.principal = principal
