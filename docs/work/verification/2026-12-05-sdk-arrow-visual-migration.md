@@ -1,0 +1,25 @@
+# Whiteboard arrow visual migration probe — 2026-12-05
+
+Purpose: test one actual Whiteboard-generated v1 scene across the installed 0.18.1 renderer and the pinned-source Excalidraw v2 restore/export path before approving a writer migration. This is an isolated compatibility experiment for the [staged-write amendment](../tickets/WB-EXCALIDRAW-SDK-NEXT/STAGED_WRITE_AMENDMENT.md), not a product SDK switch or release.
+
+Small task exemption: yes. Reason: disposable fixture and tests only, with no product behavior change. Impact checked: API=no, DB=no, Security=no, Runtime=no, Standards=no.
+
+Plan:
+
+1. Generate `flowchart LR` with Whiteboard's installed `@collab/diagram-kit`, preserving its complete native rectangles, texts and bound arrow in a saved JSON fixture. Verify the scene has two v1 bindings with `focus/gap` and complete target IDs.
+2. Render the fixture through the existing bounded `RenderWorker` to SVG/PNG. In the pinned-source checkout, run `restoreElements` on the exact fixture and export via `exportScene` to SVG; inspect whether binding IDs survive and whether the arrow remains visibly connected before editing.
+3. Move a bound rectangle in the pinned source with its public geometry/update path and export again, comparing arrow endpoint relation to the moved target. Record exact commands, results, artifacts and limitations. If the pinned source test harness cannot reproduce this path cleanly, record that limitation without treating a schema-only pass as visual proof.
+
+No public docs change is planned because this is a non-product probe. The owner must still approve the changed migration/maintenance contract under repository Rule 6 before product code changes.
+
+## Result
+
+Whiteboard's installed `@collab/diagram-kit` generated the [complete v1 scene](fixtures/whiteboard-bound-arrow-v1.json): two rectangles, two bound texts, one arrow, and two `elementId`/`focus`/`gap` bindings. The existing `src/mcp/dist/render-worker.js` rendered its [SVG](fixtures/whiteboard-bound-arrow-v1.svg) (2,777 bytes) and [PNG](fixtures/whiteboard-bound-arrow-v1.png) (6,601 bytes, 620×108). Command from `src/mcp`: `node --input-type=module -e 'import {readFileSync,writeFileSync} from "node:fs"; import {RenderWorker} from "./dist/render-worker.js"; const d=JSON.parse(readFileSync("../../docs/work/verification/fixtures/whiteboard-bound-arrow-v1.json","utf8")); const w=new RenderWorker(); for(const f of ["svg","png"]){ const r=await w.render(d,f,{}); writeFileSync("../../docs/work/verification/fixtures/whiteboard-bound-arrow-v1."+f,r.bytes); console.log(f,r.bytes.length); }'`.
+
+The [pinned-source fixture](fixtures/sdk-arrow-visual-probe.test.ts) was copied into the upstream checkout as `packages/excalidraw/tests/data/whiteboard-arrow-visual-probe.test.ts`. From that checkout, `WB_ARROW_SCENE=/Users/dungxbuif/workspace/projects/devtool/docs/work/verification/fixtures/whiteboard-bound-arrow-v1.json WB_ARROW_OUTPUT=/Users/dungxbuif/workspace/projects/devtool/docs/work/verification/fixtures/whiteboard-bound-arrow-v2 npx --yes pnpm@11.28.12 exec vitest run packages/excalidraw/tests/data/whiteboard-arrow-visual-probe.test.ts` passed **1/1** in 1.03 seconds (Vitest 3.0.6). Both binding target IDs and two-coordinate `fixedPoint`s survived restore. Using upstream `Scene.mutateElement` and `updateBoundElements`, moving the destination rectangle 80 px moved the arrow endpoint from `(400,84)` to `(474,84.0088)`; the destination x became 480. Its target ID remained unchanged. The test file was removed from the temporary checkout after the run.
+
+Chromium rendered the upstream [before SVG](fixtures/whiteboard-bound-arrow-v2-before.svg) to a [620×108 PNG](fixtures/whiteboard-bound-arrow-v2-before.png) and the [after SVG](fixtures/whiteboard-bound-arrow-v2-after.svg) to a [700×108 PNG](fixtures/whiteboard-bound-arrow-v2-after.png), using Playwright's SVG-element screenshot. Visual inspection alongside the [current PNG](fixtures/whiteboard-bound-arrow-v1.png) found the same two labels, outlines and connected arrow before migration in this small scene. After moving the target, the arrowhead remained adjacent to its left edge. The first draft export passed a boolean `canvasBackgroundColor` despite upstream's `string | false` type and rendered a black background; rerunning with `"#ffffff"` produced the inspected images. That was a probe configuration error, not a product defect.
+
+## Limits and decision impact
+
+This sample supports a one-way binding migration for a simple straight arrow and one move. It does not establish pixel identity, all old arrow/shape/font/image variants, elbow geometry, missing targets, concurrent edits, Yjs persistence, frame clipping, rollback or production renderer behavior. The separate [missing-target probe](2026-12-05-sdk-binding-migration-probe.md) showed a null binding when the target is absent. The staged-write plan must still fail closed on target closure and compare every binding ID before committing v2. No installed Whiteboard dependency, public API or schema changed.
