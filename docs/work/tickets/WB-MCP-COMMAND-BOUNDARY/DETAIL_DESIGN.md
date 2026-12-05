@@ -1,7 +1,7 @@
 ---
 artifact_type: detail_design
 id: WB-MCP-COMMAND-BOUNDARY
-status: draft
+status: blocked
 owner: shared
 updated: 2026-12-05
 approval: pending
@@ -30,3 +30,5 @@ After approval, use dummy keys and scenes in an OS-isolated loopback fixture to 
 ## Approval state
 
 Pending an owner decision on both questions and repository `AGENTS.md` Rule 6 review. The earlier approval of `add_elements` did not specify how a direct public REST caller's `tool` label becomes authoritative.
+
+The [five-cycle direct-route attempt](../../verification/2026-12-05-mcp-command-boundary-review.md#direct-route-attempt-and-stop-condition) did not complete the proposed proof: the write returned 503 for 101 elements and 400 for one element, while the isolated Node command accepted one. The private failure is not exposed by the public Go handler, and no durable mutation was recorded. This ticket is blocked at the repository debugging stop condition pending a reviewed diagnostic fixture and the owner contract decision; the broader Whiteboard goal and other independent work remain active.

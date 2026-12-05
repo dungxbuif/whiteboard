@@ -1,6 +1,6 @@
 # Focused source review: agent command boundary — 2026-12-05
 
-Scope: the `add_elements` release candidate through `f844414`, the public agent command route, Go grant/audit and Node durable writer. This is a **focused source review with one isolated Node check**, not a full Whiteboard security audit or a production penetration test. No live endpoint, database, Go service or production identity was exercised. Earlier local tests and image smoke are separate evidence.
+Scope: the `add_elements` release candidate through `f844414`, the public agent command route, Go grant/audit and Node durable writer. The initial finding was a **focused source review with one isolated Node check**, not a full Whiteboard security audit or a production penetration test. A later disposable loopback Go/Node/database attempt is recorded below; it did not establish successful direct-route behavior. No production identity was exercised. Earlier local tests and image smoke are separate evidence.
 
 ## Trace
 
@@ -26,3 +26,21 @@ This confirms the Node writer has no 100-element batch gate. The complete public
 ## Disposition
 
 Track under [WB-MCP-COMMAND-BOUNDARY](../tickets/WB-MCP-COMMAND-BOUNDARY/DETAIL_DESIGN.md). Preserve the current 1 MiB, scope, hash, sequence and final-scene checks. Decide whether the 100-element cap is a tool-only ergonomic limit or an authoritative command limit, and whether Go tool labels must be server-attested or explicitly documented as caller-claimed. Any change to the public route, audit meaning or security boundary needs repository `AGENTS.md` Rule 6 review. The existing owner-origin [canary plan](2026-12-05-add-elements-external-agent-canary.md) does not substitute for this decision.
+
+## Direct-route verification plan — 2026-12-05
+
+Small task exemption: yes. Reason: a test-only real-stack proof of the current public agent command contract, using disposable loopback services, scene, keys and PostgreSQL schema. Impact checked: API=no, DB=no, Security=no, Runtime=no, Standards=no. No product route, audit policy or limit changes are authorized by this test.
+
+Add a focused real-stack spec that sends an actual agent-key HTTP command through Go to Node. Create 101 small native rectangles in one `op:add` under the caller-selected `generate_diagram` label, then inspect the durable projection and `agent_operation_audit`/`collab_mutation_audit` rows. Repeat with `add_elements` on a separate scene to distinguish the two labels. Check a read-only key is denied and writes no mutation. Run only against a disposable `_test` loopback database, then reconcile the source-review conclusion, backlog and validation matrix with observed results. This proof does not settle what the future limit or audit policy should be.
+
+### Direct-route attempt and stop condition
+
+The proposed real-stack spec ran five times against disposable PostgreSQL 16 on `127.0.0.1:55485`, with a fresh scene, two actual agent keys, Go, Node and a browser when noted. It was removed from the review branch because it never proved the promised boundary and would leave a failing CI test.
+
+1. A 101-rectangle `op:add` labeled `generate_diagram`: read-only key returned 403; write key returned 503 `UNAVAILABLE` and no mutation.
+2. Same input with sanitized stack logs attached: same 503. The logs contained ordinary application startup and absent SSO rows, no underlying collaboration exception.
+3. Same input with audit/receipt diagnostics: Go audit recorded `denied` then `failure` under `generate_diagram`; `collab_mutation_audit` contained no row.
+4. One rectangle instead of 101: write key returned 400 `INVALID_UPDATE`, so the 101 response cannot be attributed to a count limit from this evidence. A direct `commandUpdate`/`validateCandidate` call with the same one-rectangle shape accepted it, which points to an unresolved difference in the complete route or fixture.
+5. Restored 101 rectangles after opening and closing a signed-in browser on the scene: still 503 with no mutation. A never-opened scene alone does not explain the result.
+
+Each browser run used the current branch's real-stack harness and request body, not production credentials. The public Go handler deliberately returns a generic collaboration error, so the exact Node-side failure is not visible in the response; no root cause is claimed. The attempted second `add_elements` label was never reached. The five-cycle debugging stop condition in `docs/standards/DEBUGGING.md` applies. The next review step is a bounded test fixture that captures the private Go→Node response or a test-only collaboration error hook, then a new red/green cycle after owner review of the boundary design. **Current direct-route 101-element acceptance and audit-label behavior remain unverified dynamically.** The earlier isolated Node result and source trace remain valid at their narrower scopes.
