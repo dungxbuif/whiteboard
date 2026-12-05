@@ -101,6 +101,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(folderLifecycleMigration))
+	workspaceReadMigration, e := os.ReadFile("../../../migrations/000041_agent_workspace_read.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(workspaceReadMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -1036,6 +1041,73 @@ func TestAgentSceneTitleSearch(t *testing.T) {
 		t.Fatal("revoked key searched")
 	}
 }
+func TestAgentWorkspaceRead(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	wide, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateAgent(ctx, wide.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.GetWorkspace(ctx, p, ref.WorkspaceID)
+	if err != nil || w.ID != ref.WorkspaceID || w.Name == "" {
+		t.Fatalf("workspace detail: %+v %v", w, err)
+	}
+	policy, err := s.GetWorkspacePolicy(ctx, p, ref.WorkspaceID)
+	if err != nil || policy.Revision < 1 {
+		t.Fatalf("policy: %+v %v", policy, err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET presentation_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
+	next, err := s.GetWorkspacePolicy(ctx, p, ref.WorkspaceID)
+	if err != nil || next.Revision != policy.Revision+1 || !next.PresentationEnabled {
+		t.Fatalf("stale policy: %+v %v", next, err)
+	}
+	target, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tp, _ := s.AuthenticateAgent(ctx, target.Key)
+	if _, err = s.GetWorkspace(ctx, tp, ref.WorkspaceID); err == nil {
+		t.Fatal("targeted key read workspace")
+	}
+	if _, err = s.GetWorkspacePolicy(ctx, tp, ref.WorkspaceID); err == nil {
+		t.Fatal("targeted key read policy")
+	}
+	noScope, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	np, _ := s.AuthenticateAgent(ctx, noScope.Key)
+	if _, err = s.GetWorkspace(ctx, np, ref.WorkspaceID); err == nil {
+		t.Fatal("missing scope read workspace")
+	}
+	if _, err = s.GetWorkspacePolicy(ctx, np, ref.WorkspaceID); err == nil {
+		t.Fatal("missing scope read policy")
+	}
+	if _, err = s.GetWorkspace(ctx, p, uuid.New()); err == nil {
+		t.Fatal("foreign workspace read")
+	}
+	if err = s.RevokeKey(ctx, owner, ref.WorkspaceID, wide.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.GetWorkspace(ctx, p, ref.WorkspaceID); err == nil {
+		t.Fatal("revoked key read workspace")
+	}
+	if _, err = s.GetWorkspacePolicy(ctx, p, ref.WorkspaceID); err == nil {
+		t.Fatal("revoked key read policy")
+	}
+	down, err := os.ReadFile("../../../migrations/000041_agent_workspace_read.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded workspace read audit")
+	}
+}
+
 func TestAgentDiscoveryCreateProjection(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
 	ctx := context.Background()

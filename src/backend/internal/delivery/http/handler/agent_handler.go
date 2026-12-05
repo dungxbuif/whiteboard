@@ -187,6 +187,34 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		out, e := h.agents.GetWorkspace(r.Context(), agentPrincipal(r), ref.WorkspaceID)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, 200, out)
+	})
+	r.Get("/workspaces/{workspaceId}/policy", func(w http.ResponseWriter, r *http.Request) {
+		ref, e := agentRef(r)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		out, e := h.agents.GetWorkspacePolicy(r.Context(), agentPrincipal(r), ref.WorkspaceID)
+		if e != nil {
+			agentError(w, r, e)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, 200, featurePolicyPayload(out))
+	})
 	r.Get("/workspaces/{workspaceId}/folders", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

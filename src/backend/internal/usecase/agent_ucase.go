@@ -155,6 +155,46 @@ func (s *AgentService) listWorkspaces(ctx domain.Context, p domain.Principal, cu
 	})
 	return out, e
 }
+func (s *AgentService) getWorkspace(ctx domain.Context, p domain.Principal, w uuid.UUID) (domain.AgentWorkspace, error) {
+	var out domain.AgentWorkspace
+	err := s.access.WithWorkspaceLock(ctx, w, uuid.Nil, func(ctx domain.Context) error {
+		key, err := s.key(ctx, p, w, domain.ScopeWorkspaceRead)
+		if err != nil {
+			return err
+		}
+		if len(key.SceneIDs) != 0 {
+			return domain.ErrAccessDenied
+		}
+		if err = s.access.RequireOwner(ctx, key.OwnerID, w); err != nil {
+			return err
+		}
+		out, err = s.repo.Workspace(ctx, w)
+		return err
+	})
+	return out, err
+}
+func (s *AgentService) getWorkspacePolicy(ctx domain.Context, p domain.Principal, w uuid.UUID) (domain.WorkspaceFeaturePolicy, error) {
+	var out domain.WorkspaceFeaturePolicy
+	err := s.access.WithWorkspaceLock(ctx, w, uuid.Nil, func(ctx domain.Context) error {
+		key, err := s.key(ctx, p, w, domain.ScopeWorkspaceRead)
+		if err != nil {
+			return err
+		}
+		if len(key.SceneIDs) != 0 {
+			return domain.ErrAccessDenied
+		}
+		if err = s.access.RequireOwner(ctx, key.OwnerID, w); err != nil {
+			return err
+		}
+		repo, ok := s.repo.(domain.AgentWorkspacePolicyRepository)
+		if !ok {
+			return domain.ErrInaccessible
+		}
+		out, err = repo.WorkspacePolicy(ctx, w)
+		return err
+	})
+	return out, err
+}
 func (s *AgentService) listScenes(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.AgentScene], error) {
 	out := domain.AgentPage[domain.AgentScene]{Items: []domain.AgentScene{}}
 	c, e := agentCursor(cursor)

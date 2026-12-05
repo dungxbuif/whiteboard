@@ -330,6 +330,8 @@ Dedicated bearer routes (agent keys are rejected by login middleware):
 | --- | --- |
 | `GET /api/v1/agent/auth` | Current active key, owner membership and workspace; `{principalId,keyId}` |
 | `GET /api/v1/agent/workspaces?cursor&limit` | `workspace:read`; `{items,nextCursor?}` |
+| `GET /api/v1/agent/workspaces/{workspaceId}` | `workspace:read`, workspace-wide key and current owner; `{id,name}` |
+| `GET /api/v1/agent/workspaces/{workspaceId}/policy` | same authority; workspace ID, decimal revision and public feature booleans only |
 | `GET /api/v1/agent/workspaces/{workspaceId}/folders?cursor&limit` | `workspace:read` and workspace-wide key; up to 50 folder metadata rows including `isStarred` |
 | `POST /api/v1/agent/workspaces/{workspaceId}/folders` | `folder:manage`, workspace-wide key and current owner; `{requestId:UUID,name,parentId:UUID|null}` creates a root/child folder. Exact retries return the original response; changed payload gives `REQUEST_ID_REUSED`. Folder, receipt and audit commit atomically. |
 | `GET /api/v1/agent/workspaces/{workspaceId}/trashed-folders?cursor&limit` | `folder:manage` plus current owner; up to 50 metadata rows, including `restoreSupported` for new provenance-backed trash |

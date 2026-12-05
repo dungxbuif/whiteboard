@@ -144,6 +144,10 @@ type AgentRepository interface {
 	CreateScene(Context, *Scene) error
 }
 
+type AgentWorkspacePolicyRepository interface {
+	WorkspacePolicy(Context, uuid.UUID) (WorkspaceFeaturePolicy, error)
+}
+
 type AgentScopeRepository interface {
 	RequireAgentScope(Context, Principal, SceneRef, string) error
 }

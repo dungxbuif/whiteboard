@@ -20,6 +20,8 @@ const workspace = z.object({ workspaceId: z.uuid(), ...page }).strict();
 const scene = z.object({ workspaceId: z.uuid(), sceneId: z.uuid() }).strict();
 const schemas = {
   list_workspaces: z.object(page).strict(),
+  get_workspace: z.object({workspaceId:z.uuid()}).strict(),
+  get_workspace_policy: z.object({workspaceId:z.uuid()}).strict(),
   list_folders: workspace,
   create_folder: z.object({workspaceId:z.uuid(),requestId:z.uuid(),name:z.string().trim().min(1).refine(value=>[...value].length<=100),parentId:z.uuid().nullable()}).strict(),
   rename_folder: z.object({workspaceId:z.uuid(),folderId:z.uuid(),name:z.string().trim().min(1).refine(value=>[...value].length<=100)}).strict(),
@@ -41,6 +43,8 @@ const schemas = {
 };
 const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
+  get_workspace: 'Read workspace ID and name. Requires workspace:read, a workspace-wide key and current owner authority.',
+  get_workspace_policy: 'Read current feature policy booleans and revision. Requires workspace:read, a workspace-wide key and current owner authority.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
   create_folder: 'Create a root or child folder with a durable request ID. Requires folder:manage, a workspace-wide key and current workspace owner authority.',
   rename_folder: 'Set a folder name. Requires folder:manage, workspace-wide key and current workspace owner authority.',
@@ -90,6 +94,16 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a = schemas.list_workspaces.parse(args);
             const query = new URLSearchParams({ limit: String(a.limit), ...(a.cursor ? { cursor: a.cursor } : {}) });
             result = await api.request(`/api/v1/agent/workspaces?${query}`);
+            break;
+          }
+          case 'get_workspace': {
+            const a=schemas.get_workspace.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}`);
+            break;
+          }
+          case 'get_workspace_policy': {
+            const a=schemas.get_workspace_policy.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/policy`);
             break;
           }
           case 'list_folders': {

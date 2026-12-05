@@ -100,6 +100,11 @@ func (r *AgentRepository) Workspace(ctx domain.Context, w uuid.UUID) (domain.Age
 	e := r.dbFor(ctx).Model(&domain.Workspace{}).Select("id,name").Where("id=?", w).First(&x).Error
 	return x, accessError(e)
 }
+func (r *AgentRepository) WorkspacePolicy(ctx domain.Context, w uuid.UUID) (domain.WorkspaceFeaturePolicy, error) {
+	var policy domain.WorkspaceFeaturePolicy
+	err := r.dbFor(ctx).First(&policy, "workspace_id=?", w).Error
+	return policy, accessError(err)
+}
 func (r *AgentRepository) Folders(ctx domain.Context, w, c uuid.UUID, n int) ([]domain.AgentFolder, error) {
 	out := []domain.AgentFolder{}
 	q := r.dbFor(ctx).Model(&domain.Folder{}).Select("id,workspace_id,parent_id,name,is_starred").Where("workspace_id=?", w)
