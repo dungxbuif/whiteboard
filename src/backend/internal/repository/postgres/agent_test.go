@@ -51,6 +51,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		}
 		mustExec(t, db, string(migration))
 	}
+	collectionMigration, e := os.ReadFile("../../../migrations/000022_collections.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(collectionMigration))
 	// The agent fixture starts from a minimal schema rather than migration 29.
 	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS writer_mode text NOT NULL DEFAULT 'v1'")
 	mustExec(t, db, "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS pending_duplicate boolean NOT NULL DEFAULT false")
@@ -120,6 +125,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(duplicateMigration))
+	collectionReadMigration, e := os.ReadFile("../../../migrations/000043_agent_collection_read.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(collectionReadMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -1783,6 +1793,109 @@ func TestAgentDuplicateMaintenanceScanIsBoundedAndExcludesPublished(t *testing.T
 		if row.State != "pending" || row.LeaseToken == nil || len(row.SourceContent) != 0 || row.Response != nil {
 			t.Fatalf("unexpected scan row: %+v", row)
 		}
+	}
+}
+
+func TestAgentCollectionReadKeepsPrivateDataOut(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET collections_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
+	collections := usecase.NewCollectionService(NewCollectionRepository(r.db), usecase.NewFeatureService(NewFeatureRepository(r.db), access), access)
+	private, err := collections.Create(ctx, domain.UserPrincipal(owner), ref.WorkspaceID, domain.CollectionCreateInput{RequestID: uuid.New(), Name: "Owner secret", Visibility: domain.CollectionPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := collections.Create(ctx, domain.UserPrincipal(owner), ref.WorkspaceID, domain.CollectionCreateInput{RequestID: uuid.New(), Name: "Shared A", Visibility: domain.CollectionWorkspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err = collections.AddScene(ctx, domain.UserPrincipal(owner), ref.WorkspaceID, first.ID, domain.CollectionSceneInput{RequestID: uuid.New(), ExpectedRevision: first.Revision, SceneID: ref.SceneID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := collections.Create(ctx, domain.UserPrincipal(owner), ref.WorkspaceID, domain.CollectionCreateInput{RequestID: uuid.New(), Name: "Shared B", Visibility: domain.CollectionWorkspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	makePrincipal := func(scopes []string) (domain.AgentKey, domain.Principal) {
+		key, err := agents.CreateAgentKey(ctx, owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		principal, err := agents.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key.AgentKey, principal
+	}
+	keyA, pA := makePrincipal([]string{domain.ScopeCollectionRead})
+	_, pB := makePrincipal([]string{domain.ScopeCollectionRead})
+	_, noScope := makePrincipal([]string{domain.ScopeWorkspaceRead})
+	if _, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeCollectionRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}}); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("scene-targeted collection key accepted: %v", err)
+	}
+	for _, p := range []domain.Principal{pA, pB} {
+		page, err := agents.ListCollections(ctx, p, ref.WorkspaceID, "", 1)
+		if err != nil || len(page.Items) != 1 || page.NextCursor == "" {
+			t.Fatalf("first page: %+v %v", page, err)
+		}
+		end, err := agents.ListCollections(ctx, p, ref.WorkspaceID, page.NextCursor, 1)
+		if err != nil || len(end.Items) != 1 || end.NextCursor != "" {
+			t.Fatalf("second page: %+v %v", end, err)
+		}
+		ids := map[uuid.UUID]bool{page.Items[0].ID: true, end.Items[0].ID: true}
+		if !ids[first.ID] || !ids[second.ID] || ids[private.ID] {
+			t.Fatalf("collection visibility: %+v %+v", page, end)
+		}
+		if _, err := agents.GetCollection(ctx, p, ref.WorkspaceID, private.ID); !errors.Is(err, domain.ErrInaccessible) {
+			t.Fatalf("private get: %v", err)
+		}
+		detail, err := agents.GetCollection(ctx, p, ref.WorkspaceID, first.ID)
+		if err != nil || detail.SceneCount != 1 || len(detail.Scenes) != 1 || detail.Scenes[0].ID != ref.SceneID {
+			t.Fatalf("shared detail: %+v %v", detail, err)
+		}
+	}
+	mustExec(t, r.db, `INSERT INTO scenes(id,workspace_id,title) SELECT gen_random_uuid(),?,'Bulk '||n FROM generate_series(1,100) n`, ref.WorkspaceID)
+	mustExec(t, r.db, `INSERT INTO collection_scenes(workspace_id,collection_id,scene_id,position)
+		SELECT ?,?,id,row_number() OVER (ORDER BY id) FROM scenes WHERE workspace_id=? AND title LIKE 'Bulk %'`, ref.WorkspaceID, first.ID, ref.WorkspaceID)
+	if _, err := agents.GetCollection(ctx, pB, ref.WorkspaceID, first.ID); !errors.Is(err, domain.ErrAgentProjection) {
+		t.Fatalf("unbounded detail accepted: %v", err)
+	}
+	if _, err := agents.ListCollections(ctx, noScope, ref.WorkspaceID, "", 50); !errors.Is(err, domain.ErrAccessDenied) {
+		t.Fatalf("missing scope: %v", err)
+	}
+	if _, err := agents.ListCollections(ctx, pA, uuid.New(), "", 50); !errors.Is(err, domain.ErrInaccessible) && !errors.Is(err, domain.ErrAccessDenied) {
+		t.Fatalf("foreign workspace: %v", err)
+	}
+	if _, err := agents.ListCollections(ctx, pA, ref.WorkspaceID, "not-a-uuid", 50); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("invalid cursor: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET collections_enabled=false WHERE workspace_id=?", ref.WorkspaceID)
+	if _, err := agents.ListCollections(ctx, pA, ref.WorkspaceID, "", 50); !errors.Is(err, domain.ErrFeatureDisabled) {
+		t.Fatalf("disabled policy: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET collections_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
+	mustExec(t, r.db, "UPDATE workspace_members SET role='editor' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if _, err := agents.ListCollections(ctx, pB, ref.WorkspaceID, "", 50); !errors.Is(err, domain.ErrAccessDenied) {
+		t.Fatalf("owner-role loss: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_members SET role='owner' WHERE workspace_id=? AND user_id=?", ref.WorkspaceID, owner)
+	if err := agents.RevokeKey(ctx, owner, ref.WorkspaceID, keyA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agents.GetCollection(ctx, pA, ref.WorkspaceID, first.ID); !errors.Is(err, domain.ErrAgentCredential) {
+		t.Fatalf("revoked key: %v", err)
+	}
+	var audited int64
+	if err := r.db.Table("agent_operation_audit").Where("workspace_id=? AND tool IN ('list_collections','get_collection') AND scope=?", ref.WorkspaceID, domain.ScopeCollectionRead).Count(&audited).Error; err != nil || audited < 8 {
+		t.Fatalf("audit count=%d err=%v", audited, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000043_agent_collection_read.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade erased collection read audit values")
 	}
 }
 

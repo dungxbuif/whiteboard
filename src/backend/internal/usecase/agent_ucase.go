@@ -28,7 +28,7 @@ func (s *AgentService) SetCommentUsecase(comments domain.CommentUsecase) { s.com
 func (s *AgentService) SetDuplicateService(duplicate *VersionService)    { s.duplicate = duplicate }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeCollectionRead, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}
@@ -39,7 +39,7 @@ func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scope
 		}
 		seen[v] = true
 	}
-	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeFolderManage)) {
+	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeFolderManage) || slices.Contains(scopes, domain.ScopeCollectionRead)) {
 		return out, domain.ErrAgentInput
 	}
 	e := s.access.WithWorkspaceLock(ctx, targets.WorkspaceID, owner, func(ctx domain.Context) error {

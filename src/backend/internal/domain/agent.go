@@ -15,6 +15,7 @@ var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 
 const (
 	ScopeWorkspaceRead  = "workspace:read"
+	ScopeCollectionRead = "collection:read"
 	ScopeFolderManage   = "folder:manage"
 	ScopeCommentRead    = "comment:read"
 	ScopeCommentWrite   = "comment:write"
@@ -53,6 +54,23 @@ type AgentPage[T any] struct {
 type AgentWorkspace struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+}
+type AgentCollection struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Name        string    `json:"name"`
+	Revision    int64     `json:"revision,string"`
+	SceneCount  int       `json:"sceneCount"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+type AgentCollectionDetail struct {
+	AgentCollection
+	Scenes []CollectionScene `json:"scenes"`
+}
+type AgentCollectionRepository interface {
+	WorkspaceCollections(Context, uuid.UUID, uuid.UUID, int) ([]AgentCollection, error)
+	WorkspaceCollection(Context, uuid.UUID, uuid.UUID) (AgentCollectionDetail, error)
 }
 type AgentFolder struct {
 	ID          uuid.UUID  `json:"id"`

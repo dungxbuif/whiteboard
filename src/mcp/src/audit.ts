@@ -9,7 +9,7 @@ import { AccessError } from './auth.js';
 import type { GoClient } from './go-client.js';
 
 const scopes: Record<string, string> = {
-  list_workspaces: 'workspace:read', get_workspace: 'workspace:read', get_workspace_policy: 'workspace:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', get_scene: 'scene:read',
+  list_workspaces: 'workspace:read', get_workspace: 'workspace:read', get_workspace_policy: 'workspace:read', list_collections: 'collection:read', get_collection: 'collection:read', list_folders: 'workspace:read', list_scenes: 'scene:read', search_scenes: 'scene:read', get_scene: 'scene:read',
   create_folder: 'folder:manage', rename_folder: 'folder:manage', move_folder: 'folder:manage', set_folder_star: 'folder:manage', list_trashed_folders: 'folder:manage', trash_folder: 'folder:manage', restore_folder: 'folder:manage', duplicate_scene: 'scene:duplicate',
   list_comment_threads:'comment:read',get_comment_thread:'comment:read',
   create_comment_thread:'comment:write',reply_comment_thread:'comment:write',edit_comment_message:'comment:write',delete_comment_message:'comment:write',set_comment_thread_resolved:'comment:write',

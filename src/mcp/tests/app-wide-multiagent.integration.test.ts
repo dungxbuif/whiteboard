@@ -92,13 +92,18 @@ it('attributes two independent agents moving one scene through folders/root and 
     ]);
     // The shared fixture issues four real, hash-backed credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
-    const moverScopes = ['scene:duplicate', 'scene:export', 'workspace:read', 'folder:manage', 'comment:read', 'comment:write', 'scene:move', 'scene:manage', 'scene:trash'];
+    const moverScopes = ['scene:duplicate', 'scene:export', 'workspace:read', 'collection:read', 'folder:manage', 'comment:read', 'comment:write', 'scene:move', 'scene:manage', 'scene:trash'];
     for (const label of ['full', 'write']) {
       await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(moverScopes), f.keyIds[label]]);
     }
     await pool.query('UPDATE agent_keys SET scopes=$1 WHERE id=$2', [JSON.stringify(['workspace:read', 'scene:read', 'comment:read']), f.keyIds.read]);
     await pool.query('UPDATE agent_keys SET scopes=$1,scene_ids=$2 WHERE id=$3', [JSON.stringify([...moverScopes, 'scene:read']), JSON.stringify([f.ref.sceneId]), f.keyIds.export]);
-    await pool.query('UPDATE workspace_feature_policies SET comments_enabled=TRUE WHERE workspace_id=$1',[f.ref.workspaceId]);
+    await pool.query('UPDATE workspace_feature_policies SET comments_enabled=TRUE,collections_enabled=TRUE WHERE workspace_id=$1',[f.ref.workspaceId]);
+    const sharedCollections=[randomUUID(),randomUUID()].sort();
+    const privateCollection=randomUUID();
+    for(const [id,name,visibility] of [[sharedCollections[0],'Shared A','workspace'],[sharedCollections[1],'Shared B','workspace'],[privateCollection,'Owner secret','private']])
+      await pool.query('INSERT INTO collections(id,workspace_id,creator_id,name,visibility) VALUES ($1,$2,$3,$4,$5)',[id,f.ref.workspaceId,owner,name,visibility]);
+    await pool.query('INSERT INTO collection_scenes(workspace_id,collection_id,scene_id,position) VALUES ($1,$2,$3,0)',[f.ref.workspaceId,sharedCollections[0],f.ref.sceneId]);
     expect(new Set(Object.values(f.keyIds)).size).toBe(4);
     expect(new Set(Object.values(f.keys)).size).toBe(4);
 
@@ -130,7 +135,7 @@ it('attributes two independent agents moving one scene through folders/root and 
         correlation_id: correlation as string, key_id: f.keyIds[label], principal_id: `agent:${f.keyIds[label]}`,
         workspace_id: f.ref.workspaceId, requested_workspace_id: args.workspaceId as string,
         scene_id: (args.sceneId as string | undefined) ?? null, tool,
-        scope: ['list_folders','get_workspace','get_workspace_policy'].includes(tool) ? 'workspace:read' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
+        scope: ['list_folders','get_workspace','get_workspace_policy'].includes(tool) ? 'workspace:read' : ['list_collections','get_collection'].includes(tool) ? 'collection:read' : ['create_folder','rename_folder','move_folder','set_folder_star','list_trashed_folders','trash_folder','restore_folder'].includes(tool) ? 'folder:manage' : ['list_comment_threads','get_comment_thread'].includes(tool) ? 'comment:read' : ['create_comment_thread','reply_comment_thread','edit_comment_message','delete_comment_message','set_comment_thread_resolved'].includes(tool) ? 'comment:write' : tool === 'search_scenes' ? 'scene:read' : tool === 'duplicate_scene' ? 'scene:duplicate' : tool === 'move_scene' ? 'scene:move' : ['rename_scene','set_scene_star'].includes(tool) ? 'scene:manage' : 'scene:trash',
         outcome: ['INVALID_INPUT','REQUEST_ID_REUSED','REVISION_CONFLICT'].includes(denied??'') ? 'invalid' : denied ? 'denied' : 'success', failure_class: denied ?? '',
       });
       return denied ? undefined : JSON.parse(text);
@@ -152,6 +157,18 @@ it('attributes two independent agents moving one scene through folders/root and 
     await call(targeted,'export','get_workspace_policy',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
     await call(reader,'read','get_workspace',{workspaceId:foreignWorkspace},'ACCESS_DENIED');
     await call(reader,'read','get_workspace_policy',{workspaceId:foreignWorkspace},'ACCESS_DENIED');
+    for(const [client,label] of [[agentA,'full'],[agentB,'write']] as const) {
+      const first=await call(client,label,'list_collections',{workspaceId:f.ref.workspaceId,limit:1});
+      expect(first.items.map((item:{id:string})=>item.id)).toEqual([sharedCollections[0]]);
+      expect(first.nextCursor).toBe(sharedCollections[0]);
+      const second=await call(client,label,'list_collections',{workspaceId:f.ref.workspaceId,limit:1,cursor:first.nextCursor});
+      expect(second.items.map((item:{id:string})=>item.id)).toEqual([sharedCollections[1]]);
+      const detail=await call(client,label,'get_collection',{workspaceId:f.ref.workspaceId,collectionId:sharedCollections[0]});
+      expect(detail).toMatchObject({id:sharedCollections[0],sceneCount:1,scenes:[{id:f.ref.sceneId}]});
+      await call(client,label,'get_collection',{workspaceId:f.ref.workspaceId,collectionId:privateCollection},'NOT_FOUND');
+    }
+    await call(reader,'read','list_collections',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
+    await call(targeted,'export','list_collections',{workspaceId:f.ref.workspaceId},'ACCESS_DENIED');
     for (const [client, label] of [[agentA, 'full'], [agentB, 'write']] as const) {
       const first = await call(client, label, 'list_folders', { workspaceId: f.ref.workspaceId, limit: 1 });
       expect(first.items).toEqual([expectedFolders[0]]);
