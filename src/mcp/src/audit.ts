@@ -20,6 +20,7 @@ const scopes: Record<string, string> = {
   create_scene: 'scene:create', generate_diagram: 'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', check_layout: 'scene:export',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
+  read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
 };
 const failureClasses = new Set([
   'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',

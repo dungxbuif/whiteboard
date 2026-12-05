@@ -33,7 +33,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **49 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **52 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -80,12 +80,17 @@ This table is the agent-readable inventory of the **49 tools in this local relea
 | `get_diagram_template` | none beyond authentication | Read a preset's schema and example. |
 | `validate_diagram` | none beyond authentication | Validate typed preset input without writing. |
 | `compile_mermaid` | none beyond authentication | Compile the documented Mermaid subset to editable elements without writing. |
+| `read_diagram_format` | none beyond authentication | Read the versioned native diagram workflow, example, resources and current limits. |
+| `read_presentation_format` | none beyond authentication | Read how native frames and children form slides, with explicit unsupported slide controls. |
+| `read_freeform_format` | none beyond authentication | Read native shape creation, targeted editing and conflict guidance. |
 | `generate_diagram` | `scene:write` when saving | Compile a preset and commit it with an exact sequence; `dryRun` only previews. |
 | `add_elements` | `scene:write` | Add 1–100 complete native elements in one durable mutation, including frames and children. |
 | `patch_elements` | `scene:write` | Update named fields of existing element IDs. |
 | `delete_elements` | `scene:write` | Tombstone existing element IDs. |
 | `get_scene_activity` | `scene:read` | Page bounded, redacted committed activity. |
 | `export_scene` | `scene:export` | Export the current scene as JSON, SVG or PNG through a short-lived authenticated artifact URL. |
+
+Before drawing, call `read_diagram_format({})`, `read_presentation_format({})` or `read_freeform_format({})` for the relevant workflow. Their results are also available as `whiteboard://formats/diagram`, `whiteboard://formats/presentation` and `whiteboard://formats/freeform` JSON resources. They require an authenticated agent key but no scene scope, return no scene data and do not mutate anything. Follow the linked element/diagram schemas before submitting a write. The presentation guide distinguishes current frame-as-slide support from slide ordering, speaker notes, reveal effects and semantic composition, which are still unavailable through MCP.
 
 For two agents, issue **two different keys** with the least scopes and scene targets they need. Each agent should retain its own key, request IDs and observed sequence. On `CONFLICT`, refresh with `get_scene` using a read-scoped key, or restart a bounded `search_scene_content` query when the scene exceeds `get_scene` limits. Inspect the new results, then submit a deliberate new mutation with a new request ID and current sequence. If a response is uncertain, retry only the **same** mutation bytes and request ID; changing the body while keeping that ID is rejected. Revoking one key should stop only that agent's future calls. Browser edits use the same durable scene and may advance the sequence between an agent's read and write.
 
@@ -145,7 +150,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 49-tool MCP catalog still does not manage every dashboard action (for example, membership, sharing or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 52-tool MCP catalog still does not manage every dashboard action (for example, membership, sharing or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 
