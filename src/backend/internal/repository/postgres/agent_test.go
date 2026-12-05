@@ -33,6 +33,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	if b, e := os.ReadFile("../../../migrations/000010_agent_keys.up.sql"); e == nil {
 		mustExec(t, db, string(b))
 	}
+	assetMigration, e := os.ReadFile("../../../migrations/000012_scene_asset_capabilities.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(assetMigration))
 	auditMigration, e := os.ReadFile("../../../migrations/000013_agent_operation_audit.up.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -1080,6 +1085,29 @@ func TestAgentDuplicateReceiptMigration(t *testing.T) {
 	}
 }
 
+func TestAgentDuplicateAssetPrincipalConstraintAndDownGuard(t *testing.T) {
+	r, _, _, _, ref := agentFixture(t)
+	principalID := "agent:" + uuid.NewString()
+	assetID := uuid.New()
+	mustExec(t, r.db, `INSERT INTO scene_assets(id,workspace_id,scene_id,uploaded_principal_id,uploaded_principal_type,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size)
+		VALUES(?,?,?,?,'agent','excalidraw_file','agent-image','bucket','agent-image','image/png',7)`, assetID, ref.WorkspaceID, ref.SceneID, principalID)
+	if err := r.db.Exec(`INSERT INTO scene_assets(workspace_id,scene_id,uploaded_principal_id,uploaded_principal_type,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size)
+		VALUES(?,?,'agent:not-a-uuid','agent','excalidraw_file','invalid-agent','bucket','invalid-agent','image/png',7)`, ref.WorkspaceID, ref.SceneID).Error; err == nil {
+		t.Fatal("malformed agent principal accepted")
+	}
+	if err := r.db.Exec(`INSERT INTO scene_assets(workspace_id,scene_id,uploaded_principal_id,uploaded_principal_type,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size)
+		VALUES(?,?,'guest:test','public','excalidraw_file','guest-image','bucket','guest-image','image/png',7)`, ref.WorkspaceID, ref.SceneID).Error; err != nil {
+		t.Fatalf("existing public principal rejected: %v", err)
+	}
+	down, err := os.ReadFile("../../../migrations/000042_agent_scene_duplicate.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded agent asset principal")
+	}
+}
+
 func TestAgentDuplicateReceiptTransitions(t *testing.T) {
 	r, s, _, owner, ref := agentFixture(t)
 	ctx := context.Background()
@@ -1268,8 +1296,6 @@ func TestAgentDuplicateSceneConcurrentSameRequest(t *testing.T) {
 func TestAgentDuplicateSceneCopiesImageBytesAndReferences(t *testing.T) {
 	r, s, a, owner, ref := agentFixture(t)
 	ctx := context.Background()
-	mustExec(t, r.db, "ALTER TABLE scene_assets ADD COLUMN uploaded_principal_id text NOT NULL DEFAULT ''")
-	mustExec(t, r.db, "ALTER TABLE scene_assets ADD COLUMN uploaded_principal_type text NOT NULL DEFAULT 'user'")
 	mustExec(t, r.db, `CREATE TABLE library_asset_stages (
 		workspace_id uuid NOT NULL, target_scene_id uuid NOT NULL, request_id uuid NOT NULL,
 		source_asset_id uuid NOT NULL, source_file_id text NOT NULL, target_asset_id uuid NOT NULL UNIQUE,

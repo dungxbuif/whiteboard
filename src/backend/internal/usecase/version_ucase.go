@@ -19,16 +19,22 @@ import (
 const versionResponseBytes = 32 * 1024
 
 type VersionService struct {
-	repo     domain.SceneVersionRepository
-	features domain.FeatureService
-	caps     domain.CapabilityService
-	remote   domain.AgentCollabRepository
-	assets   domain.ScopedAssetViewer
-	events   versionEventService
-	scenes   domain.SceneRepository
-	folders  domain.FolderRepository
-	stager   domain.SceneAssetCopyStager
-	access   domain.AccessService
+	repo       domain.SceneVersionRepository
+	features   domain.FeatureService
+	caps       domain.CapabilityService
+	remote     domain.AgentCollabRepository
+	assets     domain.ScopedAssetViewer
+	events     versionEventService
+	scenes     domain.SceneRepository
+	folders    domain.FolderRepository
+	stager     domain.SceneAssetCopyStager
+	access     domain.AccessService
+	agentRooms duplicateAgentRoomIssuer
+}
+
+type duplicateAgentRoomIssuer interface {
+	MintRoomToken(domain.Context, domain.Principal, domain.SceneRef) (domain.RoomToken, error)
+	VerifyRoomToken(string) (domain.SceneSessionIdentity, error)
 }
 
 func (s *VersionService) SetAssetViewer(assets domain.ScopedAssetViewer) { s.assets = assets }
@@ -36,6 +42,7 @@ func (s *VersionService) SetEventService(events versionEventService)     { s.eve
 func (s *VersionService) SetDuplicateDependencies(scenes domain.SceneRepository, folders domain.FolderRepository, stager domain.SceneAssetCopyStager, access domain.AccessService) {
 	s.scenes, s.folders, s.stager, s.access = scenes, folders, stager, access
 }
+func (s *VersionService) SetDuplicateAgentRooms(rooms duplicateAgentRoomIssuer) { s.agentRooms = rooms }
 
 type versionEventService interface {
 	AppendEvent(domain.Context, domain.EventInput) (domain.WorkspaceEvent, error)
@@ -149,8 +156,26 @@ func (s *VersionService) duplicateSourceContent(ctx domain.Context, principal do
 	if s.remote == nil || s.caps == nil {
 		return nil, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
 	}
+	grantPrincipal := principal
+	if principal.Kind == domain.PrincipalAgent {
+		if s.agentRooms == nil {
+			return nil, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
+		}
+		room, err := s.agentRooms.MintRoomToken(ctx, principal, ref)
+		if err != nil {
+			return nil, err
+		}
+		identity, err := s.agentRooms.VerifyRoomToken(room.Token)
+		if err != nil {
+			return nil, err
+		}
+		if identity.Principal.Kind != domain.PrincipalAgent || identity.Principal.ID != principal.ID || identity.SceneRef != ref {
+			return nil, domain.ErrAccessDenied
+		}
+		grantPrincipal = identity.Principal
+	}
 	empty := sha256.Sum256(nil)
-	grant, err := s.caps.AuthorizeCommand(ctx, principal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneExport, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
+	grant, err := s.caps.AuthorizeCommand(ctx, grantPrincipal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneExport, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
 	if err != nil {
 		return nil, err
 	}

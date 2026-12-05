@@ -2,14 +2,14 @@
 services:
   objectstore:
     image: chrislusf/seaweedfs:3.97
-    command: server -s3 -s3.port=9000 -s3.config=/etc/e1-s3.json -dir=/data -volume.max=2 -master.volumeSizeLimitMB=32
+    command: server -s3 -s3.port=9000 -s3.config=/etc/e1-s3.json -dir=/data -volume.max=8 -master.volumeSizeLimitMB=32
     configs:
       - source: s3-identity
         target: /etc/e1-s3.json
     ports:
       - "127.0.0.1::9000"
     tmpfs:
-      - /data:size=134217728
+      - /data:size=536870912
   postgres:
     profiles: [database]
     image: postgres:16-alpine

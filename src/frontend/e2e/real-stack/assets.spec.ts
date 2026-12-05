@@ -2,6 +2,7 @@ import { test, expect } from './fixtures';
 import { openScene, elements } from './browser';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { randomUUID } from 'node:crypto';
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTRsAAAAASUVORK5CYII=';
 test('native image clipboard uploads actual Blob bytes; second browser reload fetches scoped S3 object',async({browser,stack},info)=>{
   const scene=await stack.scene();const a=await browser.newContext(),b=await browser.newContext();
@@ -44,8 +45,9 @@ test('two MCP agents reuse a granted image asset across two browser reloads', as
   const scene = await stack.scene('Agent image asset');
   const ref = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const freshContexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
   const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,
-    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+    stack.owner.token, stack.owner.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write', 'scene:duplicate', 'scene:export'] })));
   const clients = [new Client({ name: 'image-agent-one', version: '1' }), new Client({ name: 'image-agent-two', version: '1' })];
   const call = async (client: Client, name: string, args: Record<string, unknown>) => {
     const result = await client.callTool({ name, arguments: args });
@@ -117,6 +119,44 @@ test('two MCP agents reuse a granted image asset across two browser reloads', as
     expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     expect(bytes.readUInt32BE(16)).toBe(64);
     expect(bytes.readUInt32BE(20)).toBe(40);
+    const copyRequestId = randomUUID();
+    const copies = [];
+    for (const [index, client] of clients.entries()) {
+      const args = { workspaceId: stack.owner.workspaceId, sceneId: scene.id, requestId: copyRequestId,
+        title: `Agent image copy ${index + 1}`, folderId: null };
+      copies.push(await call(client, 'duplicate_scene', args));
+    }
+    expect(copies[0].id).not.toBe(copies[1].id);
+    expect((await call(clients[0], 'duplicate_scene', {
+      workspaceId: stack.owner.workspaceId, sceneId: scene.id, requestId: copyRequestId,
+      title: 'Agent image copy 1', folderId: null,
+    })).id).toBe(copies[0].id);
+    for (const [index, copy] of copies.entries()) {
+      expect(copy).toMatchObject({ workspaceId: stack.owner.workspaceId, folderId: null, contentVersion: 2 });
+      expect((await stack.pool.query('SELECT state,target_scene_id FROM agent_scene_duplicate_requests WHERE workspace_id=$1 AND key_id=$2 AND request_id=$3',
+        [stack.owner.workspaceId, keys[index].id, copyRequestId])).rows).toEqual([{ state: 'published', target_scene_id: copy.id }]);
+      expect((await stack.pool.query("SELECT key_id::text,principal_id,tool,scope,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2",
+        [copy.callId, scene.id])).rows).toEqual([{ key_id: keys[index].id, principal_id: `agent:${keys[index].id}`, tool: 'duplicate_scene', scope: 'scene:duplicate', outcome: 'success' }]);
+      const sceneRow = (await stack.pool.query('SELECT content,pending_duplicate,deleted_at FROM scenes WHERE id=$1', [copy.id])).rows[0];
+      expect(sceneRow.pending_duplicate).toBe(false);
+      expect(sceneRow.deleted_at).toBeNull();
+      const copiedElement = sceneRow.content.elements.find((item: any) => item.type === 'image' && !item.isDeleted);
+      expect(copiedElement.fileId).not.toBe(original.fileId);
+      const copiedFile = sceneRow.content.files[copiedElement.fileId];
+      const copiedAsset = (await stack.pool.query('SELECT id,file_id,storage_bucket,storage_key,uploaded_principal_type,uploaded_principal_id FROM scene_assets WHERE scene_id=$1', [copy.id])).rows;
+      expect(copiedAsset).toHaveLength(1);
+      expect(copiedAsset[0]).toMatchObject({ id: copiedFile.assetId, file_id: copiedElement.fileId, uploaded_principal_type: 'agent', uploaded_principal_id: `agent:${keys[index].id}` });
+      const viewCopy = await stack.json('/assets/presign-view', stack.viewer.token, stack.owner.workspaceId, 'POST',
+        { sceneId: copy.id, fileIds: [copiedElement.fileId] });
+      const copiedBytes = Buffer.from(await (await fetch(viewCopy.urls[copiedElement.fileId].viewUrl)).arrayBuffer());
+      expect(copiedBytes).toEqual(bytes);
+      const freshContext = await browser.newContext();
+      freshContexts.push(freshContext);
+      const fresh = await freshContext.newPage();
+      await openScene(fresh, stack, copy, index === 0 ? stack.owner : stack.editor);
+      await expect.poll(async () => (await elements(fresh)).filter((item: any) => item.type === 'image' && !item.isDeleted).length).toBe(2);
+      await assertNativeImage(fresh);
+    }
     for (const [write, key, tool, requestId] of [[added, keys[0], 'add_elements', 'agent-image-add'],
       [patched, keys[1], 'patch_elements', 'agent-image-patch']] as const) {
       expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
@@ -126,5 +166,5 @@ test('two MCP agents reuse a granted image asset across two browser reloads', as
     }
     expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
       [scene.id, 'agent-image-missing-file'])).rows[0].count).toBe(0);
-  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close()), ...freshContexts.map(context => context.close())]); }
 });

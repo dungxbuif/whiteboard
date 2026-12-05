@@ -195,6 +195,7 @@ func main() {
 		agentHandler.SetBridge(usecase.NewAgentBridge(agents, rooms, capabilities, remote))
 	}
 	versions := usecase.NewVersionService(postgresrepo.NewVersionRepository(db), features, capabilities, collabRemote)
+	versions.SetDuplicateAgentRooms(rooms)
 	versions.SetAssetViewer(assetUsecase)
 	versions.SetEventService(events)
 	versionHandler := handler.NewVersionHandler(versions, accessService)
