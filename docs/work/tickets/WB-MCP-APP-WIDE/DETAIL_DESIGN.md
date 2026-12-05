@@ -14,7 +14,7 @@ The preceding `src/mcp/src/server.ts` baseline exposes 14 tools; its four top-le
 | --- | --- | --- | --- |
 | Workspace discovery | list, rename, policy, member roster | list only | Read workspace detail/policy under `workspace:read`; mutations need a distinct owner-only admin scope. |
 | Folders and navigation | list/create/rename/move/restore/star/trash | list | Add explicit folder management scope and audited idempotent mutations. Scene-targeted keys must not infer folder-wide access. |
-| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get/move | Use existing `scene:move` and `scene:trash` only where authorized by `AgentService`; add explicit metadata operations and receipts. |
+| Scene lifecycle | list/create/open/rename/move/duplicate/star/trash/restore | list/create/get/move/rename/star/trash/restore | Implement [duplicate](../WB-MCP-DUPLICATE/DETAIL_DESIGN.md) with its own scope, frozen source snapshot and image-safe receipt; current mutations remain separately authorized. |
 | Scene content | native editor, typed diagrams, images, undo | get, generate, add/patch/delete, export | Fix bound-text order first; add binding-aware transform and authorized image upload; keep exact sequence fencing. |
 | Presentation | frames, order, live host/guest controls, slide links | frame elements only | Separate saved slide composition from ephemeral host control; do not grant live host powers to a scene-write key. |
 | Collections/libraries | workspace/private collections and libraries | none | Preserve private versus workspace authority; create separate collection/library scopes and revisioned mutations. |
@@ -24,6 +24,8 @@ The preceding `src/mcp/src/server.ts` baseline exposes 14 tools; its four top-le
 | Search and previews | workspace search, scene content, screenshots, in-chat cards | bounded get_scene, export, local check_layout candidate | Bounded searchable projection and frame screenshot with current export authority; finish image/nested-frame layout support and production acceptance. |
 
 The linked [Plus catalog audit](../../verification/2026-12-05-excalidraw-plus-mcp-catalog.md) is a reference for capability coverage, not a contract to copy its proprietary server or use the same tool names. The separate [ecosystem inventory](../../verification/2026-12-04-excalidraw-integration-inventory.md) records open-source candidates and compatibility probes. Its findings are now merged into this implementation line so the backlog has one reviewable source of truth.
+
+The remaining scene duplicate gap has a dedicated [agent duplicate contract](../WB-MCP-DUPLICATE/DETAIL_DESIGN.md). The existing human path is not safe to expose to MCP as-is: it accepts only a user principal, chooses an internal request ID, and stages external image objects. The agent path must retain agent identity, exact retry semantics and the hidden-scene publish/cleanup invariant.
 
 ## Implementation contract
 
