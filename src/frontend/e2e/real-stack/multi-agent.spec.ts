@@ -100,6 +100,33 @@ test('two scene permission agents and fresh browsers see saved overrides and eff
  }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });
 
+test('two workspace settings agents update name and policy while fresh dashboards see the name',async({browser,stack})=>{
+ const workspaceId=stack.owner.workspaceId;
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['workspace:settings:manage']})));
+ const clients=keys.map((_,i)=>new Client({name:`settings-agent-${i}`,version:'1'}));
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const owner=await contexts[0].newPage(),editor=await contexts[1].newPage();
+  await login(owner,stack);
+  await owner.goto(stack.baseURL+'/w/'+workspaceId);
+  await login(editor,stack,stack.editor);
+  await editor.goto(stack.baseURL+'/w/'+workspaceId);
+  const name='Agent settings workspace';
+  expect(await call(clients[0],'rename_workspace',{workspaceId,name})).toMatchObject({id:workspaceId,name});
+  await owner.reload();await editor.reload();
+  await expect(owner.getByRole('heading',{name,exact:true})).toBeVisible();
+  await expect(editor.getByRole('heading',{name,exact:true})).toBeVisible();
+  const policy=await stack.json(`/workspaces/${workspaceId}/feature-policy`,stack.owner.token,workspaceId,'GET');
+  const updated=await call(clients[1],'update_workspace_policy',{workspaceId,requestId:randomUUID(),expectedRevision:policy.revision,patch:{screenShareEnabled:!policy.screenShareEnabled}});
+  expect(updated).toMatchObject({revision:String(Number(policy.revision)+1),screenShareEnabled:!policy.screenShareEnabled});
+  const ownerRead=await stack.json(`/workspaces/${workspaceId}/feature-policy`,stack.owner.token,workspaceId,'GET');
+  expect(ownerRead).toMatchObject({revision:updated.revision,screenShareEnabled:updated.screenShareEnabled});
+  const audits=(await stack.pool.query("SELECT key_id,tool,scope,outcome FROM agent_operation_audit WHERE tool IN ('rename_workspace','update_workspace_policy')")).rows;
+  expect(audits).toEqual(expect.arrayContaining([{key_id:keys[0].id,tool:'rename_workspace',scope:'workspace:settings:manage',outcome:'success'},{key_id:keys[1].id,tool:'update_workspace_policy',scope:'workspace:settings:manage',outcome:'success'}]));
+ }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('two share agents and fresh owner/guest browsers enforce link revocation', async ({browser,stack})=>{
   const scene=await stack.scene('Agent shared browser scene');
   const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
@@ -143,7 +170,7 @@ test('owner provisions current MCP capabilities from Agent keys page', async ({ 
     await login(page, stack);
     await page.goto(stack.baseURL + '/w/' + stack.owner.workspaceId + '/settings/agents');
     await expect(page.getByRole('heading', { name: 'Agent keys', exact: true })).toBeVisible();
-    for (const label of ['Read shared collections', 'Manage shared collections', 'Manage folders', 'Copy scenes', 'Export scenes']) {
+    for (const label of ['Manage workspace settings', 'Read shared collections', 'Manage shared collections', 'Manage folders', 'Copy scenes', 'Export scenes']) {
       await page.getByLabel(label).check();
     }
     await page.getByRole('button', { name: 'Create key' }).click();
@@ -153,6 +180,7 @@ test('owner provisions current MCP capabilities from Agent keys page', async ({ 
       requestInit: { headers: { authorization: `Bearer ${secret}` } },
     }));
     const workspaceId = stack.owner.workspaceId;
+    expect((await call(client, 'rename_workspace', {workspaceId,name:'UI provisioned workspace'})).name).toBe('UI provisioned workspace');
     expect((await call(client, 'list_collections', { workspaceId })).items).toBeDefined();
     const collection = await call(client, 'create_collection', { workspaceId, requestId: randomUUID(), name: 'Agent UI collection' });
     expect(collection.name).toBe('Agent UI collection');

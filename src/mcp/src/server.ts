@@ -26,6 +26,8 @@ const schemas = {
   list_workspaces: z.object(page).strict(),
   get_workspace: z.object({workspaceId:z.uuid()}).strict(),
   get_workspace_policy: z.object({workspaceId:z.uuid()}).strict(),
+  rename_workspace: z.object({workspaceId:z.uuid(),name:z.string().trim().min(3).refine(value=>[...value].length<=100)}).strict(),
+  update_workspace_policy: z.object({workspaceId:z.uuid(),requestId:z.uuid(),expectedRevision:z.string().regex(/^[1-9][0-9]*$/),patch:z.object({memberComments:z.boolean().optional(),memberHistory:z.boolean().optional(),commentsEnabled:z.boolean().optional(),activityEnabled:z.boolean().optional(),versionsEnabled:z.boolean().optional(),librariesEnabled:z.boolean().optional(),collectionsEnabled:z.boolean().optional(),presentationEnabled:z.boolean().optional(),screenShareEnabled:z.boolean().optional(),enterpriseIdentityEnabled:z.boolean().optional(),retentionEnabled:z.boolean().optional()}).strict().refine(value=>Object.keys(value).length>0)}).strict(),
   list_workspace_members: workspace,
   set_member_role: z.object({workspaceId:z.uuid(),userId:z.uuid(),role:z.enum(['editor','viewer'])}).strict(),
   remove_member: z.object({workspaceId:z.uuid(),userId:z.uuid()}).strict(),
@@ -60,6 +62,8 @@ const descriptions = {
   list_workspaces: 'List workspaces allowed by this key. Requires workspace:read.',
   get_workspace: 'Read workspace ID and name. Requires workspace:read, a workspace-wide key and current owner authority.',
   get_workspace_policy: 'Read current feature policy booleans and revision. Requires workspace:read, a workspace-wide key and current owner authority.',
+  rename_workspace: 'Set workspace name (3–100 characters). Requires independent workspace:settings:manage, a workspace-wide key and current owner authority.',
+  update_workspace_policy: 'Patch workspace feature booleans. Requires workspace:settings:manage and current owner authority; use a UUID request ID and get_workspace_policy revision. Exact retry returns the original result; a stale revision conflicts. This affects all members.',
   list_workspace_members: 'Page up to 50 member IDs, roles and join times. Requires workspace:read, a workspace-wide key and current owner authority; no email or identity details.',
   set_member_role: 'Set an existing editor/viewer member role. Requires workspace:members:manage on a workspace-wide key whose creator remains owner. Owner role is protected.',
   remove_member: 'Remove an existing non-owner member. Requires workspace:members:manage on a workspace-wide key whose creator remains owner; repeat after removal reports missing.',
@@ -95,7 +99,7 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['set_scene_override','create_email_invite','revoke_invite','set_member_role','remove_member','create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='revoke_invite'||name==='remove_member'||name==='trash_scene'||name==='trash_folder',
+    readOnlyHint: !['rename_workspace','update_workspace_policy','set_scene_override','create_email_invite','revoke_invite','set_member_role','remove_member','create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='revoke_invite'||name==='remove_member'||name==='trash_scene'||name==='trash_folder',
     idempotentHint: !['create_email_invite','revoke_invite','create_scene'].includes(name), openWorldHint: name==='create_email_invite',
   },
 }));
@@ -130,6 +134,16 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'get_workspace_policy': {
             const a=schemas.get_workspace_policy.parse(args);
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/policy`);
+            break;
+          }
+          case 'rename_workspace': {
+            const a=schemas.rename_workspace.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/name`,'PUT',{name:a.name});
+            break;
+          }
+          case 'update_workspace_policy': {
+            const a=schemas.update_workspace_policy.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/policy`,'PUT',{requestId:a.requestId,expectedRevision:a.expectedRevision,patch:a.patch});
             break;
           }
           case 'list_workspace_members': {

@@ -180,6 +180,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(scenePermissionMigration))
+	workspaceSettingsMigration, e := os.ReadFile("../../../migrations/000053_agent_workspace_settings.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(workspaceSettingsMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -189,6 +194,7 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	s.SetSceneUsecase(usecase.NewSceneUsecase(NewSceneRepository(db), NewFolderRepository(db)))
 	s.SetFolderUsecase(usecase.NewFolderUsecase(NewFolderRepository(db)))
 	features := usecase.NewFeatureService(NewFeatureRepository(db), a)
+	s.SetWorkspaceSettings(usecase.NewWorkspaceUsecase(NewWorkspaceRepository(db)), features)
 	events := usecase.NewEventService(NewEventRepository(db), a)
 	s.SetCommentUsecase(usecase.NewCommentService(NewCommentRepository(db), features, a, events))
 	s.SetCollectionDependencies(NewCollectionRepository(db), events)
@@ -2745,6 +2751,105 @@ func TestAgentSceneOverrideLifecycle(t *testing.T) {
 	}
 	if err := r.db.Exec(string(down)).Error; err == nil {
 		t.Fatal("downgrade discarded scene permission audit")
+	}
+}
+
+func TestAgentWorkspaceSettingsLifecycle(t *testing.T) {
+	r, agents, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	keyA, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceSettingsManage, domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyB, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceSettingsManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, _ := agents.AuthenticateAgent(ctx, keyA.Key)
+	pb, _ := agents.AuthenticateAgent(ctx, keyB.Key)
+	name, err := agents.RenameWorkspace(ctx, pa, ref.WorkspaceID, "  Agent Lab  ")
+	if err != nil || name.Name != "Agent Lab" || name.ID != ref.WorkspaceID {
+		t.Fatalf("rename: %+v %v", name, err)
+	}
+	visible, err := agents.GetWorkspace(ctx, pa, ref.WorkspaceID)
+	if err != nil || visible.Name != name.Name {
+		t.Fatalf("read renamed: %+v %v", visible, err)
+	}
+	policy, err := agents.GetWorkspacePolicy(ctx, pa, ref.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	enabled := true
+	patch := domain.WorkspaceFeaturePolicyPatch{CommentsEnabled: &enabled}
+	updated, err := agents.UpdateWorkspacePolicy(ctx, pa, ref.WorkspaceID, requestID, policy.Revision, patch)
+	if err != nil || !updated.CommentsEnabled || updated.Revision != policy.Revision+1 {
+		t.Fatalf("policy: %+v %v", updated, err)
+	}
+	repeat, err := agents.UpdateWorkspacePolicy(ctx, pa, ref.WorkspaceID, requestID, policy.Revision, patch)
+	if err != nil || repeat.Revision != updated.Revision {
+		t.Fatalf("retry: %+v %v", repeat, err)
+	}
+	disabled := false
+	if _, err := agents.UpdateWorkspacePolicy(ctx, pa, ref.WorkspaceID, requestID, policy.Revision, domain.WorkspaceFeaturePolicyPatch{CommentsEnabled: &disabled}); !errors.Is(err, domain.ErrRequestIDReused) {
+		t.Fatalf("changed request ID: %v", err)
+	}
+	if _, err := agents.UpdateWorkspacePolicy(ctx, pb, ref.WorkspaceID, uuid.New(), policy.Revision, domain.WorkspaceFeaturePolicyPatch{CommentsEnabled: &disabled}); !errors.Is(err, domain.ErrRevisionConflict) {
+		t.Fatalf("stale revision: %v", err)
+	}
+	updated, err = agents.UpdateWorkspacePolicy(ctx, pb, ref.WorkspaceID, uuid.New(), repeat.Revision, domain.WorkspaceFeaturePolicyPatch{CommentsEnabled: &disabled})
+	if err != nil || updated.CommentsEnabled || updated.Revision != repeat.Revision+1 {
+		t.Fatalf("second key policy: %+v %v", updated, err)
+	}
+	var receipt struct {
+		PrincipalKind string
+		PrincipalID   string
+	}
+	if err := r.db.Raw("SELECT principal_kind,principal_id FROM feature_mutation_receipts WHERE workspace_id=? AND request_id=?", ref.WorkspaceID, requestID).Scan(&receipt).Error; err != nil || receipt.PrincipalKind != "agent" || receipt.PrincipalID != pa.ID {
+		t.Fatalf("receipt principal: %+v %v", receipt, err)
+	}
+	if _, err := agents.RenameWorkspace(ctx, pa, ref.WorkspaceID, "x"); !errors.Is(err, domain.ErrInvalidWorkspaceName) {
+		t.Fatalf("short name: %v", err)
+	}
+	if _, err := agents.RenameWorkspace(ctx, pa, uuid.New(), "Foreign Lab"); err == nil {
+		t.Fatal("foreign workspace rename")
+	}
+	if _, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceSettingsManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}}); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("targeted settings key: %v", err)
+	}
+	read, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, _ := agents.AuthenticateAgent(ctx, read.Key)
+	if _, err := agents.RenameWorkspace(ctx, pr, ref.WorkspaceID, "Denied Lab"); err == nil {
+		t.Fatal("read key renamed workspace")
+	}
+	if _, err := agents.UpdateWorkspacePolicy(ctx, pr, ref.WorkspaceID, uuid.New(), updated.Revision, patch); err == nil {
+		t.Fatal("read key changed policy")
+	}
+	if err := agents.RevokeKey(ctx, owner, ref.WorkspaceID, keyA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agents.RenameWorkspace(ctx, pa, ref.WorkspaceID, "After Revoke"); err == nil {
+		t.Fatal("revoked key renamed")
+	}
+	if err := r.db.Model(&domain.User{}).Where("id=?", owner).Update("deleted_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agents.UpdateWorkspacePolicy(ctx, pb, ref.WorkspaceID, uuid.New(), updated.Revision, patch); err == nil {
+		t.Fatal("deactivated owner key changed policy")
+	}
+	var audits []domain.AgentOperationAudit
+	if err := r.db.Where("tool IN ?", []string{"rename_workspace", "update_workspace_policy"}).Find(&audits).Error; err != nil || len(audits) < 9 {
+		t.Fatalf("audits: %d %v", len(audits), err)
+	}
+	down, err := os.ReadFile("../../../migrations/000053_agent_workspace_settings.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded workspace settings audit")
 	}
 }
 

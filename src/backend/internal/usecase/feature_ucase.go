@@ -227,7 +227,24 @@ func (s *FeatureService) Mutate(ctx context.Context, principal domain.Principal,
 }
 
 func (s *FeatureService) UpdatePolicy(ctx context.Context, principal domain.Principal, workspaceID uuid.UUID, expectedRevision int64, requestID uuid.UUID, patch domain.WorkspaceFeaturePolicyPatch) (domain.WorkspaceFeaturePolicy, error) {
-	if principal.Kind != domain.PrincipalUser || principal.UserID == nil || requestID == uuid.Nil || expectedRevision < 1 || patch.Empty() {
+	if principal.Kind != domain.PrincipalUser || principal.UserID == nil {
+		return domain.WorkspaceFeaturePolicy{}, domain.ErrInvalidFeatureInput
+	}
+	return s.updatePolicy(ctx, principal, *principal.UserID, workspaceID, expectedRevision, requestID, patch)
+}
+
+// updatePolicyForAgent is called only after AgentService has revalidated the
+// live key and its independent workspace settings scope. The feature receipt
+// retains the agent principal, while owner authority is checked again here.
+func (s *FeatureService) updatePolicyForAgent(ctx context.Context, principal domain.Principal, ownerID, workspaceID uuid.UUID, expectedRevision int64, requestID uuid.UUID, patch domain.WorkspaceFeaturePolicyPatch) (domain.WorkspaceFeaturePolicy, error) {
+	if principal.Kind != domain.PrincipalAgent || principal.UserID != nil || ownerID == uuid.Nil || principal.ID == "" {
+		return domain.WorkspaceFeaturePolicy{}, domain.ErrAccessDenied
+	}
+	return s.updatePolicy(ctx, principal, ownerID, workspaceID, expectedRevision, requestID, patch)
+}
+
+func (s *FeatureService) updatePolicy(ctx context.Context, principal domain.Principal, ownerID, workspaceID uuid.UUID, expectedRevision int64, requestID uuid.UUID, patch domain.WorkspaceFeaturePolicyPatch) (domain.WorkspaceFeaturePolicy, error) {
+	if workspaceID == uuid.Nil || requestID == uuid.Nil || expectedRevision < 1 || patch.Empty() {
 		return domain.WorkspaceFeaturePolicy{}, domain.ErrInvalidFeatureInput
 	}
 	payload, err := json.Marshal(struct {
@@ -240,8 +257,8 @@ func (s *FeatureService) UpdatePolicy(ctx context.Context, principal domain.Prin
 	ref := domain.SceneRef{WorkspaceID: workspaceID}
 	digest := sha256.Sum256(payload)
 	var policy domain.WorkspaceFeaturePolicy
-	err = s.access.WithWorkspaceLock(ctx, workspaceID, *principal.UserID, func(txCtx context.Context) error {
-		if err := s.access.RequireOwner(txCtx, *principal.UserID, workspaceID); err != nil {
+	err = s.access.WithWorkspaceLock(ctx, workspaceID, ownerID, func(txCtx context.Context) error {
+		if err := s.access.RequireOwner(txCtx, ownerID, workspaceID); err != nil {
 			return err
 		}
 		stored, err := s.repo.WithMutation(txCtx, principal, ref, domain.FeatureEnterpriseManage, requestID, hex.EncodeToString(digest[:]), func(callCtx context.Context) (domain.StoredFeatureResponse, error) {

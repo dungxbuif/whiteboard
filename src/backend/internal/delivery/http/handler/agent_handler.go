@@ -44,12 +44,14 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 401, "UNAUTHENTICATED", "Invalid or revoked agent key")
 	case errors.Is(e, domain.ErrAgentInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid agent request")
+	case errors.Is(e, domain.ErrInvalidWorkspaceName), errors.Is(e, domain.ErrInvalidFeatureInput):
+		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid workspace settings request")
 	case errors.Is(e, domain.ErrInvitationInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid invitation request")
 	case errors.Is(e, domain.ErrInvalidCollection):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid collection request")
 	case errors.Is(e, domain.ErrRevisionConflict):
-		writeSharingError(w, r, 409, "REVISION_CONFLICT", "Collection changed; reload and retry")
+		writeSharingError(w, r, 409, "REVISION_CONFLICT", "Resource changed; reload and retry")
 	case errors.Is(e, domain.ErrCollectionNameConflict):
 		writeSharingError(w, r, 409, "COLLECTION_NAME_CONFLICT", "Collection name already exists")
 	case errors.Is(e, domain.ErrFeatureDisabled):
@@ -298,6 +300,7 @@ func (h *AgentHandler) Routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSONResponse(w, 200, featurePolicyPayload(out))
 	})
+	h.registerWorkspaceSettingsRoutes(r)
 	r.Get("/workspaces/{workspaceId}/members", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil {

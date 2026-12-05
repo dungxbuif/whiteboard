@@ -179,6 +179,7 @@ func main() {
 	agents.SetInvitations(invitationUsecase)
 	agentHandler := handler.NewAgentHandler(agents, rooms, accessService)
 	features := usecase.NewFeatureService(postgresrepo.NewFeatureRepository(db), accessService)
+	agents.SetWorkspaceSettings(workspaceUsecase, features)
 	capabilityHandler.SetFeatureService(features)
 	featureHandler := handler.NewFeatureHandler(features)
 	events := usecase.NewEventService(postgresrepo.NewEventRepository(db), accessService)

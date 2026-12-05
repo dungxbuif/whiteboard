@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 
 const scopeOptions = [
   ['workspace:read', 'Discover this workspace'],
+  ['workspace:settings:manage', 'Manage workspace settings'],
   ['workspace:members:manage', 'Manage members'],
   ['workspace:invites:manage', 'Manage invitations'],
   ['collection:read', 'Read shared collections'],
@@ -24,7 +25,7 @@ const scopeOptions = [
   ['scene:share', 'Manage share links'],
   ['scene:permissions:manage', 'Manage scene permissions'],
 ] as const;
-const workspaceWideScopes = new Set(['workspace:members:manage','workspace:invites:manage','collection:read','collection:manage','folder:manage','scene:create']);
+const workspaceWideScopes = new Set(['workspace:settings:manage','workspace:members:manage','workspace:invites:manage','collection:read','collection:manage','folder:manage','scene:create']);
 type KeyMetadata = { id: string; scopes: string[]; sceneIds: string[]; createdAt: string; revokedAt: string | null };
 type Props = { workspaceId: string; isOwner: boolean; scenes?: { id: string; title: string }[] };
 

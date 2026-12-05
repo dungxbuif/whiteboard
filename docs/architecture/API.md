@@ -333,6 +333,8 @@ Dedicated bearer routes (agent keys are rejected by login middleware):
 | `GET /api/v1/agent/workspaces?cursor&limit` | `workspace:read`; `{items,nextCursor?}` |
 | `GET /api/v1/agent/workspaces/{workspaceId}` | `workspace:read`, workspace-wide key and current owner; `{id,name}` |
 | `GET /api/v1/agent/workspaces/{workspaceId}/policy` | same authority; workspace ID, decimal revision and public feature booleans only |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/name` | `workspace:settings:manage`, workspace-wide key and current owner; `{name}` trims to 3–100 Unicode characters, returns `{id,name}` |
+| `PUT /api/v1/agent/workspaces/{workspaceId}/policy` | same settings scope and authority; `{requestId,expectedRevision,patch}` where patch is a nonempty subset of the 11 public feature booleans; exact request replay uses an agent-principal receipt, stale revision conflicts, returns public policy with decimal revision |
 | `GET /api/v1/agent/workspaces/{workspaceId}/members?cursor&limit` | `workspace:read`, workspace-wide key and current owner; at most 50 UUID/role/join-time rows, with no email or provider data |
 | `PUT /api/v1/agent/workspaces/{workspaceId}/members/{userId}/role` | `workspace:members:manage`, workspace-wide key and current owner; body `{role:"editor"|"viewer"}`, bounded role result; owner protected |
 | `POST /api/v1/agent/workspaces/{workspaceId}/members/{userId}/remove` | same admin scope and authority; removes an existing non-owner member; repeated removal reports not found |
