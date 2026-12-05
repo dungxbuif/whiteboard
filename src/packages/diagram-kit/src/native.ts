@@ -14,6 +14,12 @@ function label(baseElement:MutableElement,text:string,original:string,box:{x:num
 }
 function nodeElements(n:LayoutNode,input:DiagramInput,index:number):MutableElement[]{
  const id=semanticId(input.instanceId,n.role??'node',n.id),element:MutableElement={...base(id,n.shape??'rectangle',input,index),x:n.x,y:n.y,width:n.width,height:n.height,groupIds:n.group?[semanticId(input.instanceId,'group',n.group)]:[],customData:{diagramRole:n.role??'node',semanticId:n.id,preset:input.preset,instanceId:input.instanceId,kind:n.kind??'process'}};
+ if(n.kind==='funnel-stage'){
+  const bottom=n.funnelBottomWidth??n.width,inset=(n.width-bottom)/2;
+  const polygon:MutableElement={...element,type:'line',points:[[0,0],[n.width,0],[n.width-inset,n.height],[inset,n.height],[0,0]],lastCommittedPoint:null,startBinding:null,endBinding:null,startArrowhead:null,endArrowhead:null,roundness:null,backgroundColor:COLORS[index%COLORS.length],fillStyle:'solid'};
+  const textElement=label(polygon,wrapText(n.label),n.label,{x:720,y:n.y+5,width:240,height:80},null,input);
+  return [polygon,textElement];
+ }
  if(n.role==='boundary'){element.backgroundColor='transparent';element.strokeStyle='dashed';element.strokeColor='#64748b';}
  const original=n.role==='boundary'?n.label:(n.kind&&n.kind!=='process'&&n.kind!=='state'?`«${n.kind}»\n`:'')+n.label+(n.technology?`\n[${n.technology}]`:'')+(n.description?`\n${n.description}`:'');
  const text=n.text??wrapText(original);if(!text)return [element];

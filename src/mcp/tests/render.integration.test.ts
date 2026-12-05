@@ -7,7 +7,9 @@ import {chromium} from 'playwright';
 import {createRenderContext,RENDER_ORIGIN} from '../src/render-sandbox.js';
 import {fileURLToPath} from 'node:url';
 import {RenderWorker} from '../src/render-worker.js';
-import {compileMermaid} from '@collab/diagram-kit';
+import {compileMermaid,getDiagramTemplate} from '@collab/diagram-kit';
+import {callDiagramTool} from '../src/diagram-tools.js';
+import type {GoClient} from '../src/go-client.js';
 describe('bounded native renderer',()=>{
  test('compiles supported Mermaid into editable elements',async()=>{const worker=new RenderWorker();const result=await worker.compileMermaid('flowchart LR\nA[Hello] --> B[World]');expect(result.elements.some(e=>e.type==='text')).toBe(true);expect(result.elements.every(e=>e.type!=='image')).toBe(true);});
  test('rejects unsupported native syntax with DSL alternative',async()=>{await expect(new RenderWorker().compileMermaid('erDiagram\n CUSTOMER ||--o{ ORDER : places')).rejects.toMatchObject({code:'UNSUPPORTED_NATIVE_DIAGRAM'});});
@@ -34,6 +36,22 @@ test('private browser cannot fetch external, loopback, file or websocket resourc
 },15000);
 
 test('typed DSL compilation uses the same disposable worker boundary',async()=>{const worker=new RenderWorker();expect(typeof (worker as any).compileDiagram).toBe('function');const result=await (worker as any).compileDiagram({preset:'flowchart',instanceId:'dsl',schemaVersion:1,theme:'clean',direction:'LR',data:{nodes:[{id:'a',label:'Native'}],edges:[]}});expect(result.elements.some((e:any)=>e.type==='text')).toBe(true);});
+
+test('explanatory figures normalize to editable native elements through MCP dry run',async()=>{
+ const worker=new RenderWorker();
+ for(const preset of ['matrix-2x2','threshold','funnel','causal-loop']){
+  const input={preset,instanceId:`figure-${preset}`,schemaVersion:1,theme:'sketch',direction:'LR',data:getDiagramTemplate(preset).example};
+  const result=await worker.compileDiagram(input);
+  expect(result.elements.length).toBeGreaterThan(2);
+  expect(result.elements.length).toBeLessThanOrEqual(100);
+  expect(result.elements.every(e=>e.type!=='image')).toBe(true);
+  for(const [index,element]of result.elements.entries())if(element.type==='text'&&element.containerId){
+   expect(result.elements.findIndex(e=>e.id===element.containerId)).toBeLessThan(index);
+  }
+ }
+ const preview=await callDiagramTool('generate_diagram',{preset:'matrix-2x2',instanceId:'preview-matrix',schemaVersion:1,theme:'sketch',direction:'LR',data:getDiagramTemplate('matrix-2x2').example,sceneRef:{workspaceId:'11111111-1111-4111-8111-111111111111',sceneId:'22222222-2222-4222-8222-222222222222'},requestId:'figure-preview',expectedSequence:'0',dryRun:true},{} as GoClient);
+ expect(preview).toMatchObject({dryRun:true,createdIds:expect.any(Array),elements:expect.any(Array)});
+},30000);
 
 test('exports authorized image bytes and rejects oversized encoded image dimensions',async()=>{
  const diagram=await compileMermaid('flowchart LR\nA');const rectangle=diagram.elements[0];const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';

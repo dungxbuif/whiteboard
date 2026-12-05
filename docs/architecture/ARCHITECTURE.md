@@ -84,6 +84,8 @@ Workspace owners issue hash-only stored agent keys with independent operation sc
 
 The diagram package exposes19typed native presets with deterministic layout and restricted Mermaid support. Agents mutate the same live scene with explicit expected sequence and stable request bytes. Stale revisions are conflicts, never automatic overwrite. Numeric activity cursors preserve bigint ordering.
 
+The unreleased native-figure candidate adds four typed layouts to that same package and browser renderer. It adds no new service, database table, credential or export path. [Design](../work/tickets/WB-NATIVE-FIGURES/DETAIL_DESIGN.md).
+
 SVG, PNG and Excalidraw JSON export use the current authorized durable projection. Native rendering uses pinned fonts/licenses and isolated Chromium processes, with parent-owned startup/termination and temporary-directory cleanup. Authenticated cached artifacts recheck current export permission. See [MCP guide](../user/agents.md), [catalog](../user/diagram-catalog.md) and the public Markdown surfaces under `src/frontend/public/docs/`.
 
 ## Deployment and recovery

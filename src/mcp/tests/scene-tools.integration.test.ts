@@ -27,7 +27,7 @@ it('discovers native mutation tools with truthful destructive and idempotent hin
   const frameExample=await client.readResource({uri:'whiteboard://elements/frame-child-example'});
   const example=JSON.parse((frameExample.contents[0] as {text:string}).text);
   expect(example.elements.map((element:unknown)=>nativeElementSchema.parse(element).id)).toEqual(['shape-1','slide-1']);
-  const catalog=await client.readResource({uri:'whiteboard://diagrams/catalog'});expect(JSON.parse((catalog.contents[0] as {text:string}).text)).toHaveLength(19);
+  const catalog=await client.readResource({uri:'whiteboard://diagrams/catalog'});expect(JSON.parse((catalog.contents[0] as {text:string}).text)).toHaveLength(23);
   const templates=await client.callTool({name:'get_diagram_template',arguments:{preset:'flowchart'}});expect(templates.isError).not.toBe(true);
   const invalid=await client.callTool({name:'validate_diagram',arguments:{preset:'flowchart',instanceId:'check',data:{nodes:[],edges:[]}}});expect(JSON.parse((invalid.content as {text:string}[])[0].text).valid).toBe(false);
  }finally{await client.close();await server.close();await new Promise<void>(resolve=>api.close(()=>resolve()));rmSync(dir,{recursive:true,force:true});}
@@ -50,6 +50,7 @@ import {WebSocket} from 'ws';
 import * as Y from 'yjs';
 import {decodeFrame,encodeFrame,nativeElementSchema} from '@collab/contracts';
 import {createMcpHTTP} from '../src/server.js';
+import {getDiagramTemplate} from '@collab/diagram-kit';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {Authority} from '../../collab/src/auth.js';
 import {Persistence} from '../../collab/src/persistence.js';
@@ -79,7 +80,7 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
    const listed=await call(principal,'list_scenes',{workspaceId:f.ref.workspaceId});
    expect(JSON.stringify(listed.items)).toContain(f.ref.sceneId);
    const types=await call(principal,'list_diagram_types',{});
-   expect(types.items).toHaveLength(19);
+   expect(types.items).toHaveLength(23);
    const compiled=await call(principal,'compile_mermaid',{source:'flowchart LR\nA[Start] --> B[Done]'});
    expect(compiled.elements.some((element:{type:string})=>element.type==='text')).toBe(true);
    expect(compiled.elements.every((element:{type:string})=>element.type!=='image')).toBe(true);
@@ -147,6 +148,9 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   await expect(call(full,'add_elements',{...addArgs,requestId:'stale-add'})).rejects.toThrow('CONFLICT');
   await expect(call(full,'add_elements',{...addArgs,requestId:'bad-add',expectedSequence:'2',elements:[{...frame,id:'unsafe',html:'<script/>'}]})).rejects.toThrow();
   expect((await pool.query("SELECT count(*) FROM agent_operation_audit WHERE tool='add_elements' AND outcome='success'")).rows[0].count).toBe('2');
+  const figure=await call(full,'generate_diagram',{sceneRef:createdRef,preset:'threshold',data:getDiagramTemplate('threshold').example,instanceId:'live-threshold',schemaVersion:1,theme:'sketch',direction:'LR',requestId:'created-threshold',expectedSequence:'2'});
+  expect(figure.receipt.sequence).toBe('3');
+  expect((await call(full,'get_scene',createdRef)).content.elements.map((e:any)=>e.id)).toEqual([...createdDiagram.createdIds,...added.createdIds,...figure.createdIds]);
   const adapterAddRows=readFileSync(join(dir,'audit.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.tool==='add_elements');
   expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='success')).toBe(true);
   expect(adapterAddRows.some(row=>row.scope==='scene:write'&&row.outcome==='invalid'&&row.failureClass==='INVALID_INPUT')).toBe(true);

@@ -1,7 +1,7 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type {ElkNode} from 'elkjs/lib/elk-api';
 import {asGraph} from './catalog.js';
-import {DiagramError,LIMITS,type DiagramInput,type GraphNode,type LayoutNode,type LayoutEdge,type LayoutResult,type SequenceData,type TimelineData,type JourneyData,type SwimlaneData} from './types.js';
+import {DiagramError,LIMITS,type DiagramInput,type GraphNode,type LayoutNode,type LayoutEdge,type LayoutResult,type SequenceData,type TimelineData,type JourneyData,type SwimlaneData,type MatrixData,type ThresholdData,type FunnelData,type CausalLoopData} from './types.js';
 
 const GAP=90,PADDING=40,NODE_WIDTH=240,LINE_HEIGHT=24,TEXT_COLUMNS=24;
 export function wrapText(text:string,columns=TEXT_COLUMNS):string{return text.split('\n').map(line=>{const chars=Array.from(line),lines:string[]=[];while(chars.length>columns){let at=chars.slice(0,columns+1).lastIndexOf(' ');if(at<columns/2)at=columns;lines.push(chars.splice(0,at).join(''));if(chars[0]===' ')chars.shift();}lines.push(chars.join(''));return lines.join('\n');}).join('\n');}
@@ -64,6 +64,60 @@ function swimlane(data:SwimlaneData,input:DiagramInput):LayoutResult{
  if(input.direction==='TB'){for(const n of [...nodes,...headers,...boundaries]){[n.x,n.y]=[n.y,n.x];[n.width,n.height]=[n.height,n.width];}for(const e of edges)e.points=e.points.map(([x,y])=>[y,x]);}
  return {nodes:[...boundaries,...headers,...nodes],edges};
 }
+function figureNode(id:string,label:string,x:number,y:number,width:number,height:number,role:'node'|'header'='node'):LayoutNode{
+ return {id,label,x,y,width,height,role,shape:'rectangle'};
+}
+function figureLine(id:string,points:[number,number][],label?:string):LayoutEdge{
+ return {id,from:'',to:'',points,label,bind:false,startHead:null,endHead:null,role:'axis'};
+}
+function matrix(data:MatrixData):LayoutResult{
+ const left=170,top=160,width=300,height=150,gap=20;
+ const nodes:LayoutNode[]=[figureNode('axis:x',data.xAxis,left,40,width*2+gap,74,'header'),figureNode('axis:y',data.yAxis,24,top+height/2,125,74,'header')];
+ data.cells.forEach((cell,i)=>nodes.push(figureNode(cell.id,cell.label+(cell.description?`\n${cell.description}`:''),left+(i%2)*(width+gap),top+Math.floor(i/2)*(height+gap),width,height)));
+ return {nodes,edges:[figureLine('axis:vertical',[[left-12,top-10],[left-12,top+2*height+gap+8]]),figureLine('axis:horizontal',[[left-12,top+2*height+gap+8],[left+2*width+gap+8,top+2*height+gap+8]])]};
+}
+function threshold(data:ThresholdData):LayoutResult{
+ const left=90,baseline=440,plotHeight=280,barWidth=140,slot=220;
+ const nodes:LayoutNode[]=[figureNode('title',data.title,left,25,Math.max(420,data.bars.length*slot),70,'header')];
+ data.bars.forEach((bar,i)=>{
+  const x=left+i*slot,height=Math.max(2,plotHeight*bar.value/data.max);
+  nodes.push(figureNode(`bar:${bar.id}`,'',x,baseline-height,barWidth,height));
+  nodes.push(figureNode(`label:${bar.id}`,`${bar.label}\n${bar.value}`,x-10,baseline+18,barWidth+20,84,'header'));
+ });
+ const right=left+(data.bars.length-1)*slot+barWidth;
+ const limitY=baseline-plotHeight*data.limit/data.max;
+ nodes.push(figureNode('limit-label',`Limit: ${data.limit}`,right+24,limitY-35,145,70,'header'));
+ return {nodes,edges:[figureLine('baseline',[[left-12,baseline],[right+12,baseline]]),figureLine('limit',[[left-12,limitY],[right+12,limitY]])]};
+}
+function funnel(data:FunnelData):LayoutResult{
+ const first=data.stages[0].value,center=390,top=50,stageGap=145;
+ const nodes=data.stages.map((stage,i)=>{
+  const width=600*stage.value/first;
+  const next=data.stages[i+1];
+  const bottomWidth=next?600*next.value/first:width;
+  return {...figureNode(stage.id,`${stage.label}\n${stage.value}`,center-width/2,top+i*stageGap,width,90),kind:'funnel-stage',funnelBottomWidth:bottomWidth};
+ });
+ const edges:LayoutEdge[]=[...nodes.map(node=>figureLine(`guide:${node.id}`,[[center+(node.width+(node.funnelBottomWidth??node.width))/4,node.y+node.height/2],[710,node.y+node.height/2]])),...nodes.slice(1).map((node,i)=>({id:`next:${node.id}`,from:nodes[i].id,to:node.id,points:[[center,nodes[i].y+nodes[i].height],[center,node.y]],bind:false,startHead:null,endHead:'arrow'} as LayoutEdge))];
+ return {nodes,edges};
+}
+function edgePoint(a:LayoutNode,b:LayoutNode):[number,number]{
+ const ax=a.x+a.width/2,ay=a.y+a.height/2,bx=b.x+b.width/2,by=b.y+b.height/2;
+ const dx=bx-ax,dy=by-ay,scale=1/Math.max(Math.abs(dx)/(a.width/2),Math.abs(dy)/(a.height/2));
+ return [ax+dx*scale,ay+dy*scale];
+}
+function causalLoop(data:CausalLoopData):LayoutResult{
+ const count=data.variables.length,radius=Math.max(235,count*52),cx=radius+180,cy=radius+140;
+ const nodes=data.variables.map((variable,i)=>{
+  const angle=-Math.PI/2+i*2*Math.PI/count;
+  return figureNode(variable.id,variable.label,cx+Math.cos(angle)*radius-95,cy+Math.sin(angle)*radius-45,190,90);
+ });
+ const byId=new Map(nodes.map(node=>[node.id,node]));
+ const edges=data.links.map(link=>{
+  const from=byId.get(link.from)!,to=byId.get(link.to)!;
+  return {id:link.id,from:link.from,to:link.to,label:link.polarity,points:[edgePoint(from,to),edgePoint(to,from)],startHead:null,endHead:'arrow'} as LayoutEdge;
+ });
+ return {nodes,edges};
+}
 export async function layoutDiagram(input:DiagramInput):Promise<LayoutResult>{
- switch(input.preset){case 'sequence':return sequence(input.data as SequenceData);case 'timeline':return timeline(input.data as TimelineData,input);case 'user-journey':return journey(input.data as JourneyData);case 'swimlane':return swimlane(input.data as SwimlaneData,input);default:return layered(input);}
+ switch(input.preset){case 'sequence':return sequence(input.data as SequenceData);case 'timeline':return timeline(input.data as TimelineData,input);case 'user-journey':return journey(input.data as JourneyData);case 'swimlane':return swimlane(input.data as SwimlaneData,input);case 'matrix-2x2':return matrix(input.data as MatrixData);case 'threshold':return threshold(input.data as ThresholdData);case 'funnel':return funnel(input.data as FunnelData);case 'causal-loop':return causalLoop(input.data as CausalLoopData);default:return layered(input);}
 }

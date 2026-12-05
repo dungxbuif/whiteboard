@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {listDiagramTypes,getDiagramTemplate,compileDiagram,validateDiagram} from './index';
 
-const presets=['flowchart','sequence','architecture','deployment','infrastructure','c4-context','c4-container','c4-component','erd','class','state','mindmap','timeline','user-journey','swimlane','org-chart','network','data-flow','agent-workflow'];
+const presets=['flowchart','sequence','architecture','deployment','infrastructure','c4-context','c4-container','c4-component','erd','class','state','mindmap','timeline','user-journey','swimlane','org-chart','network','data-flow','agent-workflow','matrix-2x2','threshold','funnel','causal-loop'];
 const input=(preset:string,instanceId='fixture')=>({preset,instanceId,schemaVersion:1,theme:'pastel',direction:'LR',data:getDiagramTemplate(preset).example});
 describe('native catalog contract',()=>{
  it('discovers every requested preset with schema and canonical example',()=>{
@@ -38,5 +38,28 @@ describe('native catalog contract',()=>{
   const result=await compileDiagram({...input('flowchart'),data:{nodes:[{id:'unicode',label}],edges:[]}});
   expect(result.elements.some((e:any)=>e.type==='text'&&e.originalText===label)).toBe(true);
   expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({code:'LONG_LABEL'})]));
+ });
+ it('validates meaningful figure constraints',()=>{
+  const invalid=[
+   {...input('matrix-2x2'),data:{xAxis:'Impact',yAxis:'Effort',cells:[{id:'a',label:'A'}]}},
+   {...input('threshold'),data:{title:'Capacity',max:100,limit:120,bars:[{id:'a',label:'A',value:30},{id:'b',label:'B',value:50}]}},
+   {...input('funnel'),data:{stages:[{id:'a',label:'A',value:20},{id:'b',label:'B',value:30}]}},
+   {...input('causal-loop'),data:{variables:[{id:'a',label:'A'},{id:'b',label:'B'}],links:[{id:'ab',from:'a',to:'missing',polarity:'+'}]}}
+  ];
+  for(const figure of invalid)expect(validateDiagram(figure).valid).toBe(false);
+  const noLoop={...input('causal-loop'),data:{variables:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}],links:[{id:'ab',from:'a',to:'b',polarity:'+'},{id:'bc',from:'b',to:'c',polarity:'-'},{id:'ac',from:'a',to:'c',polarity:'+'}]}};
+  expect(validateDiagram(noLoop).errors).toEqual(expect.arrayContaining([expect.objectContaining({code:'NO_LOOP'})]));
+ });
+ it('uses values for threshold and funnel geometry',async()=>{
+  const chart=await compileDiagram(input('threshold'));
+  const bySemantic=(id:string)=>chart.elements.find((e:any)=>e.customData?.semanticId===id);
+  const low=bySemantic('bar:node-a')!,high=bySemantic('bar:node-b')!;
+  expect(high.height/low.height).toBeCloseTo(2);
+  const limit=chart.elements.find((e:any)=>e.customData?.semanticId==='limit')!;
+  expect(limit.y).toBeCloseTo(440-280*80/120);
+  const funnelDiagram=await compileDiagram(input('funnel'));
+  const stages=funnelDiagram.elements.filter((e:any)=>e.customData?.diagramRole==='node');
+  expect(stages.map(e=>e.width)).toEqual([600,192,43.2]);
+  expect(funnelDiagram.elements.length).toBeLessThanOrEqual(100);
  });
 });
