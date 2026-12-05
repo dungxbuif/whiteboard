@@ -175,6 +175,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(invitationMigration))
+	scenePermissionMigration, e := os.ReadFile("../../../migrations/000052_agent_scene_permissions.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(scenePermissionMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -2643,6 +2648,103 @@ func TestAgentInvitationLifecycle(t *testing.T) {
 	}
 	if err := r.db.Exec(string(down)).Error; err == nil {
 		t.Fatal("downgrade discarded invite audit")
+	}
+}
+
+func TestAgentSceneOverrideLifecycle(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	members := []uuid.UUID{uuid.New(), uuid.New()}
+	for _, member := range members {
+		mustExec(t, r.db, "INSERT INTO users(id,email,name) VALUES (?,?,?)", member, member.String()+"@example.test", "Member")
+		mustExec(t, r.db, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')", ref.WorkspaceID, member)
+	}
+	a, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeScenePermissionsManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeScenePermissionsManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, _ := agents.AuthenticateAgent(ctx, a.Key)
+	pb, _ := agents.AuthenticateAgent(ctx, b.Key)
+	editor := domain.WorkspaceRoleEditor
+	viewer := domain.WorkspaceRoleViewer
+	if _, err := agents.SetSceneOverride(ctx, pa, ref, members[0], &editor); err != nil {
+		t.Fatalf("set first: %v", err)
+	}
+	if _, err := agents.SetSceneOverride(ctx, pb, ref, members[1], &viewer); err != nil {
+		t.Fatalf("set second: %v", err)
+	}
+	decision, err := access.Resolve(ctx, domain.UserPrincipal(members[0]), ref)
+	if err != nil || decision.Access != domain.AccessEdit {
+		t.Fatalf("effective editor: %+v %v", decision, err)
+	}
+	page, err := agents.ListSceneOverrides(ctx, pb, ref, "", 1)
+	if err != nil || len(page.Items) != 1 || page.NextCursor == "" {
+		t.Fatalf("first page: %+v %v", page, err)
+	}
+	next, err := agents.ListSceneOverrides(ctx, pa, ref, page.NextCursor, 1)
+	if err != nil || len(next.Items) != 1 || next.NextCursor != "" || next.Items[0].UserID == page.Items[0].UserID {
+		t.Fatalf("next page: %+v %v", next, err)
+	}
+	for _, item := range append(page.Items, next.Items...) {
+		if item.WorkspaceID != ref.WorkspaceID || item.SceneID != ref.SceneID || item.UserID == owner {
+			t.Fatalf("unexpected projection: %+v", item)
+		}
+	}
+	if _, err := agents.SetSceneOverride(ctx, pb, ref, members[0], nil); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	decision, err = access.Resolve(ctx, domain.UserPrincipal(members[0]), ref)
+	if err != nil || decision.Access != domain.AccessView {
+		t.Fatalf("inherited viewer: %+v %v", decision, err)
+	}
+	page, err = agents.ListSceneOverrides(ctx, pa, ref, "", 50)
+	if err != nil || len(page.Items) != 1 || page.Items[0].UserID != members[1] {
+		t.Fatalf("after clear: %+v %v", page, err)
+	}
+	if _, err := agents.SetSceneOverride(ctx, pa, ref, owner, &viewer); !errors.Is(err, domain.ErrOwnerProtected) {
+		t.Fatalf("owner: %v", err)
+	}
+	if _, err := agents.SetSceneOverride(ctx, pa, ref, uuid.New(), &editor); err == nil {
+		t.Fatal("absent member accepted")
+	}
+	foreign := domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: uuid.New()}
+	if _, err := agents.ListSceneOverrides(ctx, pa, foreign, "", 50); err == nil {
+		t.Fatal("foreign scene read")
+	}
+	if _, err := agents.SetSceneOverride(ctx, pa, foreign, members[0], &editor); err == nil {
+		t.Fatal("foreign scene mutation")
+	}
+	read, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, _ := agents.AuthenticateAgent(ctx, read.Key)
+	if _, err := agents.ListSceneOverrides(ctx, pr, ref, "", 50); err == nil {
+		t.Fatal("scene read key listed overrides")
+	}
+	if _, err := agents.SetSceneOverride(ctx, pr, ref, members[0], &editor); err == nil {
+		t.Fatal("scene read key changed override")
+	}
+	if err := agents.RevokeKey(ctx, owner, ref.WorkspaceID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agents.ListSceneOverrides(ctx, pa, ref, "", 50); err == nil {
+		t.Fatal("revoked key listed overrides")
+	}
+	var audits []domain.AgentOperationAudit
+	if err := r.db.Where("tool IN ?", []string{"list_scene_overrides", "set_scene_override"}).Find(&audits).Error; err != nil || len(audits) < 6 {
+		t.Fatalf("audit: %d %v", len(audits), err)
+	}
+	down, err := os.ReadFile("../../../migrations/000052_agent_scene_permissions.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded scene permission audit")
 	}
 }
 

@@ -33,6 +33,26 @@ func (h *AccessHandler) Members(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSONResponse(w, http.StatusOK, members)
 }
+func (h *AccessHandler) Overrides(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseURLUUID(w, r)
+	if !ok {
+		return
+	}
+	cursor, limit, err := agentPageInput(r)
+	if err != nil {
+		http.Error(w, "Invalid page", http.StatusBadRequest)
+		return
+	}
+	actor, _ := middleware.UserIDFromContext(r.Context())
+	workspace, _ := middleware.WorkspaceIDFromContext(r.Context())
+	out, err := h.access.ListOverrides(r.Context(), actor, domain.SceneRef{WorkspaceID: workspace, SceneID: id}, cursor, limit)
+	if err != nil {
+		middleware.WriteAccessError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSONResponse(w, http.StatusOK, out)
+}
 func (h *AccessHandler) mutate(w http.ResponseWriter, r *http.Request, scene bool) {
 	actor, _ := middleware.UserIDFromContext(r.Context())
 	workspace, _ := middleware.WorkspaceIDFromContext(r.Context())

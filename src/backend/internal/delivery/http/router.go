@@ -288,6 +288,7 @@ func newRouter(
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", sceneHandler.Get)
 					if accessHandler != nil {
+						r.Get("/members", accessHandler.Overrides)
 						r.Put("/members/{userId}", accessHandler.Override)
 						r.Delete("/members/{userId}", accessHandler.Override)
 					}

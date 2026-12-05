@@ -193,6 +193,7 @@ func (h *AgentHandler) Routes() http.Handler {
 	r.Use(agentCorrelation, h.Authenticate)
 	h.registerCollectionRoutes(r)
 	h.registerInvitationRoutes(r)
+	h.registerScenePermissionRoutes(r)
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/share-links", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil || ref.SceneID == uuid.Nil {

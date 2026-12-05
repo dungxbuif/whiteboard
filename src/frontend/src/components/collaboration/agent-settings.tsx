@@ -22,6 +22,7 @@ const scopeOptions = [
   ['scene:duplicate', 'Copy scenes'],
   ['scene:export', 'Export scenes'],
   ['scene:share', 'Manage share links'],
+  ['scene:permissions:manage', 'Manage scene permissions'],
 ] as const;
 const workspaceWideScopes = new Set(['workspace:members:manage','workspace:invites:manage','collection:read','collection:manage','folder:manage','scene:create']);
 type KeyMetadata = { id: string; scopes: string[]; sceneIds: string[]; createdAt: string; revokedAt: string | null };

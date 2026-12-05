@@ -70,6 +70,36 @@ test('two member agents update the owner roster and an active editor browser',as
  }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });
 
+test('two scene permission agents and fresh browsers see saved overrides and effective access',async({browser,stack})=>{
+ const scene=await stack.scene('Scene override browser proof');
+ const workspaceId=stack.owner.workspaceId,sceneId=scene.id,userId=stack.editor.id;
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['scene:permissions:manage'],sceneIds:[sceneId]})));
+ const clients=keys.map((_,i)=>new Client({name:`override-agent-${i}`,version:'1'}));
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const owner=await contexts[0].newPage(),editor=await contexts[1].newPage();
+  await login(owner,stack);
+  await owner.goto(stack.baseURL+'/w/'+workspaceId+'/settings/members');
+  await owner.getByLabel('Scene permission').selectOption(sceneId);
+  const selector=owner.getByLabel(`Override for ${userId}`);
+  await expect(selector).toHaveValue('inherit');
+  await openScene(editor,stack,scene,stack.editor);
+  expect(await call(clients[0],'set_scene_override',{workspaceId,sceneId,userId,role:'viewer'})).toMatchObject({userId,role:'viewer'});
+  expect((await call(clients[1],'list_scene_overrides',{workspaceId,sceneId,limit:50})).items).toEqual([expect.objectContaining({userId,role:'viewer'})]);
+  await owner.reload();await owner.getByLabel('Scene permission').selectOption(sceneId);
+  await expect(owner.getByLabel(`Override for ${userId}`)).toHaveValue('viewer');
+  await editor.reload();await expect(editor.getByTitle('Rectangle — R or 2',{exact:true})).toHaveCount(0);
+  expect(await call(clients[1],'set_scene_override',{workspaceId,sceneId,userId,role:'editor'})).toMatchObject({userId,role:'editor'});
+  await owner.reload();await owner.getByLabel('Scene permission').selectOption(sceneId);
+  await expect(owner.getByLabel(`Override for ${userId}`)).toHaveValue('editor');
+  await editor.reload();await expect(editor.getByRole('status')).toHaveText('Saved');
+  await owner.getByLabel(`Override for ${userId}`).selectOption('inherit');
+  await expect(owner.getByLabel(`Override for ${userId}`)).toHaveValue('inherit');
+  expect((await call(clients[0],'list_scene_overrides',{workspaceId,sceneId,limit:50})).items).toEqual([]);
+ }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('two share agents and fresh owner/guest browsers enforce link revocation', async ({browser,stack})=>{
   const scene=await stack.scene('Agent shared browser scene');
   const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};

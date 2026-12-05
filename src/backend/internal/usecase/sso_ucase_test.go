@@ -222,6 +222,9 @@ func (ssoAccessStub) SetMember(context.Context, uuid.UUID, uuid.UUID, uuid.UUID,
 func (ssoAccessStub) SetOverride(context.Context, uuid.UUID, domain.SceneRef, uuid.UUID, *domain.WorkspaceRole) error {
 	return nil
 }
+func (ssoAccessStub) ListOverrides(context.Context, uuid.UUID, domain.SceneRef, string, int) (domain.SceneOverridePage, error) {
+	return domain.SceneOverridePage{}, nil
+}
 
 type providerStub struct {
 	identity        domain.OIDCIdentity

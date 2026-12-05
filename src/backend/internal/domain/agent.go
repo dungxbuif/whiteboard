@@ -31,6 +31,7 @@ const (
 	ScopeSceneExport            = "scene:export"
 	ScopeSceneDuplicate         = "scene:duplicate"
 	ScopeSceneShare             = "scene:share"
+	ScopeScenePermissionsManage = "scene:permissions:manage"
 )
 
 type AgentTargets struct {
@@ -195,6 +196,12 @@ type AgentInvitationRevocation struct {
 	WorkspaceID uuid.UUID `json:"workspaceId"`
 	InviteID    uuid.UUID `json:"inviteId"`
 	Revoked     bool      `json:"revoked"`
+}
+type AgentSceneOverrideResult struct {
+	WorkspaceID uuid.UUID      `json:"workspaceId"`
+	SceneID     uuid.UUID      `json:"sceneId"`
+	UserID      uuid.UUID      `json:"userId"`
+	Role        *WorkspaceRole `json:"role"`
 }
 
 type AgentDuplicateResult struct {

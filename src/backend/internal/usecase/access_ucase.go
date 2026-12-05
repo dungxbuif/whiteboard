@@ -263,6 +263,43 @@ func (s *AccessService) SetOverride(ctx domain.Context, actor uuid.UUID, ref dom
 		return s.repo.ChangeOverride(ctx, ref, target, role)
 	})
 }
+func (s *AccessService) ListOverrides(ctx domain.Context, actor uuid.UUID, ref domain.SceneRef, cursor string, limit int) (domain.SceneOverridePage, error) {
+	out := domain.SceneOverridePage{Items: []domain.SceneMemberOverride{}}
+	if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil || limit < 1 || limit > 50 {
+		return out, domain.ErrAccessDenied
+	}
+	c := uuid.Nil
+	if cursor != "" {
+		var err error
+		c, err = uuid.Parse(cursor)
+		if err != nil || c == uuid.Nil {
+			return out, domain.ErrAccessDenied
+		}
+	}
+	err := s.WithWorkspaceLock(ctx, ref.WorkspaceID, actor, func(ctx domain.Context) error {
+		if err := s.RequireOwner(ctx, actor, ref.WorkspaceID); err != nil {
+			return err
+		}
+		if _, err := s.repo.SceneState(ctx, actor, ref); err != nil {
+			return err
+		}
+		repo, ok := s.repo.(domain.SceneOverrideReader)
+		if !ok {
+			return domain.ErrInaccessible
+		}
+		rows, err := repo.SceneOverrides(ctx, ref, c, limit+1)
+		if err != nil {
+			return err
+		}
+		if len(rows) > limit {
+			out.NextCursor = rows[limit-1].UserID.String()
+			rows = rows[:limit]
+		}
+		out.Items = rows
+		return nil
+	})
+	return out, err
+}
 
 func (s *AccessService) RequireAgentScope(ctx domain.Context, p domain.Principal, ref domain.SceneRef, scope string) error {
 	if p.Kind != domain.PrincipalAgent {

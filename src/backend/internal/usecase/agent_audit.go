@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"list_invites", "create_email_invite", "revoke_invite", "set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_scene_overrides", "set_scene_override", "list_invites", "create_email_invite", "revoke_invite", "set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	var remote *domain.AgentCollabError
@@ -204,6 +204,16 @@ func (s *AgentService) RevokeInvite(ctx domain.Context, p domain.Principal, w, i
 		return s.revokeInvite(ctx, p, w, id)
 	})
 }
+func (s *AgentService) ListSceneOverrides(ctx domain.Context, p domain.Principal, ref domain.SceneRef, cursor string, limit int) (domain.SceneOverridePage, error) {
+	return auditedAgentResult(s, ctx, p, "list_scene_overrides", ref, func(ctx domain.Context) (domain.SceneOverridePage, error) {
+		return s.listSceneOverrides(ctx, p, ref, cursor, limit)
+	})
+}
+func (s *AgentService) SetSceneOverride(ctx domain.Context, p domain.Principal, ref domain.SceneRef, user uuid.UUID, role *domain.WorkspaceRole) (domain.AgentSceneOverrideResult, error) {
+	return auditedAgentResult(s, ctx, p, "set_scene_override", ref, func(ctx domain.Context) (domain.AgentSceneOverrideResult, error) {
+		return s.setSceneOverride(ctx, p, ref, user, role)
+	})
+}
 func (s *AgentService) ListWorkspaces(ctx domain.Context, p domain.Principal, cursor string, limit int) (domain.AgentPage[domain.AgentWorkspace], error) {
 	return auditedAgentResult(s, ctx, p, "list_workspaces", domain.SceneRef{}, func(ctx domain.Context) (domain.AgentPage[domain.AgentWorkspace], error) {
 		return s.listWorkspaces(ctx, p, cursor, limit)
@@ -318,6 +328,8 @@ func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uui
 
 func agentAuditScope(tool string) string {
 	switch tool {
+	case "list_scene_overrides", "set_scene_override":
+		return domain.ScopeScenePermissionsManage
 	case "list_invites", "create_email_invite", "revoke_invite":
 		return domain.ScopeWorkspaceInvitesManage
 	case "set_member_role", "remove_member":

@@ -166,6 +166,14 @@ func (r *AccessRepository) ChangeOverride(ctx context.Context, ref domain.SceneR
 	row := domain.SceneMemberOverride{WorkspaceID: ref.WorkspaceID, SceneID: ref.SceneID, UserID: user, Role: *role}
 	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "scene_id"}, {Name: "user_id"}}, DoUpdates: clause.AssignmentColumns([]string{"role"})}).Create(&row).Error
 }
+func (r *AccessRepository) SceneOverrides(ctx context.Context, ref domain.SceneRef, cursor uuid.UUID, limit int) ([]domain.SceneMemberOverride, error) {
+	rows := []domain.SceneMemberOverride{}
+	err := accessDB(ctx, r.db).Raw(`SELECT o.workspace_id,o.scene_id,o.user_id,o.role FROM scene_member_overrides o
+		JOIN workspace_members m ON m.workspace_id=o.workspace_id AND m.user_id=o.user_id
+		JOIN users u ON u.id=o.user_id AND u.deleted_at IS NULL
+		WHERE o.workspace_id=? AND o.scene_id=? AND o.user_id>? ORDER BY o.user_id LIMIT ?`, ref.WorkspaceID, ref.SceneID, cursor, limit).Scan(&rows).Error
+	return rows, err
+}
 func (r *AccessRepository) DescendantScenes(ctx context.Context, w, folder uuid.UUID) ([]uuid.UUID, error) {
 	var f domain.Folder
 	db := accessDB(ctx, r.db)

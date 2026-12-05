@@ -47,6 +47,9 @@ func (featureAccessStub) SetMember(context.Context, uuid.UUID, uuid.UUID, uuid.U
 func (featureAccessStub) SetOverride(context.Context, uuid.UUID, domain.SceneRef, uuid.UUID, *domain.WorkspaceRole) error {
 	return nil
 }
+func (featureAccessStub) ListOverrides(context.Context, uuid.UUID, domain.SceneRef, string, int) (domain.SceneOverridePage, error) {
+	return domain.SceneOverridePage{}, nil
+}
 
 type featureRepositoryStub struct {
 	policy        domain.WorkspaceFeaturePolicy

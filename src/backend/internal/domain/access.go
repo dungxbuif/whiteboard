@@ -61,6 +61,13 @@ type SceneMemberOverride struct {
 	UserID      uuid.UUID     `json:"userId"`
 	Role        WorkspaceRole `json:"role"`
 }
+type SceneOverridePage struct {
+	Items      []SceneMemberOverride `json:"items"`
+	NextCursor string                `json:"nextCursor,omitempty"`
+}
+type SceneOverrideReader interface {
+	SceneOverrides(Context, SceneRef, uuid.UUID, int) ([]SceneMemberOverride, error)
+}
 type AccessRepository interface {
 	WorkspaceState(Context, uuid.UUID, uuid.UUID) (AccessState, error)
 	SceneState(Context, uuid.UUID, SceneRef) (AccessState, error)
@@ -83,4 +90,5 @@ type AccessService interface {
 	ListMembers(Context, uuid.UUID, uuid.UUID) ([]WorkspaceMember, error)
 	SetMember(Context, uuid.UUID, uuid.UUID, uuid.UUID, *WorkspaceRole) error
 	SetOverride(Context, uuid.UUID, SceneRef, uuid.UUID, *WorkspaceRole) error
+	ListOverrides(Context, uuid.UUID, SceneRef, string, int) (SceneOverridePage, error)
 }
