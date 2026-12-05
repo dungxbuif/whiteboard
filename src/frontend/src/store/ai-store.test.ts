@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ default: { post } }));
 import useAIStore from "./ai-store";
+import { getDiagramTemplate } from "@collab/diagram-kit";
 
 beforeEach(() => { post.mockReset(); useAIStore.getState().reset(); });
 
@@ -23,4 +24,13 @@ it("rejects malformed model data before any scene write", async () => {
   ] } } } });
   expect(await useAIStore.getState().planFigure("funnel")).toBeNull();
   expect(useAIStore.getState().error).toContain("Funnel stages must not rise");
+});
+
+it("accepts each of the four native figure presets", async () => {
+  for (const preset of ["matrix-2x2", "threshold", "funnel", "causal-loop"]) {
+    post.mockResolvedValueOnce({ data: { kind: "figure-plan", content: { preset, data: getDiagramTemplate(preset).example } } });
+    const preview = await useAIStore.getState().planFigure(`draw ${preset}`);
+    expect(preview?.preset).toBe(preset);
+    expect(preview?.scene.elements.length).toBeGreaterThan(2);
+  }
 });
