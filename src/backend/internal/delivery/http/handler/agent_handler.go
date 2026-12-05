@@ -44,6 +44,8 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 401, "UNAUTHENTICATED", "Invalid or revoked agent key")
 	case errors.Is(e, domain.ErrAgentInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid agent request")
+	case errors.Is(e, domain.ErrInvitationInput):
+		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid invitation request")
 	case errors.Is(e, domain.ErrInvalidCollection):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid collection request")
 	case errors.Is(e, domain.ErrRevisionConflict):
@@ -190,6 +192,7 @@ func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
 	h.registerCollectionRoutes(r)
+	h.registerInvitationRoutes(r)
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/share-links", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil || ref.SceneID == uuid.Nil {

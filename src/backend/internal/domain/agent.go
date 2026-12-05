@@ -16,6 +16,7 @@ var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 const (
 	ScopeWorkspaceRead          = "workspace:read"
 	ScopeWorkspaceMembersManage = "workspace:members:manage"
+	ScopeWorkspaceInvitesManage = "workspace:invites:manage"
 	ScopeCollectionRead         = "collection:read"
 	ScopeCollectionManage       = "collection:manage"
 	ScopeFolderManage           = "folder:manage"
@@ -186,6 +187,14 @@ type AgentWorkspacePolicyRepository interface {
 }
 type AgentWorkspaceMemberRepository interface {
 	WorkspaceMembers(Context, uuid.UUID, uuid.UUID, int) ([]WorkspaceMember, error)
+}
+type AgentInvitationRepository interface {
+	PendingInvitations(Context, uuid.UUID, uuid.UUID, int) ([]Invitation, error)
+}
+type AgentInvitationRevocation struct {
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	InviteID    uuid.UUID `json:"inviteId"`
+	Revoked     bool      `json:"revoked"`
 }
 
 type AgentDuplicateResult struct {

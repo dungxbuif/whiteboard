@@ -60,6 +60,13 @@ func (r *AgentRepository) WorkspaceMembers(ctx domain.Context, workspaceID, curs
 		WHERE workspace_id=? AND user_id>? ORDER BY user_id LIMIT ?`, workspaceID, cursor, limit).Scan(&rows).Error
 	return rows, err
 }
+func (r *AgentRepository) PendingInvitations(ctx domain.Context, workspaceID, cursor uuid.UUID, limit int) ([]domain.Invitation, error) {
+	rows := []domain.Invitation{}
+	err := r.dbFor(ctx).Raw(`SELECT id,workspace_id,email,role,inviter_id,created_at,expires_at
+		FROM workspace_invitations WHERE workspace_id=? AND id>? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()
+		ORDER BY id LIMIT ?`, workspaceID, cursor, limit).Scan(&rows).Error
+	return rows, err
+}
 
 func NewAgentRepository(db *gorm.DB) *AgentRepository { return &AgentRepository{db} }
 func (r *AgentRepository) dbFor(ctx domain.Context) *gorm.DB {

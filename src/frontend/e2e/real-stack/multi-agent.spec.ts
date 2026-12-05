@@ -11,6 +11,38 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { ...JSON.parse((result.content as { text: string }[])[0].text), callId };
 }
 
+test('two invitation agents and fresh owner/invitee browsers complete and revoke links',async({browser,stack})=>{
+ const workspaceId=stack.owner.workspaceId;
+ const invitee=await stack.account('agent-invitee');
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['workspace:invites:manage']})));
+ const clients=keys.map((_,i)=>new Client({name:`invite-agent-${i}`,version:'1'}));
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const owner=await contexts[0].newPage(),person=await contexts[1].newPage();
+  await login(owner,stack);
+  await owner.goto(stack.baseURL+'/w/'+workspaceId+'/settings/members');
+  await login(person,stack,invitee);
+  const created=await call(clients[0],'create_email_invite',{workspaceId,email:invitee.email,role:'viewer'});
+  expect(created.inviteUrl).toContain('/invite/');
+  await owner.reload();await expect(owner.getByText(invitee.email,{exact:false})).toBeVisible();
+  const listed=await call(clients[1],'list_invites',{workspaceId,limit:50});
+  expect(listed.items).toEqual(expect.arrayContaining([expect.objectContaining({id:created.invitation.id,email:invitee.email})]));
+  expect(JSON.stringify(listed)).not.toContain(created.inviteUrl);
+  await person.goto(created.inviteUrl);
+  await person.getByRole('button',{name:'Accept invitation'}).click();
+  await expect.poll(async()=> (await stack.request('/workspaces/'+workspaceId+'/members',stack.owner.token,workspaceId)).json().then((rows:{userId:string}[])=>rows.some(row=>row.userId===invitee.id))).toBe(true);
+  await owner.reload();await expect(owner.getByLabel(`Role for ${invitee.id}`)).toHaveValue('viewer');
+  const again=await call(clients[1],'create_email_invite',{workspaceId,email:invitee.email,role:'editor'});
+  expect(await call(clients[0],'revoke_invite',{workspaceId,inviteId:again.invitation.id})).toMatchObject({revoked:true});
+  await person.goto(again.inviteUrl);
+  await person.getByRole('button',{name:'Accept invitation'}).click();
+  await expect(person.getByRole('alert')).toBeVisible();
+  const audits=(await stack.pool.query("SELECT key_id,tool,scope,outcome FROM agent_operation_audit WHERE tool IN ('create_email_invite','list_invites','revoke_invite')")).rows;
+  expect(audits).toEqual(expect.arrayContaining([{key_id:keys[0].id,tool:'create_email_invite',scope:'workspace:invites:manage',outcome:'success'},{key_id:keys[1].id,tool:'list_invites',scope:'workspace:invites:manage',outcome:'success'},{key_id:keys[0].id,tool:'revoke_invite',scope:'workspace:invites:manage',outcome:'success'}]));
+ }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('two member agents update the owner roster and an active editor browser',async({browser,stack})=>{
  const scene=await stack.scene('Member authority browser scene');
  const workspaceId=stack.owner.workspaceId,userId=stack.editor.id;

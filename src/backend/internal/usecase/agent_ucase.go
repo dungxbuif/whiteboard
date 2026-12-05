@@ -19,6 +19,7 @@ type AgentService struct {
 	duplicate        *VersionService
 	collections      domain.CollectionRepository
 	shareLinks       domain.AgentShareLinkRepository
+	invitations      domain.InvitationUsecase
 	collectionEvents interface {
 		AppendEvent(domain.Context, domain.EventInput) (domain.WorkspaceEvent, error)
 	}
@@ -32,6 +33,7 @@ func (s *AgentService) SetFolderUsecase(folders domain.FolderUsecase)       { s.
 func (s *AgentService) SetCommentUsecase(comments domain.CommentUsecase)    { s.comments = comments }
 func (s *AgentService) SetDuplicateService(duplicate *VersionService)       { s.duplicate = duplicate }
 func (s *AgentService) SetShareLinks(links domain.AgentShareLinkRepository) { s.shareLinks = links }
+func (s *AgentService) SetInvitations(invites domain.InvitationUsecase)     { s.invitations = invites }
 func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRepository, events interface {
 	AppendEvent(domain.Context, domain.EventInput) (domain.WorkspaceEvent, error)
 }) {
@@ -39,7 +41,7 @@ func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRe
 }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeWorkspaceMembersManage, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare}
+	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeWorkspaceMembersManage, domain.ScopeWorkspaceInvitesManage, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}
@@ -50,7 +52,7 @@ func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scope
 		}
 		seen[v] = true
 	}
-	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeWorkspaceMembersManage) || slices.Contains(scopes, domain.ScopeFolderManage) || slices.Contains(scopes, domain.ScopeCollectionRead) || slices.Contains(scopes, domain.ScopeCollectionManage)) {
+	if len(targets.SceneIDs) > 0 && (slices.Contains(scopes, domain.ScopeSceneCreate) || slices.Contains(scopes, domain.ScopeWorkspaceMembersManage) || slices.Contains(scopes, domain.ScopeWorkspaceInvitesManage) || slices.Contains(scopes, domain.ScopeFolderManage) || slices.Contains(scopes, domain.ScopeCollectionRead) || slices.Contains(scopes, domain.ScopeCollectionManage)) {
 		return out, domain.ErrAgentInput
 	}
 	e := s.access.WithWorkspaceLock(ctx, targets.WorkspaceID, owner, func(ctx domain.Context) error {

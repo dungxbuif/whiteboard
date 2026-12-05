@@ -29,6 +29,9 @@ const schemas = {
   list_workspace_members: workspace,
   set_member_role: z.object({workspaceId:z.uuid(),userId:z.uuid(),role:z.enum(['editor','viewer'])}).strict(),
   remove_member: z.object({workspaceId:z.uuid(),userId:z.uuid()}).strict(),
+  list_invites: workspace,
+  create_email_invite: z.object({workspaceId:z.uuid(),email:z.string().trim().email().max(254),role:z.enum(['editor','viewer'])}).strict(),
+  revoke_invite: z.object({workspaceId:z.uuid(),inviteId:z.uuid()}).strict(),
   list_collections: workspace,
   get_collection: z.object({workspaceId:z.uuid(),collectionId:z.uuid()}).strict(),
   list_folders: workspace,
@@ -58,6 +61,9 @@ const descriptions = {
   list_workspace_members: 'Page up to 50 member IDs, roles and join times. Requires workspace:read, a workspace-wide key and current owner authority; no email or identity details.',
   set_member_role: 'Set an existing editor/viewer member role. Requires workspace:members:manage on a workspace-wide key whose creator remains owner. Owner role is protected.',
   remove_member: 'Remove an existing non-owner member. Requires workspace:members:manage on a workspace-wide key whose creator remains owner; repeat after removal reports missing.',
+  list_invites: 'Page up to 50 pending invitation metadata records. Requires workspace:invites:manage and current owner authority. Links and token hashes are never listed.',
+  create_email_invite: 'Create an email-bound editor/viewer invitation. Requires workspace:invites:manage and current owner authority. The link appears once; creation is not retry-safe and sends no email.',
+  revoke_invite: 'Revoke one pending invitation by ID. Requires workspace:invites:manage and current owner authority; a second revoke reports missing.',
   list_collections: 'List workspace-visible collections only. Requires collection:read, a workspace-wide key, enabled collections and current owner authority.',
   get_collection: 'Read a workspace-visible collection and up to 100 scenes. Private collections are unavailable. Requires collection:read and current owner authority.',
   list_folders: 'List folders in a workspace. Requires workspace:read and a workspace-wide key.',
@@ -85,8 +91,8 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   description: descriptions[name as keyof typeof descriptions],
   inputSchema: z.toJSONSchema(schema) as Tool['inputSchema'],
   annotations: {
-    readOnlyHint: !['set_member_role','remove_member','create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='remove_member'||name==='trash_scene'||name==='trash_folder',
-    idempotentHint: name !== 'create_scene', openWorldHint: false,
+    readOnlyHint: !['create_email_invite','revoke_invite','set_member_role','remove_member','create_scene','duplicate_scene','create_folder','rename_folder','move_folder','set_folder_star','trash_folder','restore_folder','move_scene','rename_scene','set_scene_star','trash_scene','restore_scene'].includes(name), destructiveHint: name==='revoke_invite'||name==='remove_member'||name==='trash_scene'||name==='trash_folder',
+    idempotentHint: !['create_email_invite','revoke_invite','create_scene'].includes(name), openWorldHint: name==='create_email_invite',
   },
 }));
 
@@ -136,6 +142,22 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'remove_member': {
             const a=schemas.remove_member.parse(args);
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/members/${a.userId}/remove`,'POST');
+            break;
+          }
+          case 'list_invites': {
+            const a=schemas.list_invites.parse(args);
+            const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/invitations?${query}`);
+            break;
+          }
+          case 'create_email_invite': {
+            const a=schemas.create_email_invite.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/invitations`,'POST',{email:a.email,role:a.role});
+            break;
+          }
+          case 'revoke_invite': {
+            const a=schemas.revoke_invite.parse(args);
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/invitations/${a.inviteId}/revoke`,'POST');
             break;
           }
           case 'list_collections': {
@@ -316,6 +338,7 @@ export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[
   const exports = new ExportService();
   const publicURL=()=>options.publicURL??`http://127.0.0.1:${(http.address() as {port:number}).port}`;
   const http = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     let parsed: unknown;
     let api: GoClient | undefined;
     let routed = false;

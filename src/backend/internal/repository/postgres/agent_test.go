@@ -34,6 +34,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	if b, e := os.ReadFile("../../../migrations/000010_agent_keys.up.sql"); e == nil {
 		mustExec(t, db, string(b))
 	}
+	invitationTable, e := os.ReadFile("../../../migrations/000011_workspace_invitations.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(invitationTable))
 	assetMigration, e := os.ReadFile("../../../migrations/000012_scene_asset_capabilities.up.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -165,6 +170,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(memberManageMigration))
+	invitationMigration, e := os.ReadFile("../../../migrations/000051_agent_invitations.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(invitationMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -178,6 +188,7 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	s.SetCommentUsecase(usecase.NewCommentService(NewCommentRepository(db), features, a, events))
 	s.SetCollectionDependencies(NewCollectionRepository(db), events)
 	s.SetShareLinks(NewShareLinkRepository(db))
+	s.SetInvitations(usecase.NewInvitationUsecase(NewInvitationRepository(db), a, "https://whiteboard.example.test"))
 	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
 }
 func TestAgentShareScopeCanTargetOneScene(t *testing.T) {
@@ -2536,6 +2547,102 @@ func TestAgentWorkspaceMemberManagement(t *testing.T) {
 	}
 	if err := r.db.Exec(string(down)).Error; err == nil {
 		t.Fatal("downgrade discarded member-management audit")
+	}
+}
+
+func TestAgentInvitationLifecycle(t *testing.T) {
+	r, s, _, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	a, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceInvitesManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceInvitesManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, _ := s.AuthenticateAgent(ctx, a.Key)
+	pb, _ := s.AuthenticateAgent(ctx, b.Key)
+	first, err := s.CreateEmailInvite(ctx, pa, ref.WorkspaceID, " Invitee@Example.Test ", domain.WorkspaceRoleEditor)
+	if err != nil || first.Invitation.Email != "invitee@example.test" || !strings.HasPrefix(first.InviteURL, "https://whiteboard.example.test/invite/") {
+		t.Fatalf("create: %+v %v", first, err)
+	}
+	second, err := s.CreateEmailInvite(ctx, pb, ref.WorkspaceID, "second@example.test", domain.WorkspaceRoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.InviteURL == first.InviteURL {
+		t.Fatal("invite secret reused")
+	}
+	page, err := s.ListInvites(ctx, pb, ref.WorkspaceID, "", 1)
+	if err != nil || len(page.Items) != 1 || page.NextCursor == "" {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	next, err := s.ListInvites(ctx, pb, ref.WorkspaceID, page.NextCursor, 1)
+	if err != nil || len(next.Items) != 1 || next.NextCursor != "" {
+		t.Fatalf("next: %+v %v", next, err)
+	}
+	for _, item := range append(page.Items, next.Items...) {
+		if item.TokenHash != "" {
+			t.Fatal("list leaked hash")
+		}
+	}
+	if _, err := s.CreateEmailInvite(ctx, pb, ref.WorkspaceID, "bad", domain.WorkspaceRoleEditor); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("bad email: %v", err)
+	}
+	if _, err := s.CreateEmailInvite(ctx, pb, ref.WorkspaceID, "new@example.test", domain.WorkspaceRoleOwner); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("owner invite: %v", err)
+	}
+	if _, err := s.ListInvites(ctx, pa, uuid.New(), "", 10); err == nil {
+		t.Fatal("foreign workspace read")
+	}
+	if _, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceInvitesManage}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}}); !errors.Is(err, domain.ErrAgentInput) {
+		t.Fatalf("targeted key: %v", err)
+	}
+	read, err := s.CreateAgentKey(ctx, owner, []string{domain.ScopeWorkspaceRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, _ := s.AuthenticateAgent(ctx, read.Key)
+	if _, err := s.ListInvites(ctx, pr, ref.WorkspaceID, "", 10); err == nil {
+		t.Fatal("read key listed invites")
+	}
+	if _, err := s.RevokeInvite(ctx, pr, ref.WorkspaceID, first.Invitation.ID); err == nil {
+		t.Fatal("read key revoked invite")
+	}
+	revoked, err := s.RevokeInvite(ctx, pa, ref.WorkspaceID, first.Invitation.ID)
+	if err != nil || !revoked.Revoked {
+		t.Fatalf("revoke: %+v %v", revoked, err)
+	}
+	if _, err := s.RevokeInvite(ctx, pb, ref.WorkspaceID, first.Invitation.ID); !errors.Is(err, domain.ErrInaccessible) {
+		t.Fatalf("repeat revoke: %v", err)
+	}
+	page, err = s.ListInvites(ctx, pb, ref.WorkspaceID, "", 50)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != second.Invitation.ID {
+		t.Fatalf("pending after revoke: %+v %v", page, err)
+	}
+	if err := s.RevokeKey(ctx, owner, ref.WorkspaceID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateEmailInvite(ctx, pa, ref.WorkspaceID, "third@example.test", domain.WorkspaceRoleViewer); err == nil {
+		t.Fatal("revoked key created invite")
+	}
+	if err := r.db.Model(&domain.User{}).Where("id=?", owner).Update("deleted_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListInvites(ctx, pb, ref.WorkspaceID, "", 50); err == nil {
+		t.Fatal("deactivated owner key listed invitations")
+	}
+	var audits []domain.AgentOperationAudit
+	if err := r.db.Where("tool IN ?", []string{"list_invites", "create_email_invite", "revoke_invite"}).Find(&audits).Error; err != nil || len(audits) < 7 {
+		t.Fatalf("audits: %d %v", len(audits), err)
+	}
+	down, err := os.ReadFile("../../../migrations/000051_agent_invitations.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("downgrade discarded invite audit")
 	}
 }
 

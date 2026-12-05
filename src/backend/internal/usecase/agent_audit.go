@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"list_invites", "create_email_invite", "revoke_invite", "set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	var remote *domain.AgentCollabError
@@ -33,7 +33,7 @@ func agentAuditOutcome(err error) (string, string) {
 		return "denied", "UNAUTHENTICATED"
 	case errors.Is(err, domain.ErrInaccessible):
 		return "denied", "NOT_FOUND"
-	case errors.Is(err, domain.ErrAgentInput), errors.Is(err, domain.ErrInvalidShareInput):
+	case errors.Is(err, domain.ErrAgentInput), errors.Is(err, domain.ErrInvitationInput), errors.Is(err, domain.ErrInvalidShareInput):
 		return "invalid", "INVALID_INPUT"
 	case errors.Is(err, domain.ErrInvalidCommentInput):
 		return "invalid", "INVALID_INPUT"
@@ -189,6 +189,21 @@ func (s *AgentService) RemoveWorkspaceMember(ctx domain.Context, p domain.Princi
 		return s.removeWorkspaceMember(ctx, p, w, user)
 	})
 }
+func (s *AgentService) ListInvites(ctx domain.Context, p domain.Principal, w uuid.UUID, cursor string, limit int) (domain.AgentPage[domain.Invitation], error) {
+	return auditedAgentResult(s, ctx, p, "list_invites", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentPage[domain.Invitation], error) {
+		return s.listInvites(ctx, p, w, cursor, limit)
+	})
+}
+func (s *AgentService) CreateEmailInvite(ctx domain.Context, p domain.Principal, w uuid.UUID, email string, role domain.WorkspaceRole) (domain.InviteResult, error) {
+	return auditedAgentResult(s, ctx, p, "create_email_invite", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.InviteResult, error) {
+		return s.createEmailInvite(ctx, p, w, email, role)
+	})
+}
+func (s *AgentService) RevokeInvite(ctx domain.Context, p domain.Principal, w, id uuid.UUID) (domain.AgentInvitationRevocation, error) {
+	return auditedAgentResult(s, ctx, p, "revoke_invite", domain.SceneRef{WorkspaceID: w}, func(ctx domain.Context) (domain.AgentInvitationRevocation, error) {
+		return s.revokeInvite(ctx, p, w, id)
+	})
+}
 func (s *AgentService) ListWorkspaces(ctx domain.Context, p domain.Principal, cursor string, limit int) (domain.AgentPage[domain.AgentWorkspace], error) {
 	return auditedAgentResult(s, ctx, p, "list_workspaces", domain.SceneRef{}, func(ctx domain.Context) (domain.AgentPage[domain.AgentWorkspace], error) {
 		return s.listWorkspaces(ctx, p, cursor, limit)
@@ -303,6 +318,8 @@ func (s *AgentService) CreateScene(ctx domain.Context, p domain.Principal, w uui
 
 func agentAuditScope(tool string) string {
 	switch tool {
+	case "list_invites", "create_email_invite", "revoke_invite":
+		return domain.ScopeWorkspaceInvitesManage
 	case "set_member_role", "remove_member":
 		return domain.ScopeWorkspaceMembersManage
 	case "list_share_links", "create_share_link", "revoke_share_link":
