@@ -81,3 +81,15 @@ func (r *AgentRepository) WorkspaceCollection(ctx domain.Context, workspaceID, i
 	}
 	return out, nil
 }
+
+func (r *AgentRepository) AvailableCollectionScene(ctx domain.Context, ref domain.SceneRef) error {
+	var count int64
+	err := r.dbFor(ctx).Raw(`SELECT count(*) FROM scenes WHERE workspace_id=? AND id=? AND deleted_at IS NULL AND pending_duplicate=false`, ref.WorkspaceID, ref.SceneID).Scan(&count).Error
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return domain.ErrInaccessible
+	}
+	return nil
+}

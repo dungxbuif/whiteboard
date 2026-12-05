@@ -43,6 +43,14 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 401, "UNAUTHENTICATED", "Invalid or revoked agent key")
 	case errors.Is(e, domain.ErrAgentInput):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid agent request")
+	case errors.Is(e, domain.ErrInvalidCollection):
+		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid collection request")
+	case errors.Is(e, domain.ErrRevisionConflict):
+		writeSharingError(w, r, 409, "REVISION_CONFLICT", "Collection changed; reload and retry")
+	case errors.Is(e, domain.ErrCollectionNameConflict):
+		writeSharingError(w, r, 409, "COLLECTION_NAME_CONFLICT", "Collection name already exists")
+	case errors.Is(e, domain.ErrFeatureDisabled):
+		writeSharingError(w, r, 403, "FEATURE_DISABLED", "Collections are disabled")
 	case errors.Is(e, domain.ErrRequestIDReused):
 		writeSharingError(w, r, 409, "REQUEST_ID_REUSED", "Request ID already used with different input")
 	case errors.Is(e, domain.ErrAgentProjection):
@@ -180,6 +188,7 @@ func agentFolderRef(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
+	h.registerCollectionRoutes(r)
 	r.Get("/auth", func(w http.ResponseWriter, r *http.Request) {
 		p := agentPrincipal(r)
 		writeJSONResponse(w, 200, map[string]string{"principalId": p.ID, "keyId": p.GrantID})

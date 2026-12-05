@@ -27,13 +27,13 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `collection:read`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes, read collections or manage folders. Current owner permissions also apply.
+Scopes are `workspace:read`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, and `scene:export`. Tools require their named scope independently; write does not imply read or create. A scene-targeted key cannot create arbitrary scenes, read or manage collections, or manage folders. Current owner permissions also apply.
 
-MCP exposes workspace/folder/scene discovery, owner-scoped folder create/rename/move/star/trash/restore, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB; the separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
+MCP exposes workspace, shared collection, folder and scene discovery, owner-scoped folder create/rename/move/star/trash/restore, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB; the separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **42 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **48 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram and native element schemas are also available as authenticated MCP resources. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -42,6 +42,12 @@ This table is the agent-readable inventory of the **42 tools in this local relea
 | `get_workspace_policy` | `workspace:read` | Read current feature booleans and decimal revision with the same authority; no provider credentials. |
 | `list_collections` | `collection:read` | Page at most 50 workspace-visible collections by UUID. Private collections are excluded. Requires a workspace-wide key, enabled collections and the key creator's current owner role. |
 | `get_collection` | `collection:read` | Read one workspace-visible collection and at most 100 active scenes. Larger collections return `PROJECTION_TOO_LARGE`; private collections are unavailable. |
+| `create_collection` | `collection:manage` | Create a shared collection with UUID `requestId` and a trimmed name of 1–100 characters. The key creator remains owner; the agent is the recorded actor. |
+| `update_collection` | `collection:manage` | Rename a shared collection at decimal `expectedRevision`; its visibility cannot change. |
+| `delete_collection` | `collection:manage` | Delete a shared collection at `expectedRevision` without deleting its scenes. |
+| `add_scene_to_collection` | `collection:manage` and `scene:read` | Add one active authorized scene at `expectedRevision`. Hidden, trashed and foreign scenes are denied. |
+| `remove_scene_from_collection` | `collection:manage` and `scene:read` | Remove one authorized scene at `expectedRevision`. |
+| `reorder_collection_scenes` | `collection:manage` and `scene:read` | Reorder exactly the current scene IDs, at most 500, at `expectedRevision`. |
 | `list_folders` | `workspace:read` | Page folder IDs, names and parents with a workspace-wide key; scene-targeted keys are denied. |
 | `create_folder` | `folder:manage` | Create a root/child folder with UUID `requestId`, trimmed name (1–100 characters) and explicit `parentId` UUID or `null`. Exact retries return the original folder; changed input returns `REQUEST_ID_REUSED`. Current owner and workspace-wide key required. |
 | `rename_folder` | `folder:manage` | Set a trimmed folder name (1–100 characters); current workspace owner and workspace-wide key required. |
@@ -136,7 +142,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 42-tool MCP catalog still does not manage every dashboard action (for example, membership, collection mutations or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The current 48-tool MCP catalog still does not manage every dashboard action (for example, membership, sharing or settings); see [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

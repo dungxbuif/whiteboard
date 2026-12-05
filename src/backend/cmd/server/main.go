@@ -214,6 +214,7 @@ func main() {
 	presentationHandler := handler.NewPresentationHandler(presentations, accessService)
 	capabilityHandler.SetPresentationAuthority(presentations)
 	collections := usecase.NewCollectionService(postgresrepo.NewCollectionRepository(db), features, accessService)
+	agents.SetCollectionDependencies(postgresrepo.NewCollectionRepository(db), events)
 	collections.SetEventService(events)
 	collectionHandler := handler.NewCollectionHandler(collections, accessService)
 	domainService := usecase.NewDomainService(postgresrepo.NewDomainRepository(db), accessService, dnsrepo.NewTXTResolver(nil, 3*time.Second))

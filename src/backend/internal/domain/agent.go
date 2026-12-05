@@ -14,19 +14,20 @@ var ErrAgentDuplicateInProgress = errors.New("agent scene duplicate in progress"
 var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 
 const (
-	ScopeWorkspaceRead  = "workspace:read"
-	ScopeCollectionRead = "collection:read"
-	ScopeFolderManage   = "folder:manage"
-	ScopeCommentRead    = "comment:read"
-	ScopeCommentWrite   = "comment:write"
-	ScopeSceneRead      = "scene:read"
-	ScopeSceneCreate    = "scene:create"
-	ScopeSceneWrite     = "scene:write"
-	ScopeSceneMove      = "scene:move"
-	ScopeSceneManage    = "scene:manage"
-	ScopeSceneTrash     = "scene:trash"
-	ScopeSceneExport    = "scene:export"
-	ScopeSceneDuplicate = "scene:duplicate"
+	ScopeWorkspaceRead    = "workspace:read"
+	ScopeCollectionRead   = "collection:read"
+	ScopeCollectionManage = "collection:manage"
+	ScopeFolderManage     = "folder:manage"
+	ScopeCommentRead      = "comment:read"
+	ScopeCommentWrite     = "comment:write"
+	ScopeSceneRead        = "scene:read"
+	ScopeSceneCreate      = "scene:create"
+	ScopeSceneWrite       = "scene:write"
+	ScopeSceneMove        = "scene:move"
+	ScopeSceneManage      = "scene:manage"
+	ScopeSceneTrash       = "scene:trash"
+	ScopeSceneExport      = "scene:export"
+	ScopeSceneDuplicate   = "scene:duplicate"
 )
 
 type AgentTargets struct {
@@ -71,6 +72,9 @@ type AgentCollectionDetail struct {
 type AgentCollectionRepository interface {
 	WorkspaceCollections(Context, uuid.UUID, uuid.UUID, int) ([]AgentCollection, error)
 	WorkspaceCollection(Context, uuid.UUID, uuid.UUID) (AgentCollectionDetail, error)
+}
+type AgentCollectionSceneRepository interface {
+	AvailableCollectionScene(Context, SceneRef) error
 }
 type AgentFolder struct {
 	ID          uuid.UUID  `json:"id"`

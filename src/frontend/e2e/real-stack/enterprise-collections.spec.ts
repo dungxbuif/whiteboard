@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { login } from './browser';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 test('collections keep ACL, deep-link, mobile and scene-location behavior', async ({ browser, stack }) => {
   await stack.pool.query('UPDATE workspace_feature_policies SET collections_enabled=true WHERE workspace_id=$1', [stack.owner.workspaceId]);
@@ -63,5 +65,50 @@ test('collections keep ACL, deep-link, mobile and scene-location behavior', asyn
     await context.close();
     await editorContext.close();
     await viewerContext.close();
+  }
+});
+
+test('two MCP agents organize a shared collection seen by fresh browsers', async ({ browser, stack }) => {
+  await stack.pool.query('UPDATE workspace_feature_policies SET collections_enabled=true WHERE workspace_id=$1',[stack.owner.workspaceId]);
+  const scene=await stack.scene('Agent launch board');
+  const keys=[] as string[];
+  for(let index=0;index<2;index++){
+    const issued=await stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`,stack.owner.token,stack.owner.workspaceId,'POST',{scopes:['collection:manage','collection:read','scene:read'],sceneIds:[]});
+    keys.push(issued.key);
+  }
+  const clients:Client[]=[];
+  const contexts=[] as Awaited<ReturnType<typeof browser.newContext>>[];
+  try{
+    for(const [index,key] of keys.entries()){
+      const client=new Client({name:`collection-agent-${index}`,version:'1'});
+      await client.connect(new StreamableHTTPClientTransport(new URL(stack.mcp+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${key}`}}}));
+      clients.push(client);
+    }
+    const call=async(client:Client,name:string,args:Record<string,unknown>)=>{
+      const result=await client.callTool({name,arguments:args});
+      expect(result.isError).not.toBe(true);
+      return JSON.parse((result.content as {text:string}[])[0].text) as Record<string,any>;
+    };
+    const workspaceId=stack.owner.workspaceId;
+    const created=await call(clients[0],'create_collection',{workspaceId,requestId:randomUUID(),name:'Agent launch plans'});
+    const added=await call(clients[1],'add_scene_to_collection',{workspaceId,collectionId:created.id,sceneId:scene.id,requestId:randomUUID(),expectedRevision:created.revision});
+    expect(added).toMatchObject({id:created.id,sceneCount:1});
+    for(const account of [stack.owner,stack.editor]){
+      const context=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(context);
+      const page=await context.newPage();
+      await login(page,stack,account);
+      await page.goto(`${stack.baseURL}/w/${workspaceId}/collections/${created.id}`);
+      await expect(page.getByRole('heading',{name:'Agent launch plans'})).toBeVisible();
+      await expect(page.getByRole('link',{name:'Open Agent launch board'})).toBeVisible();
+    }
+    const renamed=await call(clients[0],'update_collection',{workspaceId,collectionId:created.id,requestId:randomUUID(),expectedRevision:added.revision,name:'Agent renamed plans'});
+    expect(renamed.name).toBe('Agent renamed plans');
+    for(const context of contexts){
+      const page=context.pages()[0];await page.reload();
+      await expect(page.getByRole('heading',{name:'Agent renamed plans'})).toBeVisible();
+    }
+  } finally {
+    await Promise.all(clients.map(client=>client.close()));
+    await Promise.all(contexts.map(context=>context.close()));
   }
 });
