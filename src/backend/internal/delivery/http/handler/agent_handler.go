@@ -912,6 +912,34 @@ func (h *AgentHandler) Routes() http.Handler {
 		encoder.SetEscapeHTML(false)
 		_ = encoder.Encode(version)
 	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}/diff", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		versionID, parseErr := uuid.Parse(chi.URLParam(r, "versionId"))
+		if err != nil || ref.SceneID == uuid.Nil || parseErr != nil || versionID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		for key, values := range r.URL.Query() {
+			if (key != "againstSequence" && key != "cursor" && key != "limit") || len(values) != 1 {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+		}
+		limit := 20
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			limit, err = strconv.Atoi(raw)
+			if err != nil {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+		}
+		page, err := h.agents.DiffSceneVersion(r.Context(), agentPrincipal(r), ref, versionID, r.URL.Query().Get("againstSequence"), r.URL.Query().Get("cursor"), limit)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, http.StatusOK, page)
+	})
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}/authority", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		versionID, parseErr := uuid.Parse(chi.URLParam(r, "versionId"))

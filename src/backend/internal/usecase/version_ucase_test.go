@@ -757,7 +757,7 @@ func TestVersionDiffUsesCurrentProjectionAtExactSequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if remote.operation != "projection" || len(diff.AddedIDs) != 1 || diff.AddedIDs[0] != "new" || len(diff.ChangedIDs) != 1 || diff.ChangedIDs[0] != "old" || len(diff.ChangedAppStateFields) != 1 || diff.ChangedAppStateFields[0] != "theme" {
+	if remote.operation != "version-diff-projection" || len(diff.AddedIDs) != 1 || diff.AddedIDs[0] != "new" || len(diff.ChangedIDs) != 1 || diff.ChangedIDs[0] != "old" || len(diff.ChangedAppStateFields) != 1 || diff.ChangedAppStateFields[0] != "theme" {
 		t.Fatalf("operation=%s diff=%+v", remote.operation, diff)
 	}
 }

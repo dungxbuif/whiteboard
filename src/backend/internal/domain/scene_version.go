@@ -59,6 +59,19 @@ type SceneDiff struct {
 	ChangedAppStateFields []string `json:"changedAppStateFields"`
 }
 
+// SceneDiffPage preserves all four diff categories while bounding each agent response.
+type SceneDiffPage struct {
+	AddedIDs              []string `json:"addedIds"`
+	RemovedIDs            []string `json:"removedIds"`
+	ChangedIDs            []string `json:"changedIds"`
+	ChangedAppStateFields []string `json:"changedAppStateFields"`
+	AddedTotal            int      `json:"addedTotal"`
+	RemovedTotal          int      `json:"removedTotal"`
+	ChangedTotal          int      `json:"changedTotal"`
+	ChangedAppStateTotal  int      `json:"changedAppStateTotal"`
+	NextCursor            string   `json:"nextCursor,omitempty"`
+}
+
 // VersionAssetBytes contains only verified checkpoint bytes and their public
 // identity. Storage locations and credentials never leave the server.
 type VersionAssetBytes struct {

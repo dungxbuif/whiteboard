@@ -24,7 +24,7 @@ a different image. Patch `/{versionId}` accepts
 `{requestId,expectedRevision,label?,pinned?}` and cannot change captured content.
 
 Content is at most 25 MiB. File asset rows are pinned atomically from the same scene;
-the pin alone does not freeze object bytes for historical MCP downloads.
+the pin alone does not freeze object bytes for historical MCP downloads. The local `get_scene_version_asset` candidate serves only exact verified `ready` pins; older unverified pins remain unavailable. Agents can also use `diff_scene_version` with `version:read` and `scene:read` to compare a checkpoint against the current durable sequence in bounded pages. These MCP features are not yet released to production.
 Compaction cannot alter a version. Automatic checkpoints wait five dirty minutes
 and are at least one minute apart. The default-false `versionsEnabled` policy
 creates no automatic version or event, and disabled workspaces are omitted from

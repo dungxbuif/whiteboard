@@ -110,14 +110,16 @@ export class Persistence extends EventEmitter {
   const decision={...credential,purpose:'room',access:'view'} as Decision;
   return this.transaction(ref,decision,async client=>{const {row,doc}=await this.load(client,ref);try{return {doc,content:materializeScene(doc),documentId:row.document_id,sequence:row.sequence,stateVector:Buffer.from(Y.encodeStateVector(doc)).toString('base64'),access:'view'};}catch(error){doc.destroy();throw error;}});
  }
- async readProjection(grant:string,ref:SceneRef,exporting=false):Promise<Record<string,unknown>>{
+ async readProjection(grant:string,ref:SceneRef,exporting=false,diffing=false):Promise<Record<string,unknown>>{
   const decision=await this.authority.verifyDecision(grant,{...ref,action:exporting?'scene:export':'scene:read',payloadHash:hash(new Uint8Array())});
   return this.transaction(ref,decision,async client=>{
    const {row,doc}=await this.load(client,ref);
    try{
     const content=materializeScene(doc);
     const result={...ref,documentId:row.document_id,sequence:row.sequence,stateVector:Buffer.from(Y.encodeStateVector(doc)).toString('base64'),content};
-    if(!exporting&&(content.elements.length>500||Buffer.byteLength(JSON.stringify(result))>256*1024-2048))throw new CollabError('PROJECTION_TOO_LARGE','Scene exceeds projection limit',413);
+    if(diffing){
+     if(Buffer.byteLength(JSON.stringify(result))>MAX_VERSION_BYTES)throw new CollabError('PROJECTION_TOO_LARGE','Scene exceeds version diff limit',413);
+    }else if(!exporting&&(content.elements.length>500||Buffer.byteLength(JSON.stringify(result))>256*1024-2048))throw new CollabError('PROJECTION_TOO_LARGE','Scene exceeds projection limit',413);
     return result;
    }finally{doc.destroy();}
   });

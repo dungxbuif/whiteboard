@@ -55,6 +55,7 @@ const schemas = {
   list_trashed_scenes: workspace,
   get_scene: scene,
   list_scene_versions: z.object({...scene.shape,cursor:z.uuid().optional(),limit:z.number().int().min(1).max(50).default(20)}).strict(),
+  diff_scene_version: z.object({...scene.shape,versionId:z.uuid(),againstSequence:z.string().regex(/^(0|[1-9][0-9]*)$/),cursor:z.string().regex(/^(0|[1-9][0-9]*)$/).optional(),limit:z.number().int().min(1).max(100).default(20)}).strict(),
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
   duplicate_scene: z.object({workspaceId:z.uuid(),sceneId:z.uuid(),requestId:z.uuid(),title:z.string().trim().min(1).refine(value=>[...value].length<=200),folderId:z.uuid().nullable()}).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
@@ -92,6 +93,7 @@ const descriptions = {
   list_trashed_scenes: 'List soft-deleted scenes visible to a scene:trash key whose owner is still workspace owner.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
   list_scene_versions: 'Page scene version metadata only, newest first. Requires independent version:read scope, target access and enabled version history. No scene content or asset URLs are returned.',
+  diff_scene_version: 'Compare an immutable checkpoint with the current durable scene at againstSequence. Requires both version:read and scene:read. Returns up to 100 IDs per page within 32 KiB; follow nextCursor with the same version and sequence. A changed scene returns REVISION_CONFLICT.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
   duplicate_scene: 'Copy current durable scene and images with exact request ID retry. Requires scene:duplicate and scene:export, source target access and current workspace owner authority.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
@@ -280,6 +282,12 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             const a=schemas.list_scene_versions.parse(args);
             const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
             result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/versions?${query}`);
+            break;
+          }
+          case 'diff_scene_version': {
+            const a=schemas.diff_scene_version.parse(args);
+            const query=new URLSearchParams({againstSequence:a.againstSequence,limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/versions/${a.versionId}/diff?${query}`);
             break;
           }
           case 'create_scene': {

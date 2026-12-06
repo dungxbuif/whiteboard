@@ -116,6 +116,17 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   socket.on('message',(raw,binary)=>{if(binary)Y.applyUpdate(browserDoc,decodeFrame(new Uint8Array(raw as Buffer)).payload);else{const frame=JSON.parse(raw.toString());controls.push(frame);if(frame.type==='sync_chunk')Y.applyUpdate(browserDoc,Buffer.from(frame.payload.data,'base64'));}});
   await new Promise<void>(r=>socket!.once('open',r));socket.send(JSON.stringify({type:'auth',requestId:'auth',payload:{token:f.roomToken}}));await until(()=>controls.some(x=>x.type==='ready'));
   const generated=await call(write,'generate_diagram',args);expect(generated.receipt.sequence).toBe('1');expect(generated.createdIds).toEqual(preview.createdIds);
+  const diffA=await connect(f.keys.versionDiff),diffB=await connect(f.keys.versionDiffOther);
+  const diffArgs={workspaceId:f.ref.workspaceId,sceneId:f.ref.sceneId,versionId,againstSequence:'1',limit:2};
+  const firstDiff=await call(diffA,'diff_scene_version',diffArgs);
+  expect(firstDiff.addedTotal).toBe(generated.createdIds.length);
+  expect(firstDiff.addedIds).toHaveLength(2);
+  expect(firstDiff.nextCursor).toBe('2');
+  const secondDiff=await call(diffB,'diff_scene_version',{...diffArgs,cursor:firstDiff.nextCursor});
+  expect(secondDiff.addedIds[0]).not.toBe(firstDiff.addedIds[0]);
+  expect((await pool.query("SELECT count(*)::int AS count FROM agent_operation_audit WHERE tool='diff_scene_version' AND scope='version:read' AND outcome='success'")).rows[0].count).toBe(2);
+  await expect(call(full,'diff_scene_version',diffArgs)).rejects.toThrow('ACCESS_DENIED');
+  await expect(call(version,'diff_scene_version',diffArgs)).rejects.toThrow('UNAUTHENTICATED');
   const layout=await call(exporter,'check_layout',{sceneRef:f.ref});
   expect(layout.revision).toBe(generated.receipt.sequence);
   expect(Array.isArray(layout.issues)).toBe(true);
@@ -130,6 +141,7 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   // A human edits a different field through the actual socket update writer.
   const before=Y.encodeStateVector(browserDoc);(browserDoc.getMap('elements').get(id) as Y.Map<unknown>).set('y',321);const human=Y.encodeStateAsUpdate(browserDoc,before);
   socket.send(encodeFrame({channel:3,updateId:'human-edit',payload:human}));await until(()=>controls.some(x=>x.type==='ack'&&x.requestId==='human-edit'));
+  await expect(call(diffA,'diff_scene_version',{...diffArgs,cursor:firstDiff.nextCursor})).rejects.toThrow('REVISION_CONFLICT');
   await expect(call(write,'patch_elements',{sceneRef:f.ref,patches:[{id,fields:{x:77}}],requestId:'stale',expectedSequence:'1'})).rejects.toThrow('CONFLICT');
   const current=await call(full,'get_scene',f.ref);expect(current.sequence).toBe('2');expect(current.content.elements.find((e:any)=>e.id===id).y).toBe(321);
   const patched=await call(write,'patch_elements',{sceneRef:f.ref,patches:[{id,fields:{x:77}}],requestId:'fresh',expectedSequence:current.sequence});expect(patched.receipt.sequence).toBe('3');
@@ -236,8 +248,25 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   await expect(call(full,'generate_diagram',args)).rejects.toThrow('REQUEST_ID_REUSED');
   await pool.query('UPDATE agent_keys SET revoked_at=now() WHERE id=$1',[f.keyIds.write]);await expect(call(write,'generate_diagram',args)).rejects.toThrow();
   await expect(call(write,'reorder_presentation',{...slideOrder,requestId:'revoked-order',expectedSequence:'9'})).rejects.toThrow();
+  // A tiny diff page must remain readable after the ordinary projection exceeds 500 elements.
+  let largeSequence='4';
+  for(let batch=0;batch<5;batch++){
+   const elements=Array.from({length:100},(_,index)=>({
+    ...childElement,id:`diff-large-${batch}-${index}`,frameId:null,x:1000+batch*200+index,y:1000+batch*50,
+   }));
+   const result=await call(full,'add_elements',{sceneRef:f.ref,elements,requestId:`diff-large-${batch}`,expectedSequence:largeSequence});
+   largeSequence=result.receipt.sequence;
+  }
+  await expect(call(full,'get_scene',f.ref)).rejects.toThrow('PROJECTION_TOO_LARGE');
+  const largeDiff=await call(diffA,'diff_scene_version',{...diffArgs,againstSequence:largeSequence,limit:1});
+  expect(largeDiff.addedTotal).toBeGreaterThan(500);
+  expect(largeDiff.addedIds).toHaveLength(1);
+  expect(largeDiff.nextCursor).toBe('1');
+  const largeNext=await call(diffB,'diff_scene_version',{...diffArgs,againstSequence:largeSequence,limit:1,cursor:largeDiff.nextCursor});
+  expect(largeNext.addedIds).toHaveLength(1);
+  expect(largeNext.addedIds[0]).not.toBe(largeDiff.addedIds[0]);
   // All new private reads require ingress authentication and fresh bound authority.
-  for(const operation of ['projection','activity','export-projection']){
+  for(const operation of ['projection','version-diff-projection','activity','export-projection']){
    const response=await fetch(runtime.internalURL+`/internal/scenes/${f.ref.sceneId}/${operation}`,{method:'POST',headers:{authorization:'Bearer wrong','content-type':'application/json'},body:'{}'});expect(response.status).toBe(401);
    expect((await fetch(runtime.httpURL+`/internal/scenes/${f.ref.sceneId}/${operation}`,{method:'POST'})).status).toBe(404);
   }
@@ -246,7 +275,7 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
    const listener=(await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND query='LISTEN acl_changed'",[f.schema])).rows[0];
    await competitor.query('SELECT pg_terminate_backend($1)',[listener.pid]);
    await until(async()=>(await competitor.query("SELECT pg_try_advisory_lock(hashtext(current_database()),hashtext(current_schema() || ':collab-writer')) AS owned")).rows[0].owned);
-   for(const operation of ['projection','activity','export-projection']){
+   for(const operation of ['projection','version-diff-projection','activity','export-projection']){
     const response=await fetch(runtime.internalURL+`/internal/scenes/${f.ref.sceneId}/${operation}`,{method:'POST',headers:{authorization:'Bearer '+'i'.repeat(32),'content-type':'application/json'},body:JSON.stringify({...f.ref,grant:'invalid'})});expect(response.status).toBe(503);
    }
   }finally{await competitor.query('SELECT pg_advisory_unlock_all()');competitor.release();}

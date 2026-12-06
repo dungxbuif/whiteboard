@@ -723,13 +723,37 @@ func (s *VersionService) Diff(ctx domain.Context, principal domain.Principal, re
 	if err != nil {
 		return domain.SceneDiff{}, err
 	}
+	grantPrincipal := principal
+	if principal.Kind == domain.PrincipalAgent {
+		if s.agentRooms == nil {
+			return domain.SceneDiff{}, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
+		}
+		room, roomErr := s.agentRooms.MintRoomToken(ctx, principal, ref)
+		if roomErr != nil {
+			return domain.SceneDiff{}, roomErr
+		}
+		identity, roomErr := s.agentRooms.VerifyRoomToken(room.Token)
+		if roomErr != nil {
+			return domain.SceneDiff{}, roomErr
+		}
+		if identity.Principal.Kind != domain.PrincipalAgent || identity.Principal.ID != principal.ID || identity.SceneRef != ref {
+			return domain.SceneDiff{}, domain.ErrAccessDenied
+		}
+		grantPrincipal = identity.Principal
+	}
 	empty := sha256.Sum256(nil)
-	grant, err := s.caps.AuthorizeCommand(ctx, principal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneRead, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
+	grant, err := s.caps.AuthorizeCommand(ctx, grantPrincipal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneRead, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])})
 	if err != nil {
 		return domain.SceneDiff{}, err
 	}
-	raw, err := s.remote.Call(ctx, "projection", ref, map[string]any{"grant": grant.Token, "workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String()}, 26<<20)
+	raw, err := s.remote.Call(ctx, "version-diff-projection", ref, map[string]any{"grant": grant.Token, "workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String()}, 26<<20)
 	if err != nil {
+		return domain.SceneDiff{}, err
+	}
+	if err := s.features.Require(ctx, principal, ref, domain.FeatureVersionRead); err != nil {
+		return domain.SceneDiff{}, err
+	}
+	if _, err := s.caps.AuthorizeCommand(ctx, grantPrincipal, domain.SceneMutation{WorkspaceID: ref.WorkspaceID.String(), SceneID: ref.SceneID.String(), Action: domain.ActionSceneRead, RequestID: uuid.NewString(), PayloadHash: hex.EncodeToString(empty[:])}); err != nil {
 		return domain.SceneDiff{}, err
 	}
 	var current struct {

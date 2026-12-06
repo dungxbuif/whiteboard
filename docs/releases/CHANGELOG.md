@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Agent checkpoint diff candidate (2026-12-06): `diff_scene_version` pages semantic checkpoint versus current-scene changes with independent `version:read` and `scene:read`, sequence fencing and migration `000059` audit. A real MCP→Go→collab/socket test passed with two agent keys; checkpoint create/metadata/restore, owner-agent and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-diff.md).
+
 - Historical version image identity guard (2026-12-06): the human history read now refuses an image URL when its asset ID or MIME differs from the checkpoint's file reference, avoiding a wrong image after file ID reuse. Local red/green service proof passed; immutable historical image bytes and MCP asset delivery remain open. [Design](../work/bugs/WB-VERSION-ASSET-MISMATCH/DETAIL_DESIGN.md).
 
 - Historical scene JSON MCP candidate (2026-12-06): `get_scene_version` returns a five-minute same-key artifact under independent `version:read`, with Go authority/hash recheck and migration `000055`. Go, MCP grant/key isolation, live MCP→Go→PostgreSQL artifact and full suites pass locally. Historical image bytes, diff/create/restore and production acceptance remain. [Design](../work/tickets/WB-MCP-VERSION-CONTENT/DETAIL_DESIGN.md).

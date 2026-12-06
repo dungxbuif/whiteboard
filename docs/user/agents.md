@@ -35,7 +35,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **72 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **73 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -75,6 +75,7 @@ This table is the agent-readable inventory of the **72 tools in this local relea
 | `list_scene_versions` | `version:read` | Page up to 50 version metadata rows for an allowed scene, newest first; default 20. The key creator must still own the workspace. No checkpoint content or image URLs. |
 | `get_scene_version` | `version:read` | Return a five-minute same-key grant for checkpoint JSON. Use `sceneRef` and `versionId`; download with the same bearer key and verify bytes with `artifactSha256`. Image bytes are a separate request. |
 | `get_scene_version_asset` | `version:read` | Use `sceneRef`, `versionId` and a `fileId` from that checkpoint's JSON to receive a five-minute same-key grant for one verified PNG/JPEG/GIF/WebP image (up to 10 MiB). Download with the same bearer key; compare its bytes with `artifactSha256`. Only `ready` pins qualify. Legacy checkpoints return unavailable rather than substituting current bytes. Local feature-branch candidate only. |
+| `diff_scene_version` | `version:read` + `scene:read` | Compare one checkpoint with the current durable scene at `againstSequence`. Supply `workspaceId`, `sceneId`, `versionId`, decimal sequence and optional decimal `cursor`/`limit` (default 20, maximum 100). Follow `nextCursor` with the same version and sequence until absent; categories are added, removed, changed element IDs, then changed app-state fields. A changed scene returns `REVISION_CONFLICT`. Each page is capped at 32 KiB and returns category totals, not scene content or image bytes. Local feature-branch candidate only. |
 | `list_share_links` | `scene:share` | Page at most 50 scene link metadata rows; no token or password is returned. |
 | `create_share_link` | `scene:share` | Create a view/edit public scene link with UUID `requestId`, optional password and expiry. Exact retry returns the same token while the link remains active. |
 | `revoke_share_link` | `scene:share` | Revoke a link and its guest sessions; repeated calls converge. |
@@ -189,7 +190,7 @@ Use `list_diagram_types`, `get_diagram_template` and `validate_diagram` to prepa
 
 The unreleased native-figure candidate adds `matrix-2x2`, `threshold`, `funnel`, and `causal-loop` to that same flow. Fetch the schema and example through `get_diagram_template`; use real source values and check the preview before saving. The figures produce editable shapes and arrows, not a pasted image. See the [diagram catalog](./diagram-catalog.md) for field limits and a threshold example.
 
-The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The local 72-tool MCP candidate includes frame screenshots, scene-wide share links, a bounded member roster, separately scoped member role/removal, invitation lifecycle, scene member overrides and workspace name/policy updates. Live presentation controls remain outside its agent contract. See [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
+The embedded **Plan figure** action in the editor uses the signed-in person's edit permission and the same compiler, then asks for an explicit Apply click. It does not open a browser-side MCP session. The local 73-tool MCP candidate includes frame screenshots, scene-wide share links, a bounded member roster, separately scoped member role/removal, invitation lifecycle, scene member overrides and workspace name/policy updates. Live presentation controls remain outside its agent contract. See [app-wide MCP gap](../work/tickets/WB-MCP-APP-WIDE/DETAIL_DESIGN.md).
 
 Mutations return a durable receipt, scene URL, created element IDs and warnings. `patch_elements` changes only the named fields; `delete_elements` creates tombstones. Keep the exact arguments and request ID when retrying an uncertain result. A stale revision requires a fresh read and a deliberate new request; a reused ID with changed data is rejected. `get_scene_activity` returns bounded metadata pages with sequence cursors, never document content or credentials. Export uses its independent scope.
 

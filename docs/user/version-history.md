@@ -1,6 +1,6 @@
 # Version history
 
-An owner can give an agent the independent `version:read` scope to list checkpoint metadata and download immutable checkpoint JSON through MCP. This does not grant current scene content, historical image bytes, checkpoint creation or restore. A scene-targeted key reads only its selected scenes; workspace history policy and current access still apply. The `list_scene_versions` and `get_scene_version` tools are in the local release candidate and are not yet production features.
+An owner can give an agent the independent `version:read` scope to list checkpoint metadata, download immutable checkpoint JSON and fetch an image from an exact verified `ready` pin through MCP. This scope does not grant current scene content, checkpoint creation or restore. To compare a checkpoint with the current durable scene, grant **both** `version:read` and `scene:read`, then call `diff_scene_version` with the current sequence and follow its bounded pages. A scene-targeted key reads only its selected scenes; workspace history policy and current access still apply. These tools are local release candidates and are not yet production features.
 
 Version history saves a durable scene copy at one exact collaboration sequence.
 Editors can create named checkpoints and pin important entries. Viewers can
@@ -21,8 +21,8 @@ scene images make the whole create fail. A scene larger than 25 MiB cannot be
 versioned. Opening a version mints fresh image URLs only when the selected image's
 asset ID and MIME still match the checkpoint. If an old file ID now belongs to a
 different asset, the version read fails instead of showing the wrong image.
-Pinned records alone do not freeze object bytes, so historical image delivery
-through MCP remains unavailable. Stored URLs and credentials are never part of
+Legacy pinned records alone do not freeze object bytes, so historical image delivery
+through MCP is available only for verified `ready` pins created after immutable upload promotion. Stored URLs and credentials are never part of
 the checkpoint. Automatic checkpoints wait five dirty minutes and occur at most once
 per minute; retention later limits them to 100 per scene. Manual and pinned
 versions remain until an explicit policy removes them.

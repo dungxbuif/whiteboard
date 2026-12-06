@@ -31,7 +31,7 @@ func NewAgentClient(origin, secret string) (*AgentClient, error) {
 	return &AgentClient{strings.TrimSuffix(origin, "/"), secret, &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (c *AgentClient) Call(ctx domain.Context, operation string, ref domain.SceneRef, envelope map[string]any, limit int64) (json.RawMessage, error) {
-	if operation != "commands" && operation != "projection" && operation != "activity" && operation != "search-content" && operation != "export-projection" && operation != "versions" && operation != "version-restore" && operation != "library-insertions" {
+	if operation != "commands" && operation != "projection" && operation != "version-diff-projection" && operation != "activity" && operation != "search-content" && operation != "export-projection" && operation != "versions" && operation != "version-restore" && operation != "library-insertions" {
 		return nil, domain.ErrAgentInput
 	}
 	payload, e := json.Marshal(envelope)
