@@ -127,6 +127,17 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   const capturedOther=await call(versionManageB,'create_scene_version',{...captureArgs,requestId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',label:'Second\u2028agent\u2029checkpoint'});
   expect(capturedOther.id).not.toBe(captured.id);
   expect(capturedOther.label).toBe('Second\u2028agent\u2029checkpoint');
+  const editArgs={sceneRef:f.ref,versionId:captured.id,requestId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',expectedRevision:'1',label:'Reviewed checkpoint',pinned:false};
+  const edited=await call(versionManageA,'update_scene_version',editArgs);
+  expect(edited).toMatchObject({id:captured.id,label:'Reviewed checkpoint',pinned:false,metadataRevision:'2'});
+  expect(await call(versionManageA,'update_scene_version',editArgs)).toEqual(edited);
+  await expect(call(versionManageA,'update_scene_version',{...editArgs,label:'Changed'})).rejects.toThrow('REQUEST_ID_REUSED');
+  await expect(call(versionManageB,'update_scene_version',{...editArgs,requestId:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'})).rejects.toThrow('REVISION_CONFLICT');
+  const editedAgain=await call(versionManageB,'update_scene_version',{...editArgs,requestId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',expectedRevision:'2',label:'Second review',pinned:true});
+  expect(editedAgain).toMatchObject({metadataRevision:'3',label:'Second review',pinned:true});
+  await expect(call(full,'update_scene_version',{...editArgs,requestId:'ffffffff-ffff-4fff-8fff-ffffffffffff',expectedRevision:'3'})).rejects.toThrow('ACCESS_DENIED');
+  expect((await pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='update_scene_version' AND scope='version:manage' AND outcome='success'")).rows[0].count).toBe('2');
+  expect((await pool.query("SELECT count(*) count FROM workspace_events WHERE kind='version.metadata_updated' AND actor_kind='agent'")).rows[0].count).toBe('2');
   expect((await call(versionReader,'list_scene_versions',{workspaceId:f.ref.workspaceId,sceneId:f.ref.sceneId})).items.map((item:{id:string})=>item.id)).toContain(captured.id);
   expect((await pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='create_scene_version' AND scope='version:manage' AND outcome='success'")).rows[0].count).toBe('2');
   expect(readFileSync(join(dir,'audit.jsonl'),'utf8')).toContain('create_scene_version');

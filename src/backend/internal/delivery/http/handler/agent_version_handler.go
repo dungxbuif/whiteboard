@@ -3,10 +3,12 @@ package handler
 import (
 	"devtool/internal/domain"
 	"encoding/json"
+	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 	"io"
 	"net/http"
+	"strconv"
 )
 
 type agentCreateVersionRequest struct {
@@ -43,4 +45,55 @@ func (h *AgentHandler) CreateSceneVersion(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSONResponse(w, http.StatusCreated, version)
+}
+
+type agentVersionMetadataRequest struct {
+	RequestID        uuid.UUID       `json:"requestId" validate:"required"`
+	ExpectedRevision string          `json:"expectedRevision" validate:"required"`
+	Label            json.RawMessage `json:"label"`
+	Pinned           json.RawMessage `json:"pinned"`
+}
+
+func (h *AgentHandler) UpdateSceneVersion(w http.ResponseWriter, r *http.Request) {
+	ref, err := agentRef(r)
+	id, idErr := uuid.Parse(chi.URLParam(r, "versionId"))
+	if err != nil || ref.SceneID == uuid.Nil || idErr != nil || id == uuid.Nil || len(r.URL.Query()) != 0 {
+		agentError(w, r, domain.ErrAgentInput)
+		return
+	}
+	var body agentVersionMetadataRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, versionRequestMaxBytes))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || validator.New().Struct(body) != nil {
+		agentError(w, r, domain.ErrInvalidVersionInput)
+		return
+	}
+	revision, err := strconv.ParseInt(body.ExpectedRevision, 10, 64)
+	if err != nil || revision < 1 || strconv.FormatInt(revision, 10) != body.ExpectedRevision {
+		agentError(w, r, domain.ErrInvalidVersionInput)
+		return
+	}
+	input := domain.VersionMetadataInput{RequestID: body.RequestID, ExpectedRevision: revision}
+	if len(body.Label) > 0 {
+		var label string
+		if string(body.Label) == "null" || json.Unmarshal(body.Label, &label) != nil {
+			agentError(w, r, domain.ErrInvalidVersionInput)
+			return
+		}
+		input.Label = &label
+	}
+	if len(body.Pinned) > 0 {
+		if string(body.Pinned) != "true" && string(body.Pinned) != "false" {
+			agentError(w, r, domain.ErrInvalidVersionInput)
+			return
+		}
+		pinned := string(body.Pinned) == "true"
+		input.Pinned = &pinned
+	}
+	version, err := h.agents.UpdateSceneVersion(r.Context(), agentPrincipal(r), ref, id, input)
+	if err != nil {
+		agentError(w, r, err)
+		return
+	}
+	writeJSONResponse(w, http.StatusOK, version)
 }

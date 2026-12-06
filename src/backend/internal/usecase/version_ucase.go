@@ -612,13 +612,20 @@ func (s *VersionService) SetMetadata(ctx domain.Context, principal domain.Princi
 	if err != nil {
 		return domain.SceneVersion{}, err
 	}
+	actorKind := domain.EventActorUser
+	if principal.Kind == domain.PrincipalAgent {
+		actorKind = domain.EventActorAgent
+	}
 	stored, err := s.features.Mutate(ctx, principal, ref, domain.FeatureVersionCreate, input.RequestID, payload, func(txCtx domain.Context) (domain.StoredFeatureResponse, error) {
 		updated, e := s.repo.SetVersionMetadata(txCtx, ref, id, input.ExpectedRevision, input.Label, input.Pinned)
 		if e != nil {
 			return domain.StoredFeatureResponse{}, e
 		}
-		if _, e = s.events.AppendEvent(txCtx, domain.EventInput{WorkspaceID: ref.WorkspaceID, SceneID: &ref.SceneID, ActorKind: domain.EventActorUser, ActorID: principal.ID, Kind: "version.metadata_updated", SubjectID: id.String(), SafeMetadata: map[string]any{"versionId": id.String(), "metadataRevision": updated.MetadataRevision, "requestId": input.RequestID.String(), "labelChanged": input.Label != nil, "pinnedChanged": input.Pinned != nil}, Source: "scene_version_metadata", SourceKey: id.String() + ":revision:" + strconv.FormatInt(updated.MetadataRevision, 10)}); e != nil {
+		if _, e = s.events.AppendEvent(txCtx, domain.EventInput{WorkspaceID: ref.WorkspaceID, SceneID: &ref.SceneID, ActorKind: actorKind, ActorID: principal.ID, Kind: "version.metadata_updated", SubjectID: id.String(), SafeMetadata: map[string]any{"versionId": id.String(), "metadataRevision": updated.MetadataRevision, "requestId": input.RequestID.String(), "labelChanged": input.Label != nil, "pinnedChanged": input.Pinned != nil}, Source: "scene_version_metadata", SourceKey: id.String() + ":revision:" + strconv.FormatInt(updated.MetadataRevision, 10)}); e != nil {
 			return domain.StoredFeatureResponse{}, e
+		}
+		if principal.Kind == domain.PrincipalAgent {
+			updated.Content, updated.Assets = nil, nil
 		}
 		body, e := json.Marshal(updated)
 		return domain.StoredFeatureResponse{Status: 200, Body: body}, e

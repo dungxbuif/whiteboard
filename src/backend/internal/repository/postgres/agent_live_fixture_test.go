@@ -62,6 +62,11 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	mustExec(t, r.db, string(versionCreateMigration))
+	metadataMigration, e := os.ReadFile("../../../migrations/000064_agent_version_metadata.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, r.db, string(metadataMigration))
 	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
 	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}' WHERE id=?`, ref.SceneID)
 	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), a, []byte(strings.Repeat("r", 32)))
@@ -72,6 +77,7 @@ func TestAgentLiveFixture(t *testing.T) {
 	}
 	h := handler.NewAgentHandler(s, rooms, a)
 	versions := usecase.NewVersionService(NewVersionRepository(r.db), usecase.NewFeatureService(NewFeatureRepository(r.db), a), caps, remote)
+	versions.SetEventService(usecase.NewEventService(NewEventRepository(r.db), a))
 	versions.SetDuplicateAgentRooms(rooms)
 	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), &agentDuplicateStagerStub{}, a)
 	s.SetDuplicateService(versions)

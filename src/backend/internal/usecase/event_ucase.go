@@ -21,7 +21,7 @@ var eventMetadataUUIDKeys = map[string]struct{}{
 	"threadId": {}, "commentId": {}, "versionId": {}, "collectionId": {}, "libraryItemId": {}, "requestId": {},
 }
 var eventMetadataDecimalKeys = map[string]struct{}{
-	"revision": {}, "sequence": {}, "aclVersion": {}, "latencyMs": {}, "count": {},
+	"metadataRevision": {}, "revision": {}, "sequence": {}, "aclVersion": {}, "latencyMs": {}, "count": {},
 }
 var eventMetadataTokenKeys = map[string]struct{}{
 	"action": {}, "eventType": {}, "tool": {}, "scope": {}, "outcome": {}, "failureClass": {}, "status": {}, "role": {},
@@ -65,6 +65,12 @@ func safeEventMetadata(metadata map[string]any) bool {
 		if _, ok := eventMetadataTokenKeys[key]; ok {
 			text, stringOK := value.(string)
 			if !stringOK || !eventMetadataValueToken.MatchString(text) || strings.Contains(strings.ToLower(text), "secret") {
+				return false
+			}
+			continue
+		}
+		if key == "labelChanged" || key == "pinnedChanged" {
+			if _, ok := value.(bool); !ok {
 				return false
 			}
 			continue

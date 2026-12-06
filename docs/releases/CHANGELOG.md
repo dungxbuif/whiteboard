@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Agent checkpoint metadata candidate (2026-12-06): `update_scene_version` lets a scene-targeted `version:manage` agent relabel or pin a checkpoint at an exact metadata revision without changing scene content. Full Go/MCP and two-agent/two-browser tests pass locally; restore and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-metadata.md).
+
 - Agent checkpoint capture candidate (2026-12-06): `create_scene_version` saves an immutable manual checkpoint under independent, scene-targetable `version:manage`, exact sequence and agent attribution. Migration `000063` guards audit and agent-created rows on rollback. Local two-agent MCP→Go→Node/PostgreSQL and owner/editor History/reload pass; metadata edits, restore and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-create.md).
 
 - Agent checkpoint diff candidate (2026-12-06): `diff_scene_version` pages semantic checkpoint versus current-scene changes with independent `version:read` and `scene:read`, sequence fencing and migration `000059` audit. A real MCP→Go→collab/socket test passed with two agent keys; checkpoint create/metadata/restore, owner-agent and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-diff.md).

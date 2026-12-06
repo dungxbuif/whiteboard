@@ -745,16 +745,24 @@ test('two agents capture checkpoints visible to owner and editor history panels'
   const second=await call(clients[1],'create_scene_version',{sceneRef,requestId:randomUUID(),expectedSequence:sequence,label:'Agent B checkpoint'});
   expect(first.creator).toMatchObject({kind:'agent',id:'agent:'+keys[0].id});
   expect(second.creator).toMatchObject({kind:'agent',id:'agent:'+keys[1].id});
-  expect((await stack.pool.query('SELECT sequence::text FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0].sequence).toBe(sequence);
+  const edit=await call(clients[0],'update_scene_version',{sceneRef,versionId:first.id,requestId:randomUUID(),expectedRevision:first.metadataRevision,label:'Reviewed by agent A',pinned:false});
+  expect(edit).toMatchObject({id:first.id,metadataRevision:'2',label:'Reviewed by agent A',pinned:false});
   for(const page of [owner,editor]){
    await page.getByRole('button',{name:'Open history'}).click();
-   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent A checkpoint')).toBeVisible();
-   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent B checkpoint')).toBeVisible();
+   await expect(page.getByRole('dialog',{name:'Version history'}).locator('article').filter({hasText:'Reviewed by agent A'}).getByRole('button',{name:'Pin',exact:true})).toBeVisible();
+  }
+  const secondEdit=await call(clients[1],'update_scene_version',{sceneRef,versionId:first.id,requestId:randomUUID(),expectedRevision:'2',label:'Reviewed by agent B',pinned:true});
+  expect(secondEdit).toMatchObject({metadataRevision:'3',label:'Reviewed by agent B',pinned:true});
+  expect((await stack.pool.query('SELECT sequence::text FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0].sequence).toBe(sequence);
+  for(const page of [owner,editor]){
    await page.reload();
    await page.getByRole('button',{name:'Open history'}).click();
-   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent A checkpoint')).toBeVisible();
+   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Reviewed by agent B')).toBeVisible();
+   await expect(page.getByRole('dialog',{name:'Version history'}).locator('article').filter({hasText:'Reviewed by agent B'}).getByRole('button',{name:'Unpin',exact:true})).toBeVisible();
+   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent B checkpoint')).toBeVisible();
   }
   expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='create_scene_version' AND scope='version:manage' AND outcome='success'")).rows[0].count).toBe('2');
+  expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='update_scene_version' AND scope='version:manage' AND outcome='success'")).rows[0].count).toBe('2');
  }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
 });
 
