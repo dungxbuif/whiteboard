@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 
 type finalizeAccess struct {
 	domain.AccessService
-	resolutions int
+	resolutions      int
 	revokeAfterFirst bool
 }
 
@@ -47,7 +48,9 @@ func (p *finalizePromoter) PublishPreparedUpload(_ domain.Context, prepared prep
 	return domain.AssetFinalizeResponse{AssetID: prepared.Attempt.AssetID}, nil
 }
 
-func (p *finalizePromoter) MarkPreparedUploadRepair(domain.Context, preparedAssetUpload) { p.repaired++ }
+func (p *finalizePromoter) MarkPreparedUploadRepair(domain.Context, preparedAssetUpload) {
+	p.repaired++
+}
 
 func TestAssetFinalizeRechecksEditAuthorityAfterObjectCopy(t *testing.T) {
 	access := &finalizeAccess{revokeAfterFirst: true}
@@ -65,5 +68,30 @@ func TestAssetFinalizeRechecksEditAuthorityAfterObjectCopy(t *testing.T) {
 	}
 	if access.resolutions != 2 || promoter.prepared != 1 || promoter.published != 0 || promoter.repaired != 1 {
 		t.Fatalf("authorization/copy/publish sequence: access=%d prepared=%d published=%d repaired=%d", access.resolutions, promoter.prepared, promoter.published, promoter.repaired)
+	}
+}
+
+func (a *finalizeAccess) RequireAgentScope(_ domain.Context, _ domain.Principal, _ domain.SceneRef, scope string) error {
+	if scope != domain.ScopeSceneWrite {
+		return domain.ErrAccessDenied
+	}
+	return nil
+}
+func TestAgentAssetFinalizeRechecksAuthorityWithNonExpiringKey(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		t.Run(fmt.Sprint(revoke), func(t *testing.T) {
+			access := &finalizeAccess{revokeAfterFirst: revoke}
+			promoter := &finalizePromoter{}
+			service, _ := NewCapabilityService(access, nil, promoter, []byte(strings.Repeat("g", 32)))
+			id := uuid.NewString()
+			principal := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + id, GrantID: id}
+			_, err := service.FinalizeAssetCapability(context.Background(), principal, domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}, domain.AssetFinalizeRequest{FileID: "image", AssetID: uuid.New(), AttemptID: uuid.New()})
+			if !revoke && (err != nil || promoter.published != 1) {
+				t.Fatalf("nonexpiring key rejected: %v", err)
+			}
+			if revoke && (!errors.Is(err, domain.ErrAccessDenied) || promoter.prepared != 1 || promoter.published != 0 || promoter.repaired != 1) {
+				t.Fatalf("revocation not rechecked: %v %+v", err, promoter)
+			}
+		})
 	}
 }

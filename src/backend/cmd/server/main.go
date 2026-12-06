@@ -173,6 +173,7 @@ func main() {
 	authMiddleware := middledelivery.AuthMiddlewareWithSessions([]byte(cfg.JWTSecret), userRepo, sessionRepo)
 
 	agents := usecase.NewAgentService(postgresrepo.NewAgentRepository(db), accessService)
+	agents.SetAssetCapabilities(capabilities)
 	agents.SetSceneUsecase(sceneUsecase)
 	agents.SetFolderUsecase(folderUsecase)
 	agents.SetShareLinks(shareLinkRepo)

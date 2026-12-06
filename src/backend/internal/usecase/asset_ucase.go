@@ -100,6 +100,11 @@ func (u *assetUsecase) PresignPrincipalUpload(ctx domain.Context, p domain.Princ
 			return nil, e
 		}
 		user = &id
+	case domain.PrincipalAgent:
+		id, err := uuid.Parse(p.GrantID)
+		if err != nil || id == uuid.Nil || p.ID != "agent:"+id.String() || p.UserID != nil {
+			return nil, domain.ErrAccessDenied
+		}
 	case domain.PrincipalPublic:
 		if p.UserID != nil || !strings.HasPrefix(p.ID, "guest:") {
 			return nil, domain.ErrAccessDenied
@@ -203,7 +208,7 @@ func (u *assetUsecase) PreparePrincipalUpload(ctx domain.Context, principal doma
 	if request.AssetID == uuid.Nil || request.AttemptID == uuid.Nil || request.FileID == "" || len(request.FileID) > 128 {
 		return empty, domain.ErrInvalidCapability
 	}
-	if principal.Kind != domain.PrincipalUser && principal.Kind != domain.PrincipalPublic {
+	if principal.Kind != domain.PrincipalUser && principal.Kind != domain.PrincipalPublic && principal.Kind != domain.PrincipalAgent {
 		return empty, domain.ErrAccessDenied
 	}
 	attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository)

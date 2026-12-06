@@ -30,10 +30,10 @@ func (s *CapabilityService) expiry(ctx domain.Context, p domain.Principal, ttl t
 	if p.Kind != domain.PrincipalUser && p.Kind != domain.PrincipalPublic && p.Kind != domain.PrincipalAgent {
 		return time.Time{}, domain.ErrAccessDenied
 	}
-	if p.CredentialExpiresAt.IsZero() || !p.CredentialExpiresAt.After(now) {
+	if p.CredentialExpiresAt.IsZero() && p.Kind != domain.PrincipalAgent || !p.CredentialExpiresAt.IsZero() && !p.CredentialExpiresAt.After(now) {
 		return time.Time{}, domain.ErrInvalidSceneSession
 	}
-	if p.CredentialExpiresAt.Before(expires) {
+	if !p.CredentialExpiresAt.IsZero() && p.CredentialExpiresAt.Before(expires) {
 		expires = p.CredentialExpiresAt
 	}
 	if p.Kind == domain.PrincipalPublic {
@@ -162,9 +162,6 @@ func (s *CapabilityService) AuthorizeCommand(ctx domain.Context, p domain.Princi
 	return result, nil
 }
 func (s *CapabilityService) CreateAssetCapability(ctx domain.Context, p domain.Principal, ref domain.SceneRef, requests []domain.AssetUploadRequest) (domain.AssetGrant, error) {
-	if p.Kind == domain.PrincipalAgent {
-		return domain.AssetGrant{}, domain.ErrAccessDenied
-	}
 	var result domain.AssetGrant
 	if e := validateAssets(requests); e != nil {
 		return result, e
@@ -179,6 +176,9 @@ func (s *CapabilityService) CreateAssetCapability(ctx domain.Context, p domain.P
 	e := s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, actor, func(ctx domain.Context) error {
 		expires, e := s.expiry(ctx, p, domain.AssetCapabilityLifetime)
 		if e != nil {
+			return e
+		}
+		if e := s.requireAssetScope(ctx, p, ref); e != nil {
 			return e
 		}
 		d, e := s.access.Resolve(ctx, p, ref)
@@ -213,6 +213,9 @@ func (s *CapabilityService) FinalizeAssetCapability(ctx domain.Context, p domain
 	}
 	authorize := func(locked domain.Context) error {
 		if _, err := s.expiry(locked, p, time.Second); err != nil {
+			return err
+		}
+		if err := s.requireAssetScope(locked, p, ref); err != nil {
 			return err
 		}
 		decision, err := s.access.Resolve(locked, p, ref)
@@ -268,4 +271,15 @@ func (s *CapabilityService) AuthorizeScene(ctx domain.Context, p domain.Principa
 		return time.Time{}, e
 	}
 	return expires, nil
+}
+
+func (s *CapabilityService) requireAssetScope(ctx domain.Context, p domain.Principal, ref domain.SceneRef) error {
+	if p.Kind != domain.PrincipalAgent {
+		return nil
+	}
+	scoped, ok := s.access.(domain.AgentScopeRepository)
+	if !ok {
+		return domain.ErrAccessDenied
+	}
+	return scoped.RequireAgentScope(ctx, p, ref, domain.ScopeSceneWrite)
 }

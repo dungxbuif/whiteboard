@@ -85,3 +85,38 @@ func TestImmutableAssetUploadFinalization(t *testing.T) {
 		t.Fatalf("incompatible ready bytes reused: %v", err)
 	}
 }
+
+func TestAgentImmutableAssetUploadFinalization(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	id, otherID := uuid.NewString(), uuid.NewString()
+	principal := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + id, GrantID: id}
+	other := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + otherID, GrantID: otherID}
+	data := testPNG(t, 7, 11)
+	digest := sha256.Sum256(data)
+	hash := hex.EncodeToString(digest[:])
+	assets := &mockSceneAssetRepo{assets: map[uuid.UUID]*domain.SceneAsset{}}
+	store := &immutableObjectStore{objects: map[string][]byte{}}
+	service := NewAssetUsecase(&mockSceneRepo{scene: &domain.Scene{ID: ref.SceneID, WorkspaceID: ref.WorkspaceID}}, assets, store, "assets", time.Minute)
+	grants, err := service.PresignPrincipalUpload(context.Background(), principal, ref, []domain.AssetUploadRequest{{FileID: "agent-image", MimeType: "image/png", ByteSize: int64(len(data)), SHA256: &hash}}, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := grants["agent-image"]
+	row := assets.assets[grant.AssetID]
+	if row.UploadedBy != nil || row.UploadedPrincipalID != principal.ID || row.UploadedPrincipalType != "agent" {
+		t.Fatalf("wrong attribution %+v", row)
+	}
+	store.objects[grant.StorageKey] = data
+	req := domain.AssetFinalizeRequest{FileID: "agent-image", AssetID: grant.AssetID, AttemptID: *grant.AttemptID}
+	if _, err := service.FinalizePrincipalUpload(context.Background(), other, ref, req); !errors.Is(err, domain.ErrInaccessible) {
+		t.Fatalf("other agent finalized: %v", err)
+	}
+	result, err := service.FinalizePrincipalUpload(context.Background(), principal, ref, req)
+	if err != nil || result.SHA256 != hash {
+		t.Fatalf("finalize %+v %v", result, err)
+	}
+	replay, err := service.FinalizePrincipalUpload(context.Background(), principal, ref, req)
+	if err != nil || replay != result {
+		t.Fatalf("replay %+v %v", replay, err)
+	}
+}

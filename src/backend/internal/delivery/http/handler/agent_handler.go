@@ -37,6 +37,8 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, remote.Status, remote.Code, "Collaboration request failed; retain original mutation")
 	case errors.Is(e, domain.ErrAgentAuditCompletionUncertain):
 		writeSharingError(w, r, 503, "AUDIT_COMPLETION_UNCERTAIN", "Operation may have completed; retain original mutation")
+	case errors.Is(e, domain.ErrAssetConflict):
+		writeSharingError(w, r, http.StatusConflict, "ASSET_CONFLICT", "File ID already has incompatible image metadata")
 	case errors.Is(e, domain.ErrInvalidCapability):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid command")
 	case errors.Is(e, domain.ErrAgentCredential):
@@ -196,6 +198,7 @@ func agentFolderRef(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
+	h.registerImageUploadRoutes(r)
 	h.registerCollectionRoutes(r)
 	h.registerOfficialCatalogRoutes(r)
 	h.registerInvitationRoutes(r)

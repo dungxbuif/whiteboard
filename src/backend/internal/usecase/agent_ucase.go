@@ -11,6 +11,7 @@ import (
 )
 
 type AgentService struct {
+	assets           domain.CapabilityService
 	repo             domain.AgentRepository
 	access           domain.AccessService
 	workspace        domain.WorkspaceUsecase
@@ -530,4 +531,41 @@ func (s *AgentService) createScene(ctx domain.Context, p domain.Principal, w uui
 		return nil
 	})
 	return out, e
+}
+
+func (s *AgentService) SetAssetCapabilities(assets domain.CapabilityService) { s.assets = assets }
+
+func (s *AgentService) RequestImageUpload(ctx domain.Context, p domain.Principal, ref domain.SceneRef, request domain.AssetUploadRequest) (domain.AssetUploadResponse, error) {
+	return auditedAgentResult(s, ctx, p, "request_image_upload", ref, func(ctx domain.Context) (domain.AssetUploadResponse, error) {
+		if p.Kind != domain.PrincipalAgent || s.assets == nil {
+			return domain.AssetUploadResponse{}, domain.ErrAccessDenied
+		}
+		if request.SHA256 == nil {
+			return domain.AssetUploadResponse{}, domain.ErrInvalidCapability
+		}
+		grant, err := s.assets.CreateAssetCapability(ctx, p, ref, []domain.AssetUploadRequest{request})
+		if err != nil {
+			return domain.AssetUploadResponse{}, err
+		}
+		result, ok := grant.URLs[request.FileID]
+		if !ok {
+			return domain.AssetUploadResponse{}, domain.ErrInvalidCapability
+		}
+		result.StorageKey = ""
+		return result, nil
+	})
+}
+
+func (s *AgentService) FinalizeImageUpload(ctx domain.Context, p domain.Principal, ref domain.SceneRef, request domain.AssetFinalizeRequest) (domain.AssetFinalizeResponse, error) {
+	result, err := s.RunAuditedRemoteOperation(ctx, p, "finalize_image_upload", ref, func(ctx domain.Context) (any, error) {
+		finalizer, ok := s.assets.(domain.AssetCapabilityFinalizer)
+		if p.Kind != domain.PrincipalAgent || !ok {
+			return nil, domain.ErrAccessDenied
+		}
+		return finalizer.FinalizeAssetCapability(ctx, p, ref, request)
+	})
+	if err != nil {
+		return domain.AssetFinalizeResponse{}, err
+	}
+	return result.(domain.AssetFinalizeResponse), nil
 }
