@@ -207,6 +207,7 @@ func main() {
 	notifications := usecase.NewNotificationService(postgresrepo.NewNotificationRepository(db), features, accessService)
 	notificationHandler := handler.NewNotificationHandler(notifications)
 	activity := usecase.NewActivityService(postgresrepo.NewActivityRepository(db), features, accessService)
+	agents.SetActivityService(activity)
 	activityHandler := handler.NewActivityHandler(activity, accessService)
 	presentations, err := usecase.NewPresentationService(postgresrepo.NewPresentationRepository(db), features, accessService, []byte(cfg.CollabJWTSecret))
 	if err != nil {

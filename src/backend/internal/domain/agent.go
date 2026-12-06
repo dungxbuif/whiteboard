@@ -14,6 +14,7 @@ var ErrAgentDuplicateInProgress = errors.New("agent scene duplicate in progress"
 var ErrAgentDuplicateRepair = errors.New("agent scene duplicate needs repair")
 
 const (
+	ScopeActivityRead            = "activity:read"
 	ScopeWorkspaceRead           = "workspace:read"
 	ScopeWorkspaceSettingsManage = "workspace:settings:manage"
 	ScopeWorkspaceMembersManage  = "workspace:members:manage"

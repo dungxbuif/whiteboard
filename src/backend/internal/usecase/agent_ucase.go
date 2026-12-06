@@ -11,6 +11,7 @@ import (
 )
 
 type AgentService struct {
+	activity         *ActivityService
 	assets           domain.CapabilityService
 	repo             domain.AgentRepository
 	access           domain.AccessService
@@ -32,7 +33,8 @@ type AgentService struct {
 func NewAgentService(repo domain.AgentRepository, access domain.AccessService) *AgentService {
 	return &AgentService{repo: repo, access: access}
 }
-func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase) { s.scenes = scenes }
+func (s *AgentService) SetActivityService(activity *ActivityService) { s.activity = activity }
+func (s *AgentService) SetSceneUsecase(scenes domain.SceneUsecase)   { s.scenes = scenes }
 func (s *AgentService) SetWorkspaceSettings(workspace domain.WorkspaceUsecase, features *FeatureService) {
 	s.workspace, s.features = workspace, features
 }
@@ -49,7 +51,7 @@ func (s *AgentService) SetCollectionDependencies(collections domain.CollectionRe
 }
 func (s *AgentService) CreateAgentKey(ctx domain.Context, owner uuid.UUID, scopes []string, targets domain.AgentTargets) (domain.KeyOnce, error) {
 	var out domain.KeyOnce
-	valid := []string{domain.ScopeWorkspaceRead, domain.ScopeWorkspaceSettingsManage, domain.ScopeWorkspaceMembersManage, domain.ScopeWorkspaceInvitesManage, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeLibraryRead, domain.ScopeLibraryManage, domain.ScopeLibraryInsert, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare, domain.ScopeScenePermissionsManage, domain.ScopeVersionRead, domain.ScopeVersionManage, domain.ScopeVersionRestore}
+	valid := []string{domain.ScopeActivityRead, domain.ScopeWorkspaceRead, domain.ScopeWorkspaceSettingsManage, domain.ScopeWorkspaceMembersManage, domain.ScopeWorkspaceInvitesManage, domain.ScopeCollectionRead, domain.ScopeCollectionManage, domain.ScopeLibraryRead, domain.ScopeLibraryManage, domain.ScopeLibraryInsert, domain.ScopeFolderManage, domain.ScopeCommentRead, domain.ScopeCommentWrite, domain.ScopeSceneRead, domain.ScopeSceneCreate, domain.ScopeSceneWrite, domain.ScopeSceneMove, domain.ScopeSceneManage, domain.ScopeSceneTrash, domain.ScopeSceneExport, domain.ScopeSceneDuplicate, domain.ScopeSceneShare, domain.ScopeScenePermissionsManage, domain.ScopeVersionRead, domain.ScopeVersionManage, domain.ScopeVersionRestore}
 	if len(scopes) == 0 || len(scopes) > len(valid) || len(targets.SceneIDs) > 500 || targets.WorkspaceID == uuid.Nil {
 		return out, domain.ErrAgentInput
 	}

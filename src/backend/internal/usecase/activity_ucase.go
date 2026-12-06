@@ -89,7 +89,14 @@ func (s *ActivityService) List(ctx domain.Context, principal domain.Principal, w
 			return page, err
 		}
 	}
-	rows, err := s.repo.ListActivity(ctx, *principal.UserID, workspaceID, sceneID, decision.Owner, decoded, limit+1)
+	return s.listVisible(ctx, *principal.UserID, workspaceID, sceneID, decision.Owner, decoded, limit)
+}
+
+// listVisible accepts an explicit visibility subject after the calling boundary
+// has checked current authority; it never impersonates a user principal.
+func (s *ActivityService) listVisible(ctx domain.Context, userID, workspaceID uuid.UUID, sceneID *uuid.UUID, owner bool, decoded *domain.ActivityCursor, limit int) (domain.ActivityPage, error) {
+	page := domain.ActivityPage{Items: []domain.ActivityItem{}}
+	rows, err := s.repo.ListActivity(ctx, userID, workspaceID, sceneID, owner, decoded, limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -98,7 +105,7 @@ func (s *ActivityService) List(ctx domain.Context, principal domain.Principal, w
 		rows = rows[:limit]
 	}
 	page.Items = rows
-	retainedSince, err := s.repo.ActivityRetainedSince(ctx, *principal.UserID, workspaceID, sceneID, decision.Owner)
+	retainedSince, err := s.repo.ActivityRetainedSince(ctx, userID, workspaceID, sceneID, owner)
 	if !retainedSince.IsZero() {
 		page.RetainedSince = &retainedSince
 	}

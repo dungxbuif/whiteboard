@@ -198,6 +198,7 @@ func agentFolderRef(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
+	h.registerFeatureActivityRoutes(r)
 	h.registerImageUploadRoutes(r)
 	h.registerCollectionRoutes(r)
 	h.registerOfficialCatalogRoutes(r)
