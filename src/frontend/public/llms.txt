@@ -12,7 +12,7 @@ Self-hosted workspaces and editable Excalidraw scenes.
 - [Live presentations](docs/live-presentation.md): waiting-room isolation, existing-socket controls, revision rules, audience reactions and viewport lock.
 - [Workspace invitations](docs/collaboration.md): locally verified release-candidate invitation API, roles, registration, credential-attempt 429/Retry-After handling and replacement-scene recovery limits.
 - [Diagram catalog](docs/diagram-catalog.md): native presets and supported input schemas.
-- [Workspace libraries](docs/libraries.md): native library API and feature-branch pinned official catalog metadata/install contract; owner install, exact retry and compatibility reasons. Agent library tools remain pending.
+- [Workspace libraries](docs/libraries.md): native library API and feature-branch pinned official catalog metadata/install contract; owner install, exact retry and compatibility reasons. Three scoped MCP catalog/list tools are available locally; agent scene insertion remains pending.
 - [Embedded figure planning API](docs/ai-figure-plan.md): authenticated prompt contract, four native presets, preview and explicit editor apply.
 - [Version history](docs/version-history.md): immutable checkpoint API, authorization, retry semantics and limits. Image URLs are returned only when asset ID and MIME still match the checkpoint; pinned rows alone do not freeze object bytes.
 - MCP version metadata candidate: `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` requires independent `version:read`, current scene access and enabled history; returns metadata only, default 20/maximum 50. No checkpoint content or signed image URLs. See [MCP guide](docs/mcp.md). This candidate has local tests, not production acceptance.

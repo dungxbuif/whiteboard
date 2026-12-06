@@ -21,7 +21,16 @@ insert existing items into scenes they can edit. Agent keys have no library
 tools in the current MCP catalog.
 Personal browser libraries are not uploaded automatically.
 
-## Reviewed official catalog (feature-branch API)
+## Reviewed official catalog (feature-branch API and MCP)
+
+Scoped MCP agents can call `list_catalog_library_items` and
+`list_workspace_libraries` with `library:read`, and
+`install_catalog_library_item` with independent `library:manage`. The key
+must be workspace-wide, its creator must still be an owner, and libraries
+must remain enabled. List responses contain metadata only. Installation
+accepts only reviewed catalog and native item IDs plus a UUID request ID;
+an exact retry returns the original result. Agent insertion into a scene is
+not available in this candidate.
 
 `GET /api/v1/workspaces/{workspace}/library-catalog?offset=0&limit=50` returns
 metadata for the pinned Network elements catalog. The response includes

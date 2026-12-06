@@ -52,14 +52,17 @@ Files: new Go catalog service/repository/handler, `internal/domain/library.go`, 
 MCP-only adapter checkpoint: `library-tools.ts` implements the three specified
 agent routes, strict schemas and scope audit labels. Discovery/request/build
 evidence and remaining integration gates: [slice note](../../work/verification/2026-12-06-mcp-catalog-slice.md).
-The combined task stays open until Go authority and real catalog acceptance pass.
+The combined catalog list/install task now passes Go authority tests and a
+two-key real-stack MCP→Go→PostgreSQL install/read/replay/revocation/audit case.
+Agent scene insertion remains Task 4; full export and browser acceptance remain
+Task 5.
 
 Files: `src/mcp/src/library-api.ts`, `server.ts`, `server.test.ts`, `audit.ts`; Go agent routes and key-scope UI/docs.
 
-- [ ] Add RED discovery/schema tests for `list_catalog_library_items`, `install_catalog_library_item` and `list_workspace_libraries`; assert bounded response, required scopes and no content/asset bytes in list.
-- [ ] Add Go agent authority and operation-audit tests for workspace-wide `library:manage`/`library:read`, current owner, policy, target, revocation and receipt replay.
-- [ ] Implement MCP forwarding to agent-only Go endpoints; run HTTP and stdio discovery plus real two-key MCP→Go→PostgreSQL install/audit tests.
-- [ ] Reconcile human and agent docs, including manifest revision and unsupported items; commit after review.
+- [x] Add RED discovery/schema tests for `list_catalog_library_items`, `install_catalog_library_item` and `list_workspace_libraries`; assert bounded response, required scopes and no content/asset bytes in list.
+- [x] Add Go agent authority and operation-audit tests for workspace-wide `library:manage`/`library:read`, current owner, policy, target, revocation and receipt replay.
+- [x] Implement MCP forwarding to agent-only Go endpoints; run HTTP and stdio discovery plus real two-key MCP→Go→PostgreSQL install/audit tests.
+- [x] Reconcile human and agent docs, including manifest revision and unsupported items; commit after review.
 
 ### 4. Agent scene insertion
 
@@ -73,7 +76,7 @@ Files: `internal/usecase/library_ucase.go`, `capability_ucase.go`, agent handler
 
 Files: `library-panel.tsx`, `library-api.ts`, catalog UI tests and real-stack browser spec; public Markdown and `llms.txt`.
 
-- [ ] Add owner catalog browse/install UI showing author, source revision and compatibility reason; editors retain insertion only. Use the existing managed panel and selected native item ID.
+- [x] Add owner catalog browse/install UI showing author, source revision and compatibility reason; editors retain insertion only. Use the existing managed panel and selected native item ID.
 - [ ] Fix dashboard insertion to acquire and pass the current scene sequence; run insertion after an existing edit and assert a concurrent edit produces an explicit conflict. Run the three spec fixtures through owner/editor/viewer, two agents, fresh reload and JSON/PNG export. Assert element/group/binding IDs and zero partial writes for image/malformed cases.
 - [ ] Run full frontend build/tests, Go/collab/MCP suites and browser case. Reconcile validation matrix, backlog, context, changelog and proof note; perform whole-branch review.
 - [ ] Push the reviewed feature branch to GitLab and GitHub. Production release remains separate under the frozen owner-tag/ops contract.

@@ -1,5 +1,14 @@
 # Excalidraw+ feature parity intake — 2026-12-04
 
+2026-12-06 integrated local catalog checkpoint: this feature branch now has
+81 MCP tools, including three bounded, scoped library catalog/list operations.
+Owners can browse/install the pinned Network elements entries from the
+Libraries panel; agents can list/install/read metadata through MCP. A two-key
+MCP→Go→PostgreSQL case and an edited-scene owner/editor browser case passed.
+Agent scene insertion, image-backed libraries, full presentation PDF/PPTX,
+wireframe-to-code, and production acceptance remain open. The historical
+checkpoints below describe earlier stages of this branch.
+
 2026-12-06 catalog checkpoint: the feature branch now bundles a hash-pinned official Network elements library with deterministic normalization for Switch, Firewall and Router, and visible rejection reasons for Edge and Load Balancer. This is adapter support, not yet workspace catalog installation or agent library control. The [catalog design](../tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md) tracks persistence, UI and multi-agent acceptance.
 
 2026-12-06 current candidate: 78 MCP tools. `reorder_elements` supplies complete native draw order for small scenes; `move_element` supplies bounded relative moves for large scenes. The latter passed a real 30,000-element MCP→Go→Node mutation and two-browser visual convergence locally. `create_scene_version` and `update_scene_version` now cover checkpoint capture and metadata edit; restore remains open. This closes more agent-control gaps but does not complete Plus parity. The current [official Plus feature page](https://plus.excalidraw.com/plus), [MCP catalog](https://plus.excalidraw.com/docs/mcp/tools) and [changelog](https://plus.excalidraw.com/changelog) still identify plausible functional equivalents to build next: composed slides with PDF/PPTX export, wireframe-to-code, sticky notes, larger Mermaid coverage, mobile presentation remote, minimap, catalog/source integrations and external agent onboarding. Each needs its own compatibility and end-to-end gate; paid service quotas, branding and compliance claims are not canvas features to reproduce. [Large-scene evidence](2026-12-06-agent-element-move.md), [metadata proof](2026-12-06-agent-version-metadata.md).

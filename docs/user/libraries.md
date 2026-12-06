@@ -20,7 +20,7 @@ uncertain insert can be retried safely with the same request ID.
 
 ## Reviewed official catalog (feature branch)
 
-The current feature branch adds an API for owners to install three reviewed
+The current feature branch adds a panel and API for owners to install three reviewed
 items from Excalidraw's public **Network elements** library: Switch, Firewall
 and Router. The catalog also lists Edge and Load Balancer, with reasons they
 cannot be installed safely. Installation saves a normal workspace library
@@ -33,5 +33,7 @@ The feature-branch **Libraries** panel now shows the five catalog entries,
 source author and revision. An owner can install a supported item there;
 editors can browse the catalog and insert installed items. Dashboard insertion
 reads the current durable scene sequence just before writing. If another edit
-lands first, retry after the explicit conflict. Agent library tools and
-production release are still in progress.
+lands first, retry after the explicit conflict. Scoped agents can list catalog
+metadata, install a reviewed item, and list workspace library metadata through
+MCP; see the [agent guide](./agents.md#pinned-library-catalog-local-candidate).
+Agent scene insertion and production release are still in progress.

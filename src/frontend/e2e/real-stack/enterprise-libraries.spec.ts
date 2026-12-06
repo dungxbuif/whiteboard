@@ -1,8 +1,47 @@
 import {randomUUID} from 'node:crypto';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {expect,test} from './fixtures';
 import {openScene} from './browser';
 
 const rectangle=(id='source-shape')=>({id,type:'rectangle',x:0,y:0,width:100,height:100,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false});
+const callLibrary=async(client:Client,name:string,args:Record<string,unknown>)=>{
+ const result=await client.callTool({name,arguments:args});
+ if(result.isError)throw new Error(JSON.stringify(result.content));
+ return JSON.parse((result.content as {text:string}[])[0].text);
+};
+
+test('two MCP keys catalog install and read preserve replay, authority and audit',async({stack})=>{
+ const workspaceId=stack.owner.workspaceId;
+ await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true WHERE workspace_id=$1',[workspaceId]);
+ const scopes=[['library:read','library:manage'],['library:read']];
+ const keys=await Promise.all(scopes.map(value=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:value})));
+ const clients=keys.map((_,i)=>new Client({name:`catalog-agent-${i}`,version:'1'}));
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const catalog=await callLibrary(clients[0],'list_catalog_library_items',{workspaceId,offset:0,limit:5});
+  expect(catalog.items).toHaveLength(5);
+  expect(JSON.stringify(catalog)).not.toContain('"elements"');
+  const router=catalog.items.find((item:{name:string})=>item.name==='Router');
+  expect(router).toMatchObject({compatible:true});
+  const input={workspaceId,catalogId:catalog.catalogId,nativeItemId:router.nativeItemId,requestId:randomUUID()};
+  const first=await callLibrary(clients[0],'install_catalog_library_item',input);
+  expect(await callLibrary(clients[0],'install_catalog_library_item',input)).toEqual(first);
+  await expect(callLibrary(clients[0],'install_catalog_library_item',{...input,nativeItemId:catalog.items.find((item:{name:string})=>item.name==='Switch').nativeItemId})).rejects.toThrow();
+  await expect(callLibrary(clients[1],'install_catalog_library_item',{...input,requestId:randomUUID()})).rejects.toThrow();
+  const listed=await callLibrary(clients[1],'list_workspace_libraries',{workspaceId,q:'Router',limit:50});
+  expect(listed.items).toEqual(expect.arrayContaining([expect.objectContaining({name:'Router'})]));
+  expect(JSON.stringify(listed)).not.toContain('"elements"');
+  const audits=(await stack.pool.query("SELECT key_id,tool,scope,outcome FROM agent_operation_audit WHERE tool IN ('list_catalog_library_items','install_catalog_library_item','list_workspace_libraries')")).rows;
+  expect(audits).toEqual(expect.arrayContaining([
+   {key_id:keys[0].id,tool:'list_catalog_library_items',scope:'library:read',outcome:'success'},
+   {key_id:keys[0].id,tool:'install_catalog_library_item',scope:'library:manage',outcome:'success'},
+   {key_id:keys[1].id,tool:'list_workspace_libraries',scope:'library:read',outcome:'success'},
+  ]));
+  await stack.json(`/workspaces/${workspaceId}/agent-keys/${keys[0].id}`,stack.owner.token,workspaceId,'DELETE');
+  await expect(callLibrary(clients[0],'install_catalog_library_item',input)).rejects.toThrow();
+ }finally{await Promise.allSettled(clients.map(client=>client.close()));}
+});
 
 test('import, insert, reload-safe receipt, version and export preserve workspace authorization',async({stack})=>{
  const scene=await stack.scene('Library target');await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true,versions_enabled=true WHERE workspace_id=$1',[stack.owner.workspaceId]);

@@ -1,5 +1,14 @@
 # MCP live scene tools
 
+The local feature candidate also exposes three scoped library tools:
+`list_catalog_library_items` (`library:read`),
+`install_catalog_library_item` (`library:manage`), and
+`list_workspace_libraries` (`library:read`). They require a workspace-wide key
+whose creator remains an owner and an enabled library policy. See the
+[workspace library guide](libraries.md) for the pinned catalog, compatibility
+reasons and exact retry rules. Agent scene insertion is still in development;
+these local tools are not a production availability claim.
+
 Local candidate `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` pages checkpoint metadata with independent `version:read` scope. The default is 20 and maximum is 50; pass `nextCursor` to continue. The key may be limited to selected scenes. Its creator must still own the workspace; current history policy and scene access apply. This tool returns no historical scene content or image URLs. `version:read` alone cannot create or restore checkpoints.
 
 Local candidate `create_scene_version({sceneRef:{workspaceId,sceneId},requestId,expectedSequence,label?,pinned?})` captures one immutable manual checkpoint under independent `version:manage`. Use a UUID `requestId`, the current decimal `expectedSequence`, optional trimmed 1–255-character `label`, and optional `pinned` (default `false`). Example: `{"sceneRef":{"workspaceId":"…","sceneId":"…"},"requestId":"<UUID>","expectedSequence":"42","label":"Before launch","pinned":true}`. It returns bounded checkpoint metadata, not the captured content or image URLs; use a separately scoped `version:read` key to inspect history. The key creator must remain owner, the key must target the scene, history must be enabled and the scene must still be editable. Exact retry returns the original checkpoint; changed input under the same request ID fails, a stale sequence returns `CONFLICT`, and capture does not advance scene content sequence. `version:manage` does not authorize restore.

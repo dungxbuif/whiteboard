@@ -58,3 +58,18 @@ through agent-only routes, with strict bounded inputs and library scope audit
 labels. [Implementation, verification and integration limits](../../verification/2026-12-06-mcp-catalog-slice.md).
 This checkpoint does not establish new Go route authority, real catalog replay,
 UI/served docs parity, scene insertion or production acceptance.
+
+### Integrated local checkpoint (2026-12-06)
+
+Go now checks current workspace-wide `library:read` or `library:manage`, owner
+membership and enabled policy for the three agent catalog routes. Migration 66
+admits their audit tool names; a successful install, revision, provenance,
+receipt and success audit share one transaction. Disposable PostgreSQL tests
+cover exact and changed replay, cross-key conflict, revocation, owner demotion,
+policy disable and forced audit rollback. Two independent MCP keys passed a
+real-stack catalog install/read/replay/revocation/audit browser fixture. The
+dashboard fetches current scene sequence before insertion; an edited-scene
+owner/editor browser fixture passed. The MCP suite passed 174/174, full Go
+suite passed, and the frontend unit suite/build passed. These are local
+feature-branch proofs. Agent scene insertion, group/binding export proof,
+negative asset fixtures, whole-branch review and production release remain.
