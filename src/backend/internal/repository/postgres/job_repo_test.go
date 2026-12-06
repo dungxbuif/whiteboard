@@ -12,9 +12,9 @@ import (
 func TestTwoWorkersClaimOnce(t *testing.T) {
 	db := accessTestDB(t, 16)
 	jobID := uuid.New()
-	mustExec(t, db, "INSERT INTO feature_jobs(id,kind,payload,available_at) VALUES (?,?, '{}'::jsonb,now())", jobID, "test")
 	repo := NewJobRepository(db)
 	now := time.Now().UTC()
+	mustExec(t, db, "INSERT INTO feature_jobs(id,kind,payload,available_at) VALUES (?,?, '{}'::jsonb,?)", jobID, "test", now.Add(-time.Minute))
 	start := make(chan struct{})
 	results := make(chan []uuid.UUID, 2)
 	errors := make(chan error, 2)

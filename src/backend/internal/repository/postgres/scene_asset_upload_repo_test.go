@@ -12,7 +12,7 @@ import (
 )
 
 func TestSceneAssetUploadAttemptPublication(t *testing.T) {
-	db := accessTestDB(t, 56)
+	db := accessTestDB(t, 58)
 	owner, _, workspace := accessFixture(t, db)
 	scene := uuid.New()
 	mustExec(t, db, "INSERT INTO scenes(id,workspace_id,title,content) VALUES (?,?,'Upload','{}')", scene, workspace)
@@ -39,14 +39,30 @@ func TestSceneAssetUploadAttemptPublication(t *testing.T) {
 	}
 	hash := strings.Repeat("a", 64)
 	verifiedAt := time.Now().UTC()
-	published, err := repo.PublishUploadAttempt(context.Background(), first, "final/"+first.ID.String(), hash, 7, 11, verifiedAt)
+	candidate := domain.SceneAssetCopyCandidate{ID: uuid.New(), AttemptID: first.ID, StorageBucket: "assets", StorageKey: "final/" + first.ID.String()}
+	if err := repo.BeginCopyCandidate(context.Background(), first, candidate); err != nil {
+		t.Fatal(err)
+	}
+	stale := candidate
+	candidate = domain.SceneAssetCopyCandidate{ID: uuid.New(), AttemptID: first.ID, StorageBucket: "assets", StorageKey: "final/" + uuid.NewString()}
+	if err := repo.BeginCopyCandidate(context.Background(), first, candidate); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.PublishUploadAttempt(context.Background(), first, stale, hash, 7, 11, verifiedAt); !errors.Is(err, domain.ErrAssetConflict) {
+		t.Fatalf("superseded copy published: %v", err)
+	}
+	published, err := repo.PublishUploadAttempt(context.Background(), first, candidate, hash, 7, 11, verifiedAt)
 	if err != nil || published.ObjectState != domain.SceneAssetReady || published.ObjectSHA256 == nil || *published.ObjectSHA256 != hash {
 		t.Fatalf("published=%+v err=%v", published, err)
 	}
-	if _, err := repo.PublishUploadAttempt(context.Background(), second, "final/"+second.ID.String(), hash, 7, 11, verifiedAt); !errors.Is(err, domain.ErrAssetConflict) {
+	if _, err := repo.PublishUploadAttempt(context.Background(), second, domain.SceneAssetCopyCandidate{ID: uuid.New(), AttemptID: second.ID, StorageBucket: "assets", StorageKey: "final/second"}, hash, 7, 11, verifiedAt); !errors.Is(err, domain.ErrAssetConflict) {
 		t.Fatalf("competing attempt replaced ready object: %v", err)
 	}
 	if err := repo.CreateUploadAttempt(context.Background(), asset, domain.SceneAssetUploadAttempt{ID: uuid.New(), WorkspaceID: workspace, SceneID: scene, AssetID: asset.ID, FileID: file, PrincipalType: string(principal.Kind), PrincipalID: principal.ID, StagingBucket: "assets", StagingKey: "staging/late", ExpectedMimeType: asset.MimeType, ExpectedByteSize: asset.ByteSize, GrantExpiresAt: time.Now().Add(time.Minute), Status: domain.SceneAssetStaging}); !errors.Is(err, domain.ErrAssetConflict) {
 		t.Fatalf("ready asset accepted another signed upload: %v", err)
+	}
+	var state string
+	if err := db.Table("scene_asset_copy_candidates").Select("state").Where("id=?", stale.ID).Scan(&state).Error; err != nil || state != domain.SceneAssetCandidateGarbage {
+		t.Fatalf("stale candidate state=%q err=%v", state, err)
 	}
 }

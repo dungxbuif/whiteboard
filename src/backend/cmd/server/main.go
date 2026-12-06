@@ -269,6 +269,7 @@ func main() {
 		}
 	}()
 	go runDuplicateMaintenance(context.Background(), agents, logger)
+	go runAssetMaintenance(context.Background(), assetUsecase, logger)
 	logger.Info("starting server", "addr", cfg.Addr)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("server stopped", "error", err)
@@ -289,6 +290,26 @@ func runDuplicateMaintenance(ctx context.Context, agents *usecase.AgentService, 
 			cancel()
 			if err != nil || result.Failed > 0 {
 				logger.Warn("agent duplicate maintenance incomplete", "scanned", result.Scanned, "cleaned", result.Cleaned, "failed", result.Failed)
+			}
+		}
+	}
+}
+
+func runAssetMaintenance(ctx context.Context, assets interface {
+	SweepAssetObjects(context.Context, int) (usecase.AssetMaintenanceResult, error)
+}, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sweepCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			result, err := assets.SweepAssetObjects(sweepCtx, 20)
+			cancel()
+			if err != nil || result.Failed > 0 {
+				logger.Warn("scene asset maintenance incomplete", "candidate_scanned", result.CandidatesScanned, "candidate_deleted", result.CandidatesDeleted, "staging_scanned", result.StagingScanned, "staging_deleted", result.StagingDeleted, "failed", result.Failed, "error", err)
 			}
 		}
 	}

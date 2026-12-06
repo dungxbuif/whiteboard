@@ -15,6 +15,7 @@ type mockSceneAssetRepo struct {
 	domain.SceneAssetRepository
 	assets         map[uuid.UUID]*domain.SceneAsset
 	attempts       map[uuid.UUID]domain.SceneAssetUploadAttempt
+	candidates     map[uuid.UUID]domain.SceneAssetCopyCandidate
 	updatedURL     string
 	updatedExpires *time.Time
 }
@@ -42,15 +43,45 @@ func (m *mockSceneAssetRepo) FindUploadAttempt(_ domain.Context, ref domain.Scen
 	return attempt, *m.assets[attempt.AssetID], nil
 }
 
-func (m *mockSceneAssetRepo) PublishUploadAttempt(_ domain.Context, attempt domain.SceneAssetUploadAttempt, finalKey, digest string, width, height int, verifiedAt time.Time) (domain.SceneAsset, error) {
+func (m *mockSceneAssetRepo) BeginCopyCandidate(_ domain.Context, attempt domain.SceneAssetUploadAttempt, candidate domain.SceneAssetCopyCandidate) error {
+	if m.candidates == nil {
+		m.candidates = map[uuid.UUID]domain.SceneAssetCopyCandidate{}
+	}
+	current := m.attempts[attempt.ID]
+	if current.ActiveCandidateID != nil {
+		old := m.candidates[*current.ActiveCandidateID]
+		old.State = domain.SceneAssetCandidateGarbage
+		m.candidates[old.ID] = old
+	}
+	candidate.State = domain.SceneAssetCandidateCopying
+	m.candidates[candidate.ID] = candidate
+	current.ActiveCandidateID = &candidate.ID
+	m.attempts[attempt.ID] = current
+	return nil
+}
+
+func (m *mockSceneAssetRepo) MarkCopyCandidateGarbage(_ domain.Context, id uuid.UUID) error {
+	candidate := m.candidates[id]
+	if candidate.State == domain.SceneAssetCandidateCopying {
+		candidate.State = domain.SceneAssetCandidateGarbage
+		m.candidates[id] = candidate
+	}
+	return nil
+}
+
+func (m *mockSceneAssetRepo) PublishUploadAttempt(_ domain.Context, attempt domain.SceneAssetUploadAttempt, candidate domain.SceneAssetCopyCandidate, digest string, width, height int, verifiedAt time.Time) (domain.SceneAsset, error) {
 	row := m.assets[attempt.AssetID]
-	if row.ObjectState == domain.SceneAssetReady {
+	current := m.attempts[attempt.ID]
+	if row.ObjectState == domain.SceneAssetReady || current.ActiveCandidateID == nil || *current.ActiveCandidateID != candidate.ID || m.candidates[candidate.ID].State != domain.SceneAssetCandidateCopying {
 		return domain.SceneAsset{}, domain.ErrAssetConflict
 	}
-	row.StorageKey, row.ObjectState, row.ObjectSHA256, row.VerifiedAt = finalKey, domain.SceneAssetReady, &digest, &verifiedAt
+	row.StorageKey, row.ObjectState, row.ObjectSHA256, row.VerifiedAt = candidate.StorageKey, domain.SceneAssetReady, &digest, &verifiedAt
 	row.Width, row.Height = &width, &height
-	attempt.Status, attempt.ObjectSHA256, attempt.VerifiedAt = domain.SceneAssetReady, &digest, &verifiedAt
-	m.attempts[attempt.ID] = attempt
+	current.Status, current.ObjectSHA256, current.VerifiedAt = domain.SceneAssetReady, &digest, &verifiedAt
+	m.attempts[attempt.ID] = current
+	copy := m.candidates[candidate.ID]
+	copy.State = domain.SceneAssetCandidatePublished
+	m.candidates[candidate.ID] = copy
 	return *row, nil
 }
 

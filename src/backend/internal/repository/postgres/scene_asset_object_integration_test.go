@@ -33,7 +33,7 @@ func TestImmutableUploadAgainstDisposableS3(t *testing.T) {
 	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "localhost" {
 		t.Fatal("refusing non-local object store")
 	}
-	db := accessTestDB(t, 56)
+	db := accessTestDB(t, 58)
 	owner, _, workspace := accessFixture(t, db)
 	scene := uuid.New()
 	mustExec(t, db, "INSERT INTO scenes(id,workspace_id,title,content) VALUES (?,?,'S3 integration','{}')", scene, workspace)
@@ -102,6 +102,10 @@ func TestImmutableUploadAgainstDisposableS3(t *testing.T) {
 		t.Fatalf("ready row=%+v err=%v", rows, err)
 	}
 	keys = append(keys, rows[0].StorageKey)
+	var candidateCount int64
+	if err := db.Table("scene_asset_copy_candidates").Where("attempt_id=? AND storage_bucket=? AND storage_key=? AND state='published'", *grant.AttemptID, bucket, rows[0].StorageKey).Count(&candidateCount).Error; err != nil || candidateCount != 1 {
+		t.Fatalf("published S3 key lacks durable candidate: count=%d err=%v", candidateCount, err)
+	}
 	changed := append([]byte(nil), data...)
 	changed[len(changed)-1] ^= 1
 	put(changed) // A still-valid staging URL cannot target the published final key.

@@ -61,6 +61,13 @@ func ensureSceneAssetCapabilityMigration(t *testing.T, db *gorm.DB) {
 		}
 		mustExec(t, db, string(migration))
 	}
+	if !db.Migrator().HasTable("scene_asset_copy_candidates") {
+		migration, err := os.ReadFile("../../../migrations/000058_scene_asset_candidate_lifecycle.up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, string(migration))
+	}
 }
 
 func (s capabilityStorage) PresignUploadConstrained(_ domain.Context, b, k, m string, n int64, deadline time.Time) (string, map[string]string, error) {

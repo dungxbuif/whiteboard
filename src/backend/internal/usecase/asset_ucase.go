@@ -173,11 +173,11 @@ func (u *assetUsecase) PresignPrincipalUpload(ctx domain.Context, p domain.Princ
 }
 
 type preparedAssetUpload struct {
-	Attempt domain.SceneAssetUploadAttempt
-	Asset domain.SceneAsset
-	FinalKey string
-	Verified verifiedRaster
-	Ready bool
+	Attempt   domain.SceneAssetUploadAttempt
+	Asset     domain.SceneAsset
+	Candidate domain.SceneAssetCopyCandidate
+	Verified  verifiedRaster
+	Ready     bool
 }
 
 type principalAssetPromoter interface {
@@ -235,33 +235,37 @@ func (u *assetUsecase) PreparePrincipalUpload(ctx domain.Context, principal doma
 	if attempt.Status != domain.SceneAssetStaging && attempt.Status != domain.SceneAssetRepair {
 		return empty, domain.ErrAssetConflict
 	}
+	candidate := domain.SceneAssetCopyCandidate{ID: uuid.New(), AttemptID: attempt.ID, StorageBucket: asset.StorageBucket,
+		StorageKey: fmt.Sprintf("workspaces/%s/scenes/%s/assets/final/%s", ref.WorkspaceID, ref.SceneID, uuid.New())}
+	if err := attempts.BeginCopyCandidate(ctx, attempt, candidate); err != nil {
+		return empty, err
+	}
+	prepared.Candidate = candidate
+	garbage := func(err error) (preparedAssetUpload, error) {
+		_ = attempts.MarkCopyCandidateGarbage(ctx, candidate.ID)
+		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
+		return empty, err
+	}
 	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	staged, err := objects.ReadExportObject(bounded, attempt.StagingBucket, attempt.StagingKey, domain.MaxAssetBytes)
 	if err != nil {
-		return empty, err
+		return garbage(err)
 	}
 	verified, err := verifyRasterUpload(staged, domain.AssetUploadRequest{FileID: attempt.FileID, MimeType: attempt.ExpectedMimeType, ByteSize: attempt.ExpectedByteSize, SHA256: attempt.ExpectedSHA256, Width: asset.Width, Height: asset.Height})
 	if err != nil {
-		return empty, err
+		return garbage(err)
 	}
-	// A fresh private key per invocation prevents concurrent retries of one
-	// attempt from copying different bytes over an already published object.
-	finalKey := fmt.Sprintf("workspaces/%s/scenes/%s/assets/final/%s", ref.WorkspaceID, ref.SceneID, uuid.New())
-	if err = objects.CopyObject(bounded, attempt.StagingBucket, attempt.StagingKey, asset.StorageBucket, finalKey); err != nil {
-		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
-		return empty, err
+	if err = objects.CopyObject(bounded, attempt.StagingBucket, attempt.StagingKey, candidate.StorageBucket, candidate.StorageKey); err != nil {
+		return garbage(err)
 	}
-	finalBytes, err := objects.ReadExportObject(bounded, asset.StorageBucket, finalKey, domain.MaxAssetBytes)
+	finalBytes, err := objects.ReadExportObject(bounded, candidate.StorageBucket, candidate.StorageKey, domain.MaxAssetBytes)
 	if err != nil {
-		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
-		return empty, err
+		return garbage(err)
 	}
 	if !bytes.Equal(staged, finalBytes) {
-		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
-		return empty, domain.ErrAssetConflict
+		return garbage(domain.ErrAssetConflict)
 	}
-	prepared.FinalKey = finalKey
 	prepared.Verified = verified
 	return prepared, nil
 }
@@ -278,7 +282,7 @@ func (u *assetUsecase) PublishPreparedUpload(ctx domain.Context, prepared prepar
 	if !ok {
 		return empty, fmt.Errorf("asset repository cannot publish immutable upload")
 	}
-	published, err := attempts.PublishUploadAttempt(ctx, prepared.Attempt, prepared.FinalKey, prepared.Verified.SHA256, prepared.Verified.Width, prepared.Verified.Height, time.Now().UTC())
+	published, err := attempts.PublishUploadAttempt(ctx, prepared.Attempt, prepared.Candidate, prepared.Verified.SHA256, prepared.Verified.Width, prepared.Verified.Height, time.Now().UTC())
 	if err != nil {
 		return empty, err
 	}
@@ -293,6 +297,9 @@ func (u *assetUsecase) MarkPreparedUploadRepair(ctx domain.Context, prepared pre
 		return
 	}
 	if attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository); ok {
+		if prepared.Candidate.ID != uuid.Nil {
+			_ = attempts.MarkCopyCandidateGarbage(ctx, prepared.Candidate.ID)
+		}
 		_ = attempts.MarkUploadAttemptRepair(ctx, prepared.Attempt.ID)
 	}
 }
@@ -327,8 +334,12 @@ func (u *assetUsecase) PresignScopedView(ctx domain.Context, ref domain.SceneRef
 		// between the row read and this signature. A cached old URL would then
 		// outlive the immutable ready identity.
 		signed, err := signer.PresignDownloadUntil(ctx, row.StorageBucket, row.StorageKey, deadline)
-		if err != nil { return nil, err }
-		if err = assetDeadlineValid(deadline); err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
+		if err = assetDeadlineValid(deadline); err != nil {
+			return nil, err
+		}
 		result[*row.FileID] = domain.AssetViewResponse{AssetID: row.ID, ViewUrl: signed, MimeType: row.MimeType, ExpiresAt: deadline}
 	}
 	if e = assetDeadlineValid(deadline); e != nil {

@@ -106,7 +106,7 @@ func (r *sceneAssetRepository) FindUploadAttempt(ctx domain.Context, ref domain.
 	return attempt, asset, err
 }
 
-func (r *sceneAssetRepository) PublishUploadAttempt(ctx domain.Context, requested domain.SceneAssetUploadAttempt, finalKey, digest string, width, height int, verifiedAt time.Time) (domain.SceneAsset, error) {
+func (r *sceneAssetRepository) PublishUploadAttempt(ctx domain.Context, requested domain.SceneAssetUploadAttempt, candidate domain.SceneAssetCopyCandidate, digest string, width, height int, verifiedAt time.Time) (domain.SceneAsset, error) {
 	var published domain.SceneAsset
 	err := accessDB(ctx, r.db).Transaction(func(tx *gorm.DB) error {
 		var attempt domain.SceneAssetUploadAttempt
@@ -121,6 +121,16 @@ func (r *sceneAssetRepository) PublishUploadAttempt(ctx domain.Context, requeste
 		}
 		if attempt.Status != domain.SceneAssetStaging && attempt.Status != domain.SceneAssetRepair {
 			return domain.ErrAssetConflict
+		}
+		if attempt.ActiveCandidateID == nil || *attempt.ActiveCandidateID != candidate.ID || attempt.StagingRetiredAt != nil {
+			return domain.ErrAssetConflict
+		}
+		var currentCandidate domain.SceneAssetCopyCandidate
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND attempt_id=? AND state=? AND storage_bucket=? AND storage_key=?", candidate.ID, attempt.ID, domain.SceneAssetCandidateCopying, candidate.StorageBucket, candidate.StorageKey).First(&currentCandidate).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domain.ErrAssetConflict
+			}
+			return err
 		}
 		if attempt.StagingKey != requested.StagingKey || attempt.ExpectedByteSize != requested.ExpectedByteSize || attempt.ExpectedMimeType != requested.ExpectedMimeType {
 			return domain.ErrAssetConflict
@@ -151,7 +161,7 @@ func (r *sceneAssetRepository) PublishUploadAttempt(ctx domain.Context, requeste
 			return domain.ErrAssetConflict
 		}
 		if err := tx.Model(&domain.SceneAsset{}).Where("id = ?", published.ID).Updates(map[string]any{
-			"storage_key": finalKey, "object_state": domain.SceneAssetReady, "object_sha256": digest,
+			"storage_key": candidate.StorageKey, "object_state": domain.SceneAssetReady, "object_sha256": digest,
 			"verified_at": verifiedAt, "sha256": digest, "width": width, "height": height,
 			"presigned_url": nil, "url_expires_at": nil,
 		}).Error; err != nil {
@@ -162,7 +172,10 @@ func (r *sceneAssetRepository) PublishUploadAttempt(ctx domain.Context, requeste
 		}).Error; err != nil {
 			return err
 		}
-		published.StorageKey = finalKey
+		if err := tx.Model(&domain.SceneAssetCopyCandidate{}).Where("id=? AND state=?", candidate.ID, domain.SceneAssetCandidateCopying).Update("state", domain.SceneAssetCandidatePublished).Error; err != nil {
+			return err
+		}
+		published.StorageKey = candidate.StorageKey
 		published.ObjectState = domain.SceneAssetReady
 		published.ObjectSHA256 = &digest
 		published.VerifiedAt = &verifiedAt

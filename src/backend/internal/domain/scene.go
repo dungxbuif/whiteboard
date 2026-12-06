@@ -129,31 +129,61 @@ const (
 )
 
 type SceneAssetUploadAttempt struct {
-	ID               uuid.UUID
-	WorkspaceID      uuid.UUID
-	SceneID          uuid.UUID
-	AssetID          uuid.UUID
-	FileID           string
-	PrincipalType    string
-	PrincipalID      string
-	StagingBucket    string
-	StagingKey       string
-	ExpectedMimeType string
-	ExpectedByteSize int64
-	ExpectedSHA256   *string
-	GrantExpiresAt   time.Time
-	Status           string
-	ObjectSHA256     *string
-	VerifiedAt       *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                uuid.UUID
+	WorkspaceID       uuid.UUID
+	SceneID           uuid.UUID
+	AssetID           uuid.UUID
+	FileID            string
+	PrincipalType     string
+	PrincipalID       string
+	StagingBucket     string
+	StagingKey        string
+	ExpectedMimeType  string
+	ExpectedByteSize  int64
+	ExpectedSHA256    *string
+	GrantExpiresAt    time.Time
+	Status            string
+	ActiveCandidateID *uuid.UUID
+	StagingRetiredAt  *time.Time
+	StagingDeletedAt  *time.Time
+	ObjectSHA256      *string
+	VerifiedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
+
+type SceneAssetCopyCandidate struct {
+	ID            uuid.UUID
+	AttemptID     uuid.UUID
+	StorageBucket string
+	StorageKey    string
+	State         string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	DeletedAt     *time.Time
+}
+
+const (
+	SceneAssetCandidateCopying   = "copying"
+	SceneAssetCandidatePublished = "published"
+	SceneAssetCandidateGarbage   = "garbage"
+	SceneAssetCandidateDeleted   = "deleted"
+)
 
 type SceneAssetUploadRepository interface {
 	CreateUploadAttempt(Context, SceneAsset, SceneAssetUploadAttempt) error
 	FindUploadAttempt(Context, SceneRef, Principal, uuid.UUID) (SceneAssetUploadAttempt, SceneAsset, error)
-	PublishUploadAttempt(Context, SceneAssetUploadAttempt, string, string, int, int, time.Time) (SceneAsset, error)
+	BeginCopyCandidate(Context, SceneAssetUploadAttempt, SceneAssetCopyCandidate) error
+	PublishUploadAttempt(Context, SceneAssetUploadAttempt, SceneAssetCopyCandidate, string, int, int, time.Time) (SceneAsset, error)
+	MarkCopyCandidateGarbage(Context, uuid.UUID) error
 	MarkUploadAttemptRepair(Context, uuid.UUID) error
+}
+
+type SceneAssetLifecycleRepository interface {
+	ClaimStaleCopyCandidates(Context, time.Duration, int) ([]SceneAssetCopyCandidate, error)
+	CompleteCopyCandidateDeletion(Context, uuid.UUID) error
+	ClaimExpiredStagingObjects(Context, time.Duration, int) ([]SceneAssetUploadAttempt, error)
+	CompleteStagingDeletion(Context, uuid.UUID) error
 }
 
 type ImmutableAssetObjectRepository interface {
