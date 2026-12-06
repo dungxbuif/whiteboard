@@ -14,6 +14,49 @@ First slice: `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` under `
 
 Next slices, retaining the same authority model: `get_scene_version` must provide bounded metadata plus a principal-bound artifact download for large content and referenced assets rather than placing 25 MiB in a 256 KiB MCP response. `diff_scene_version` needs an explicit result bound/pagination plan. `create_scene_version` and `update_scene_version` use `version:manage`, exact request IDs and revision/sequence fencing. `restore_scene_version` uses `version:restore`, exact current sequence and a pre-restore pinned recovery checkpoint; Go capability and collab writer must accept an authenticated agent principal only for this declared action and preserve agent attribution. Do not relax the user-only guard for ordinary public or guest principals. A restore may replace the entire scene and needs a separate explicit scope.
 
+## Agent restore contract — 2026-12-06
+
+The remaining restore control is one explicit `restore_scene_version` MCP tool
+with `{sceneRef,versionId,requestId,expectedSequence}`. `version:restore` is
+independent of `version:manage` and `scene:write`; the key may target selected
+scenes, its issuer must still be the workspace owner, and the scene must grant
+edit. A 409 sequence conflict requires a fresh request ID after the caller
+reads the new scene sequence. An uncertain response is retried with the exact
+same arguments. The response is the existing restore receipt, including the
+pre-restore pinned recovery checkpoint ID; no historical content bytes are
+returned in the MCP tool response.
+
+Go validates a v4 UUID version/request ID and canonical decimal sequence,
+rechecks `versionsEnabled`, key/scope/target/owner/edit under current access,
+and mints only a `version:restore` signed mutation decision. The human API and
+its user-only route stay unchanged. Node accepts an agent decision for this
+action only; inside the workspace-locked write transaction, before looking up
+an old receipt, it rechecks enabled version policy, active key with
+`version:restore`, current owner membership and scene target. It reuses the
+existing target-version/document/asset compatibility checks, pinned recovery
+checkpoint, Yjs restore, receipt, workspace events and outbox. Public and
+guest principals remain denied. Go and MCP audits identify the actual agent
+key without storing content.
+
+Rejected alternatives: granting restore through `version:manage` would expand
+existing keys into a whole-scene destructive action; routing an agent through
+the signed-in user endpoint would misattribute the mutation; reconstructing a
+scene with `add_elements` would lose the recovery and version identity contract.
+Affected modules are agent domain/key UI/repository/capability/service/handler
+and audit migration, Node grant validation and restore writer, MCP schema/tool,
+and public human/agent Markdown plus `llms.txt`. No new version-content table,
+storage service or runtime variable is needed. The separate authority scope is
+an extension of the existing native-MCP ADR; amend that decision only if the
+boundary changes during implementation.
+
+Verification: focused Go owner/target/scope/policy/revocation tests, Node
+post-grant owner/key/policy denial and receipt replay tests, MCP strict schema
+and two-key route tests, a disposable real-stack two-agent/two-browser restore
+with stale sequence, exact retry, pre-restore recovery, event attribution,
+JSON/PNG export and fresh reload. Run full Go, collab, MCP and frontend suites
+plus builds before calling the local feature candidate verified. Production
+and owner-supplied external-agent canaries remain separate.
+
 ## First-slice verification
 
 1. Feature/service tests: owner-issued `version:read` key lists only metadata in the allowed scene, follows a 50-item cursor, and is denied without scope, after revocation, for another scene/workspace, and when versions are disabled. Check no content, image URLs or duplicate entries.
