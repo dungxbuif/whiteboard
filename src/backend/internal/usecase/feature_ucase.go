@@ -59,7 +59,7 @@ var featureActionRules = map[string][]domain.FeatureAction{
 		domain.FeatureVersionRead, domain.FeatureLibraryRead,
 	},
 	"public": {domain.FeatureCommentRead, domain.FeatureCommentWrite},
-	"agent":  {domain.FeatureCommentRead, domain.FeatureCommentWrite, domain.FeatureVersionRead, domain.FeatureVersionCreate},
+	"agent":  {domain.FeatureCommentRead, domain.FeatureCommentWrite, domain.FeatureVersionRead, domain.FeatureVersionCreate, domain.FeatureVersionRestore},
 }
 
 type featureRequirement struct {
@@ -154,13 +154,15 @@ func (s *FeatureService) Require(ctx context.Context, principal domain.Principal
 			scope = domain.ScopeVersionRead
 		case domain.FeatureVersionCreate:
 			scope = domain.ScopeVersionManage
+		case domain.FeatureVersionRestore:
+			scope = domain.ScopeVersionRestore
 		default:
 			return domain.ErrAccessDenied
 		}
 		if err := checker.RequireAgentScope(ctx, principal, ref, scope); err != nil {
 			return err
 		}
-		if action == domain.FeatureVersionRead || action == domain.FeatureVersionCreate {
+		if action == domain.FeatureVersionRead || action == domain.FeatureVersionCreate || action == domain.FeatureVersionRestore {
 			var err error
 			decision, err = s.access.Resolve(ctx, principal, ref)
 			if err != nil {
@@ -173,6 +175,9 @@ func (s *FeatureService) Require(ctx context.Context, principal domain.Principal
 		if err != nil {
 			return err
 		}
+	}
+	if principal.Kind == domain.PrincipalAgent && action == domain.FeatureVersionRestore && decision.Access != domain.AccessEdit {
+		return domain.ErrAccessDenied
 	}
 	policy, err := s.repo.Policy(ctx, ref.WorkspaceID)
 	if err != nil {

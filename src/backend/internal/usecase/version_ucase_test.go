@@ -810,3 +810,33 @@ func TestAgentVersionCreateAuditRequestReuse(t *testing.T) {
 		t.Fatalf("outcome=%s failure=%s", outcome, failure)
 	}
 }
+
+func TestVersionRestoreRejectsNonAgentIdentityAndInvalidAgentInput(t *testing.T) {
+	key := uuid.New()
+	agent := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + key.String(), GrantID: key.String()}
+	userID := uuid.New()
+	input := domain.RestoreVersionInput{VersionID: uuid.New(), RequestID: uuid.New(), ExpectedSequence: "7"}
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	for _, p := range []domain.Principal{
+		{Kind: domain.PrincipalPublic, ID: "guest:test"},
+		{Kind: domain.PrincipalAgent, ID: agent.ID, GrantID: agent.GrantID, UserID: &userID},
+		{Kind: domain.PrincipalAgent, ID: "agent:" + uuid.NewString(), GrantID: agent.GrantID},
+		{Kind: domain.PrincipalAgent, ID: agent.ID, GrantID: "invalid"},
+	} {
+		remote := &versionRemoteStub{}
+		service := NewVersionService(nil, &versionFeatureStub{}, &versionCapsStub{}, remote)
+		if _, err := service.Restore(context.Background(), p, ref, input); !errors.Is(err, domain.ErrInvalidVersionInput) || remote.operation != "" {
+			t.Fatalf("invalid principal reached restore: %+v err=%v", p, err)
+		}
+	}
+	for _, bad := range []domain.RestoreVersionInput{
+		{VersionID: uuid.MustParse("11111111-1111-1111-8111-111111111111"), RequestID: input.RequestID, ExpectedSequence: "7"},
+		{VersionID: input.VersionID, RequestID: uuid.MustParse("11111111-1111-1111-8111-111111111111"), ExpectedSequence: "7"},
+		{VersionID: input.VersionID, RequestID: input.RequestID, ExpectedSequence: "01"},
+	} {
+		service := NewVersionService(nil, &versionFeatureStub{}, &versionCapsStub{}, &versionRemoteStub{})
+		if _, err := service.Restore(context.Background(), agent, ref, bad); !errors.Is(err, domain.ErrInvalidVersionInput) {
+			t.Fatalf("invalid input accepted: %+v err=%v", bad, err)
+		}
+	}
+}

@@ -794,7 +794,19 @@ func canonicalRestorePayload(ref domain.SceneRef, input domain.RestoreVersionInp
 }
 
 func (s *VersionService) Restore(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, input domain.RestoreVersionInput) (domain.RestoreVersionResult, error) {
-	if principal.Kind != domain.PrincipalUser || principal.UserID == nil || input.VersionID == uuid.Nil || input.RequestID == uuid.Nil || !validSequence(input.ExpectedSequence) || s.features == nil || s.caps == nil {
+	validPrincipal := principal.Kind == domain.PrincipalUser && principal.UserID != nil
+	if principal.Kind == domain.PrincipalAgent {
+		id, err := uuid.Parse(principal.GrantID)
+		validPrincipal = err == nil && id != uuid.Nil && principal.UserID == nil && principal.ID == "agent:"+id.String()
+		if input.VersionID.Version() != 4 || input.RequestID.Version() != 4 {
+			return domain.RestoreVersionResult{}, domain.ErrInvalidVersionInput
+		}
+		// Live key authority is checked below; the signed decision has a bounded lifetime.
+		if principal.CredentialExpiresAt.IsZero() {
+			principal.CredentialExpiresAt = time.Now().Add(domain.MutationLifetime)
+		}
+	}
+	if !validPrincipal || input.VersionID == uuid.Nil || input.RequestID == uuid.Nil || !validSequence(input.ExpectedSequence) || s.features == nil || s.caps == nil {
 		return domain.RestoreVersionResult{}, domain.ErrInvalidVersionInput
 	}
 	if err := s.features.Require(ctx, principal, ref, domain.FeatureVersionRestore); err != nil {

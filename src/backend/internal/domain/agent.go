@@ -38,6 +38,7 @@ const (
 	ScopeScenePermissionsManage  = "scene:permissions:manage"
 	ScopeVersionRead             = "version:read"
 	ScopeVersionManage           = "version:manage"
+	ScopeVersionRestore          = "version:restore"
 )
 
 type AgentTargets struct {

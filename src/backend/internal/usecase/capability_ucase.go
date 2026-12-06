@@ -119,6 +119,11 @@ func (s *CapabilityService) AuthorizeCommand(ctx domain.Context, p domain.Princi
 					return domain.ErrInvalidCapability
 				}
 				scope = domain.ScopeVersionManage
+			case domain.ActionVersionRestore:
+				if !validSequence(m.ExpectedSequence) {
+					return domain.ErrInvalidCapability
+				}
+				scope = domain.ScopeVersionRestore
 			case domain.ActionSceneRead, domain.ActionSceneExport, domain.ActionSceneUpdate, domain.ActionSceneCommand:
 			default:
 				return domain.ErrAccessDenied

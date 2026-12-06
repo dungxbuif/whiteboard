@@ -207,7 +207,7 @@ func (r *AccessRepository) AgentSceneState(ctx domain.Context, p domain.Principa
 		role = state.Override
 	}
 	edit := role == domain.WorkspaceRoleOwner || role == domain.WorkspaceRoleEditor
-	if (slices.Contains(k.Scopes, domain.ScopeSceneWrite) || slices.Contains(k.Scopes, domain.ScopeLibraryInsert) || slices.Contains(k.Scopes, domain.ScopeVersionManage) && role == domain.WorkspaceRoleOwner) && edit {
+	if (slices.Contains(k.Scopes, domain.ScopeSceneWrite) || slices.Contains(k.Scopes, domain.ScopeLibraryInsert) || slices.Contains(k.Scopes, domain.ScopeVersionManage) && role == domain.WorkspaceRoleOwner || slices.Contains(k.Scopes, domain.ScopeVersionRestore) && state.Role == domain.WorkspaceRoleOwner) && edit {
 		return domain.AccessDecision{Access: domain.AccessEdit, ACLVersion: state.ACLVersion}, nil
 	}
 	if slices.Contains(k.Scopes, domain.ScopeVersionRead) && (edit || role == domain.WorkspaceRoleViewer) {
@@ -247,6 +247,19 @@ func (r *AccessRepository) RequireAgentScope(ctx domain.Context, p domain.Princi
 	}
 	if (scope == domain.ScopeVersionRead || scope == domain.ScopeVersionManage) && role != domain.WorkspaceRoleOwner {
 		return domain.ErrAccessDenied
+	}
+	if scope == domain.ScopeVersionRestore {
+		if state.Role != domain.WorkspaceRoleOwner {
+			return domain.ErrAccessDenied
+		}
+		var policy struct{ VersionsEnabled bool }
+		q := accessDB(ctx, r.db).Raw("SELECT versions_enabled FROM workspace_feature_policies WHERE workspace_id=?", ref.WorkspaceID).Scan(&policy)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected != 1 || !policy.VersionsEnabled {
+			return domain.ErrFeatureDisabled
+		}
 	}
 	if scope == domain.ScopeLibraryInsert {
 		if role != domain.WorkspaceRoleOwner {

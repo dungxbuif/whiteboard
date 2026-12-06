@@ -97,3 +97,34 @@ func (h *AgentHandler) UpdateSceneVersion(w http.ResponseWriter, r *http.Request
 	}
 	writeJSONResponse(w, http.StatusOK, version)
 }
+
+type agentRestoreVersionRequest struct {
+	RequestID        string `json:"requestId" validate:"required,uuid4"`
+	ExpectedSequence string `json:"expectedSequence" validate:"required"`
+}
+
+func (h *AgentHandler) RestoreSceneVersion(w http.ResponseWriter, r *http.Request) {
+	ref, err := agentRef(r)
+	versionID := chi.URLParam(r, "versionId")
+	validate := validator.New()
+	if err != nil || ref.SceneID == uuid.Nil || len(r.URL.Query()) != 0 || validate.Var(versionID, "required,uuid4") != nil {
+		agentError(w, r, domain.ErrAgentInput)
+		return
+	}
+	var body agentRestoreVersionRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, versionRequestMaxBytes))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || validate.Struct(body) != nil || !validHTTPSequence(body.ExpectedSequence) {
+		agentError(w, r, domain.ErrInvalidVersionInput)
+		return
+	}
+	id, _ := uuid.Parse(versionID)
+	requestID, _ := uuid.Parse(body.RequestID)
+	result, err := h.agents.RestoreSceneVersion(r.Context(), agentPrincipal(r), ref, domain.RestoreVersionInput{VersionID: id, RequestID: requestID, ExpectedSequence: body.ExpectedSequence})
+	if err != nil {
+		agentError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSONResponse(w, http.StatusOK, result)
+}

@@ -194,3 +194,30 @@ func TestFeatureActionPolicyMatrix(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentVersionRestoreRequiresIndependentScopeEditAndPolicy(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	p := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + uuid.NewString()}
+	for _, tc := range []struct {
+		name, scope string
+		access      string
+		enabled     bool
+		want        error
+	}{
+		{"restore", "version:restore", domain.AccessEdit, true, nil},
+		{"manage is independent", "version:manage", domain.AccessEdit, true, domain.ErrAccessDenied},
+		{"write is independent", "scene:write", domain.AccessEdit, true, domain.ErrAccessDenied},
+		{"view is insufficient", "version:restore", domain.AccessView, true, domain.ErrAccessDenied},
+		{"disabled", "version:restore", domain.AccessEdit, false, domain.ErrFeatureDisabled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := domain.DefaultWorkspaceFeaturePolicy(ref.WorkspaceID)
+			policy.VersionsEnabled = tc.enabled
+			access := scopedFeatureAccessStub{featureAccessStub: featureAccessStub{decision: domain.AccessDecision{Access: tc.access}}, allowedScope: tc.scope}
+			err := NewFeatureService(featureRepositoryStub{policy: policy}, access).Require(context.Background(), p, ref, domain.FeatureVersionRestore)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err=%v want=%v", err, tc.want)
+			}
+		})
+	}
+}
