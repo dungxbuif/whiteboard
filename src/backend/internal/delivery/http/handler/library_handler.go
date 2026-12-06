@@ -33,6 +33,10 @@ func NewLibraryHandler(libraries domain.LibraryUsecase, access libraryHandlerAcc
 func (h *LibraryHandler) Register(router chi.Router, auth func(http.Handler) http.Handler) {
 	router.Group(func(r chi.Router) {
 		r.Use(auth)
+		if catalog, ok := h.libraries.(domain.CatalogUsecase); ok {
+			r.Get("/workspaces/{id}/library-catalog", h.catalogList(catalog))
+			r.Post("/workspaces/{id}/library-catalog/install", h.catalogInstall(catalog))
+		}
 		r.Get("/workspaces/{id}/libraries", h.List)
 		r.Post("/workspaces/{id}/libraries/import", h.Import)
 		r.Put("/workspaces/{id}/libraries/{libraryId}", h.Publish)
@@ -60,6 +64,10 @@ func writeLibraryError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &remote):
 		code, status, message = remote.Code, remote.Status, "Library collaboration operation failed"
 	case errors.Is(err, domain.ErrInvalidLibrary):
+	case errors.Is(err, domain.ErrLibraryNameConflict):
+		code, message, status = "LIBRARY_NAME_CONFLICT", "A library with this name already exists", http.StatusConflict
+	case errors.Is(err, domain.ErrRequestIDReused):
+		code, message, status = "REQUEST_ID_REUSED", "Request ID was used for a different install", http.StatusConflict
 	case errors.Is(err, domain.ErrRevisionConflict):
 		code, message, status = "REVISION_CONFLICT", "Library changed; reload and retry", http.StatusConflict
 	case errors.Is(err, domain.ErrFeatureDisabled):

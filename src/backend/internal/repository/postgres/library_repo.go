@@ -55,7 +55,7 @@ func libraryItem(row libraryItemRow) domain.LibraryItem {
 	return domain.LibraryItem{ID: row.ID, WorkspaceID: row.WorkspaceID, OwnerID: row.OwnerID, Name: row.Name, CurrentRevision: row.CurrentRevision, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 func libraryRevision(row libraryRevisionRow) domain.LibraryRevision {
-	return domain.LibraryRevision{LibraryItemID: row.LibraryItemID, WorkspaceID: row.WorkspaceID, Revision: row.Revision, Content: append([]byte(nil), row.Content...), ContentHash: row.ContentHash, ByteSize: row.ByteSize, CreatedAt: row.CreatedAt}
+	return domain.LibraryRevision{LibraryItemID: row.LibraryItemID, WorkspaceID: row.WorkspaceID, Revision: row.Revision, Content: append([]byte(nil), row.ContentBytes...), ContentHash: row.ContentHash, ByteSize: row.ByteSize, CreatedAt: row.CreatedAt}
 }
 
 func (r *LibraryRepository) CreateRevision(ctx domain.Context, item domain.LibraryItem, revision domain.LibraryRevision, pins []domain.LibraryAssetPin) (domain.LibraryItem, domain.LibraryRevision, error) {
