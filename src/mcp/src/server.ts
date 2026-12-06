@@ -22,6 +22,7 @@ import {collectionTools,callCollectionTool} from './collection-tools.js';
 import {formatTools,callFormatTool,formatResources,readFormatResource,formatResourcePrefix} from './format-guides.js';
 import {shareTools,callShareTool} from './share-tools.js';
 import {libraryTools,callLibraryTool} from './library-tools.js';
+import {imageUploadTools,callImageUploadTool} from './image-upload-api.js';
 import { auditToolEnvelopes } from './transport-audit.js';
 
 const page = { cursor: z.uuid().optional(), limit: z.number().int().min(1).max(50).default(50) };
@@ -117,7 +118,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
   const server = new Server({ name: 'whiteboard', version: '0.1.0' }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await client.authenticate();
-    return { tools: [...tools,...sceneTools,...diagramTools,...generatedTools,...exportTools,...versionTools,...versionAssetTools,...layoutTools,...commentTools,...collectionTools,...formatTools,...shareTools,...libraryTools] };
+    return { tools: [...tools,...sceneTools,...diagramTools,...generatedTools,...exportTools,...versionTools,...versionAssetTools,...layoutTools,...commentTools,...collectionTools,...formatTools,...shareTools,...libraryTools,...imageUploadTools] };
   });
   server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...generatedResources,...elementResources(),...formatResources()]};});
   server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith('whiteboard://generated/')?readGeneratedResource(request.params.uri):request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):request.params.uri.startsWith(formatResourcePrefix)?readFormatResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
@@ -322,7 +323,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             break;
           }
           default: {
-            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callGeneratedTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callVersionTool(name,args,api,versions,publicURL)??await callVersionAssetTool(name,args,api,versionAssets,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??await callShareTool(name,args,api)??await callLibraryTool(name,args,api)??callFormatTool(name,args);
+            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callGeneratedTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callVersionTool(name,args,api,versions,publicURL)??await callVersionAssetTool(name,args,api,versionAssets,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??await callShareTool(name,args,api)??await callLibraryTool(name,args,api)??await callImageUploadTool(name,args,api)??callFormatTool(name,args);
             if(!extra)throw new AccessError(400,'UNKNOWN_TOOL');
             result=extra;
           }
