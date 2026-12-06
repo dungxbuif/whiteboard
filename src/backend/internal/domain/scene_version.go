@@ -59,6 +59,15 @@ type SceneDiff struct {
 	ChangedAppStateFields []string `json:"changedAppStateFields"`
 }
 
+// VersionAssetBytes contains only verified checkpoint bytes and their public
+// identity. Storage locations and credentials never leave the server.
+type VersionAssetBytes struct {
+	Bytes       []byte
+	MimeType    string
+	SHA256      string
+	VersionHash string
+}
+
 type RestoreVersionInput struct {
 	VersionID        uuid.UUID `json:"versionId"`
 	RequestID        uuid.UUID `json:"requestId"`

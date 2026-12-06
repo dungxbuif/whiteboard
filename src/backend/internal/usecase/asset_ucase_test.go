@@ -185,15 +185,12 @@ func TestAssetUsecase_PresignView_CacheMissAndHit(t *testing.T) {
 	if resp.ViewUrl != expectedUrl {
 		t.Errorf("expected url %s, got %s", expectedUrl, resp.ViewUrl)
 	}
-	if assetRepo.updatedURL != expectedUrl {
-		t.Errorf("expected repo to update URL to %s, got %s", expectedUrl, assetRepo.updatedURL)
+	if assetRepo.updatedURL != "" || asset.PresignedURL != nil {
+		t.Fatal("download URL must not be cached across object promotion")
 	}
 
-	// Now that it's cached, test Cache Hit
-	// mockSceneAssetRepo UpdatePresignedURL sets PresignedURL and URLExpiresAt directly
-	if asset.PresignedURL == nil || *asset.PresignedURL != expectedUrl {
-		t.Fatalf("asset PresignedURL not set correctly")
-	}
+	// A second view signs the observed key again rather than replaying a
+	// potentially stale cached URL after promotion.
 
 	res2, err := uc.PresignView(context.Background(), workspaceID, sceneID, []string{fileID})
 	if err != nil {

@@ -44,7 +44,20 @@ export async function uploadBlob(
     }
     attempt.uploaded = true;
   }
-  const receipt = await finalize({ fileId: item.id, assetId: grant.assetId, attemptId: grant.attemptId });
+  let receipt: UploadReceipt;
+  try {
+    receipt = await finalize({ fileId: item.id, assetId: grant.assetId, attemptId: grant.attemptId });
+  } catch (error) {
+    const response = (error as { response?: { status?: number; data?: { code?: string } } })?.response;
+    if (response?.status !== 409 || response.data?.code !== 'ASSET_CONFLICT') throw error;
+    // Another attempt may already have promoted these exact bytes. Recheck
+    // under current authority instead of retrying a terminal losing attempt.
+    delete retry.attempt;
+    const winner = (await capability([{ fileId: item.id, mimeType: item.mimeType, byteSize: item.blob.size, sha256 }])).urls[item.id];
+    check();
+    if (winner?.ready === true && winner.assetId === grant.assetId) return { id: item.id, assetId: winner.assetId, mimeType: item.mimeType, created: item.created };
+    throw error;
+  }
   check();
   if (receipt.assetId !== grant.assetId || receipt.sha256 !== sha256) throw new Error('Asset finalize receipt mismatch; bytes retained for retry');
   return { id: item.id, assetId: receipt.assetId, mimeType: contentType, created: item.created };

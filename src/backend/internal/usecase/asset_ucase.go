@@ -323,24 +323,13 @@ func (u *assetUsecase) PresignScopedView(ctx domain.Context, ref domain.SceneRef
 		if row.FileID == nil || row.SceneID == nil || *row.SceneID != ref.SceneID || row.WorkspaceID != ref.WorkspaceID || row.DeletedAt != nil || row.ObjectState != domain.SceneAssetReady && row.ObjectState != domain.SceneAssetLegacy && row.ObjectState != "" {
 			continue
 		}
-		expires := deadline
-		var signed string
-		if row.PresignedURL != nil && row.URLExpiresAt != nil && row.URLExpiresAt.After(time.Now().Add(time.Second)) && !row.URLExpiresAt.After(deadline) {
-			signed = *row.PresignedURL
-			expires = *row.URLExpiresAt
-		} else {
-			signed, e = signer.PresignDownloadUntil(ctx, row.StorageBucket, row.StorageKey, deadline)
-			if e != nil {
-				return nil, e
-			}
-			if e = assetDeadlineValid(deadline); e != nil {
-				return nil, e
-			}
-			if e = u.assetRepo.UpdatePresignedURL(ctx, row.ID, signed, expires); e != nil {
-				return nil, e
-			}
-		}
-		result[*row.FileID] = domain.AssetViewResponse{AssetID: row.ID, ViewUrl: signed, MimeType: row.MimeType, ExpiresAt: expires}
+		// Never cache a URL by asset ID: promotion can replace a legacy key
+		// between the row read and this signature. A cached old URL would then
+		// outlive the immutable ready identity.
+		signed, err := signer.PresignDownloadUntil(ctx, row.StorageBucket, row.StorageKey, deadline)
+		if err != nil { return nil, err }
+		if err = assetDeadlineValid(deadline); err != nil { return nil, err }
+		result[*row.FileID] = domain.AssetViewResponse{AssetID: row.ID, ViewUrl: signed, MimeType: row.MimeType, ExpiresAt: deadline}
 	}
 	if e = assetDeadlineValid(deadline); e != nil {
 		return nil, e

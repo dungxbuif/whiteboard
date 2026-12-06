@@ -200,6 +200,7 @@ func main() {
 	versions := usecase.NewVersionService(postgresrepo.NewVersionRepository(db), features, capabilities, collabRemote)
 	versions.SetDuplicateAgentRooms(rooms)
 	versions.SetAssetViewer(assetUsecase)
+	versions.SetVersionAssetReader(s3Repo.(domain.ExportObjectReader))
 	versions.SetEventService(events)
 	versionHandler := handler.NewVersionHandler(versions, accessService)
 	notifications := usecase.NewNotificationService(postgresrepo.NewNotificationRepository(db), features, accessService)

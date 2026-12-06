@@ -19,17 +19,18 @@ import (
 const versionResponseBytes = 32 * 1024
 
 type VersionService struct {
-	repo       domain.SceneVersionRepository
-	features   domain.FeatureService
-	caps       domain.CapabilityService
-	remote     domain.AgentCollabRepository
-	assets     domain.ScopedAssetViewer
-	events     versionEventService
-	scenes     domain.SceneRepository
-	folders    domain.FolderRepository
-	stager     domain.SceneAssetCopyStager
-	access     domain.AccessService
-	agentRooms duplicateAgentRoomIssuer
+	repo         domain.SceneVersionRepository
+	features     domain.FeatureService
+	caps         domain.CapabilityService
+	remote       domain.AgentCollabRepository
+	assets       domain.ScopedAssetViewer
+	assetObjects domain.ExportObjectReader
+	events       versionEventService
+	scenes       domain.SceneRepository
+	folders      domain.FolderRepository
+	stager       domain.SceneAssetCopyStager
+	access       domain.AccessService
+	agentRooms   duplicateAgentRoomIssuer
 }
 
 type duplicateAgentRoomIssuer interface {
@@ -38,7 +39,10 @@ type duplicateAgentRoomIssuer interface {
 }
 
 func (s *VersionService) SetAssetViewer(assets domain.ScopedAssetViewer) { s.assets = assets }
-func (s *VersionService) SetEventService(events versionEventService)     { s.events = events }
+func (s *VersionService) SetVersionAssetReader(objects domain.ExportObjectReader) {
+	s.assetObjects = objects
+}
+func (s *VersionService) SetEventService(events versionEventService) { s.events = events }
 func (s *VersionService) SetDuplicateDependencies(scenes domain.SceneRepository, folders domain.FolderRepository, stager domain.SceneAssetCopyStager, access domain.AccessService) {
 	s.scenes, s.folders, s.stager, s.access = scenes, folders, stager, access
 }
@@ -493,6 +497,57 @@ func (s *VersionService) CheckRaw(ctx domain.Context, principal domain.Principal
 	}
 	version, err := s.repo.Version(ctx, ref, id)
 	return version.Hash, err
+}
+
+// GetAssetRaw resolves one exact checkpoint pin. Rechecking authority and row
+// identity after the bounded object read prevents a stale grant or concurrent
+// checkpoint/asset change from releasing bytes.
+func (s *VersionService) GetAssetRaw(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, versionID uuid.UUID, fileID string) (domain.VersionAssetBytes, error) {
+	var empty domain.VersionAssetBytes
+	if versionID == uuid.Nil || fileID == "" || len(fileID) > 128 || s.repo == nil || s.assetObjects == nil {
+		return empty, domain.ErrInvalidVersionInput
+	}
+	if _, err := s.CheckRaw(ctx, principal, ref, versionID); err != nil {
+		return empty, err
+	}
+	pins, ok := s.repo.(interface {
+		PinnedAsset(domain.Context, domain.SceneRef, uuid.UUID, string) (domain.SceneAsset, string, error)
+	})
+	if !ok {
+		return empty, domain.ErrInaccessible
+	}
+	asset, versionHash, err := pins.PinnedAsset(ctx, ref, versionID, fileID)
+	if err != nil {
+		return empty, err
+	}
+	if asset.ObjectState != domain.SceneAssetReady || asset.ObjectSHA256 == nil || asset.VerifiedAt == nil || asset.ByteSize < 1 || asset.ByteSize > domain.MaxAssetBytes {
+		return empty, domain.ErrInaccessible
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	data, err := s.assetObjects.ReadExportObject(readCtx, asset.StorageBucket, asset.StorageKey, domain.MaxAssetBytes)
+	if err != nil {
+		return empty, err
+	}
+	verified, err := verifyRasterUpload(data, domain.AssetUploadRequest{MimeType: asset.MimeType, ByteSize: asset.ByteSize, SHA256: asset.ObjectSHA256, Width: asset.Width, Height: asset.Height})
+	if err != nil || verified.SHA256 != *asset.ObjectSHA256 {
+		return empty, domain.ErrInaccessible
+	}
+	currentHash, err := s.CheckRaw(ctx, principal, ref, versionID)
+	if err != nil {
+		return empty, err
+	}
+	if currentHash != versionHash {
+		return empty, domain.ErrInaccessible
+	}
+	current, pinHash, err := pins.PinnedAsset(ctx, ref, versionID, fileID)
+	if err != nil {
+		return empty, err
+	}
+	if pinHash != versionHash || current.ID != asset.ID || current.ObjectState != domain.SceneAssetReady || current.StorageBucket != asset.StorageBucket || current.StorageKey != asset.StorageKey || current.ObjectSHA256 == nil || *current.ObjectSHA256 != *asset.ObjectSHA256 {
+		return empty, domain.ErrInaccessible
+	}
+	return domain.VersionAssetBytes{Bytes: data, MimeType: asset.MimeType, SHA256: verified.SHA256, VersionHash: versionHash}, nil
 }
 
 func (s *VersionService) Get(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, id uuid.UUID) (domain.SceneVersion, error) {

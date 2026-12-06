@@ -61,6 +61,18 @@ it('ready reuse is requested with the digest and skips PUT and finalize', async 
   expect(put).not.toHaveBeenCalled(); expect(finalize).not.toHaveBeenCalled();
 });
 
+it('recovers a losing concurrent finalize through digest-bound ready reuse', async () => {
+  const retry = {};
+  const presign = vi.fn().mockResolvedValueOnce({ urls: { file: grant } }).mockResolvedValue({ urls: { file: { assetId: 'stored', ready: true } } });
+  const finalize = vi.fn().mockRejectedValue({ response: { status: 409, data: { code: 'ASSET_CONFLICT' } } });
+  const put = vi.fn(async () => new Response());
+  expect(await uploadBlob(item(), presign, finalize, put, () => true, retry)).toEqual(reference);
+  expect(presign).toHaveBeenCalledTimes(2);
+  expect(presign.mock.calls[1]).toEqual(presign.mock.calls[0]);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(finalize).toHaveBeenCalledTimes(1);
+});
+
 it.each(['assetId', 'sha256'])('rejects a finalize receipt with mismatched %s', async field => {
   await expect(uploadBlob(item(), capability(), async () => ({ ...receipt, [field]: 'wrong' }), async () => new Response())).rejects.toThrow(/receipt/i);
 });

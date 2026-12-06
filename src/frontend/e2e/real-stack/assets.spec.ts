@@ -188,3 +188,57 @@ test('two MCP agents reuse a granted image asset across two browser reloads', as
       [scene.id, 'agent-image-missing-file'])).rows[0].count).toBe(0);
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close()), ...freshContexts.map(context => context.close())]); }
 });
+
+test('two MCP agents retrieve exact checkpoint image bytes through principal-bound artifacts', async ({ browser, stack }) => {
+  const scene = await stack.scene('Historical image MCP');
+  await stack.pool.query('UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=$1', [stack.owner.workspaceId]);
+  const context = await browser.newContext();
+  const clients = [new Client({ name: 'historical-image-one', version: '1' }), new Client({ name: 'historical-image-two', version: '1' })];
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys`, stack.owner.token, stack.owner.workspaceId, 'POST', {
+    scopes: ['version:read'], sceneIds: [scene.id],
+  })));
+  try {
+    const page = await context.newPage(); await openScene(page, stack, scene);
+    const box = await page.locator('canvas').first().boundingBox(); await page.mouse.click(box!.x + 300, box!.y + 200);
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 34; canvas.height = 21;
+      canvas.getContext('2d')!.fillRect(0, 0, 34, 21);
+      const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'));
+      const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'historical.png', { type: 'image/png' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }));
+    });
+    await expect.poll(async () => (await elements(page)).filter((item: any) => item.type === 'image' && !item.isDeleted).length).toBe(1);
+    await expect(page.getByRole('status')).toHaveText('Saved', { timeout: 20_000 });
+    const row = (await stack.pool.query("SELECT file_id,object_state FROM scene_assets WHERE scene_id=$1 AND asset_kind='excalidraw_file'", [scene.id])).rows[0];
+    expect(row.object_state).toBe('ready');
+    const sequence = (await stack.pool.query('SELECT sequence::text FROM collab_documents WHERE scene_id=$1', [scene.id])).rows[0].sequence;
+    const version = await stack.json(`/scenes/${scene.id}/versions`, stack.owner.token, stack.owner.workspaceId, 'POST', {
+      requestId: randomUUID(), expectedSequence: sequence, label: 'Image checkpoint', pinned: true,
+    });
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const call = async (index: number) => {
+      const result = await clients[index].callTool({ name: 'get_scene_version_asset', arguments: {
+        sceneRef: { workspaceId: stack.owner.workspaceId, sceneId: scene.id }, versionId: version.id, fileId: row.file_id,
+      } });
+      if (result.isError) throw new Error((result.content as { text: string }[])[0].text);
+      return { ...JSON.parse((result.content as { text: string }[])[0].text), callId: result._meta?.agentCallId };
+    };
+    const first = await call(0), second = await call(1);
+    expect(first.id).not.toBe(second.id);
+    for (const [index, grant] of [first, second].entries()) {
+      const response = await fetch(grant.url, { headers: { authorization: `Bearer ${keys[index].key}` } });
+      expect(response.status).toBe(200);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      expect(bytes.length).toBe(grant.byteLength);
+      expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      expect(bytes.readUInt32BE(16)).toBe(34); expect(bytes.readUInt32BE(20)).toBe(21);
+    }
+    expect((await fetch(first.url, { headers: { authorization: `Bearer ${keys[1].key}` } })).status).toBe(404);
+    const audit = (await stack.pool.query("SELECT key_id::text,scope,outcome FROM agent_operation_audit WHERE tool='get_scene_version_asset' AND scene_id=$1", [scene.id])).rows;
+    expect(audit.filter((item: any) => item.outcome === 'success').length).toBeGreaterThanOrEqual(4);
+    await stack.json(`/workspaces/${stack.owner.workspaceId}/agent-keys/${keys[0].id}`, stack.owner.token, stack.owner.workspaceId, 'DELETE');
+    expect((await fetch(first.url, { headers: { authorization: `Bearer ${keys[0].key}` } })).status).toBe(401);
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), context.close()]); }
+});

@@ -1701,6 +1701,16 @@ func (c *agentImageObjectCopier) Delete(_ domain.Context, bucket, key string) er
 	delete(c.objects, bucket+"/"+key)
 	return nil
 }
+func (c *agentImageObjectCopier) ReadExportObject(_ domain.Context, bucket, key string, limit int64) ([]byte, error) {
+	data, ok := c.objects[bucket+"/"+key]
+	if !ok {
+		return nil, errors.New("object missing")
+	}
+	if int64(len(data)) > limit {
+		return nil, domain.ErrAgentProjection
+	}
+	return append([]byte(nil), data...), nil
+}
 
 type agentBlockingDuplicateStager struct {
 	entered chan struct{}
@@ -1863,6 +1873,16 @@ func TestAgentDuplicateSceneConcurrentSameRequest(t *testing.T) {
 func TestAgentDuplicateSceneCopiesImageBytesAndReferences(t *testing.T) {
 	r, s, a, owner, ref := agentFixture(t)
 	ctx := context.Background()
+	versionMigration, err := os.ReadFile("../../../migrations/000018_scene_versions.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(versionMigration))
+	immutableMigration, err := os.ReadFile("../../../migrations/000056_immutable_scene_assets.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(immutableMigration))
 	mustExec(t, r.db, `CREATE TABLE library_asset_stages (
 		workspace_id uuid NOT NULL, target_scene_id uuid NOT NULL, request_id uuid NOT NULL,
 		source_asset_id uuid NOT NULL, source_file_id text NOT NULL, target_asset_id uuid NOT NULL UNIQUE,
@@ -1874,9 +1894,9 @@ func TestAgentDuplicateSceneCopiesImageBytesAndReferences(t *testing.T) {
 	image := `{"id":"image","type":"image","x":0,"y":0,"width":100,"height":100,"angle":0,"strokeColor":"#111111","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":1,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"roundness":null,"seed":1,"version":1,"versionNonce":1,"index":null,"isDeleted":false,"boundElements":null,"updated":1,"link":null,"locked":false,"fileId":"file","status":"saved","scale":[1,1],"crop":null}`
 	content := `{"elements":[` + image + `],"appState":{},"files":{"file":{"id":"file","mimeType":"image/png","created":1,"assetId":"` + assetID.String() + `"}}}`
 	mustExec(t, r.db, `UPDATE scenes SET content=?::jsonb WHERE id=?`, content, ref.SceneID)
+	imageBytes := libraryPNG()
 	mustExec(t, r.db, `INSERT INTO scene_assets(id,workspace_id,scene_id,uploaded_by,uploaded_principal_id,uploaded_principal_type,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size)
-		VALUES(?,?,?,?,?,'user','excalidraw_file','file','bucket','source.png','image/png',7)`, assetID, ref.WorkspaceID, ref.SceneID, owner, owner.String())
-	imageBytes := []byte("pngdata")
+		VALUES(?,?,?,?,?,'user','excalidraw_file','file','bucket','source.png','image/png',?)`, assetID, ref.WorkspaceID, ref.SceneID, owner, owner.String(), len(imageBytes))
 	objects := &agentImageObjectCopier{objects: map[string][]byte{"bucket/source.png": imageBytes}}
 	caps, err := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
 	if err != nil {

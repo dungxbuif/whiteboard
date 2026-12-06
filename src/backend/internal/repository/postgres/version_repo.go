@@ -78,7 +78,7 @@ func (r *VersionRepository) PinnedAsset(ctx domain.Context, ref domain.SceneRef,
 	result := accessDB(ctx, r.db).Raw(`
 		SELECT a.id,a.workspace_id,a.scene_id,a.asset_kind,a.file_id,
 		       a.storage_bucket,a.storage_key,a.mime_type,a.byte_size,a.sha256,
-		       a.width,a.height,v.content_hash
+		       a.width,a.height,a.object_state,a.object_sha256,a.verified_at,v.content_hash
 		FROM scene_versions v
 		JOIN version_assets p ON p.version_id=v.id AND p.workspace_id=v.workspace_id AND p.scene_id=v.scene_id
 		JOIN scene_assets a ON a.id=p.asset_id AND a.workspace_id=p.workspace_id AND a.scene_id=p.scene_id

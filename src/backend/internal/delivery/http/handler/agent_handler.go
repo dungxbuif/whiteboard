@@ -926,6 +926,29 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, http.StatusOK, map[string]string{"hash": hash})
 	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}/assets/{fileId}", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		versionID, parseErr := uuid.Parse(chi.URLParam(r, "versionId"))
+		fileID := chi.URLParam(r, "fileId")
+		if err != nil || ref.SceneID == uuid.Nil || parseErr != nil || versionID == uuid.Nil || fileID == "" || len(fileID) > 128 || len(r.URL.Query()) != 0 {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		asset, err := h.agents.GetSceneVersionAsset(r.Context(), agentPrincipal(r), ref, versionID, fileID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", asset.MimeType)
+		w.Header().Set("Content-Length", strconv.Itoa(len(asset.Bytes)))
+		w.Header().Set("X-Asset-SHA256", asset.SHA256)
+		w.Header().Set("X-Version-Hash", asset.VersionHash)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(asset.Bytes)
+	})
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/export-projection", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {
