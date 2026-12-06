@@ -21,6 +21,14 @@ describe('agent settings',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Create key'}));
   await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['workspace:read','version:manage'],sceneIds:['scene-1']}));
  });
+ it('offers destructive checkpoint restore only as its own scene-targeted scope',async()=>{
+  render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
+  fireEvent.click(screen.getByLabelText('Read scenes'));
+  fireEvent.click(screen.getByLabelText('Scene one'));
+  fireEvent.click(screen.getByLabelText('Restore scene checkpoints'));
+  fireEvent.click(screen.getByRole('button',{name:'Create key'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['workspace:read','version:restore'],sceneIds:['scene-1']}));
+ });
  it('issues invitation authority only for a workspace-wide key',async()=>{
   render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
   fireEvent.click(screen.getByLabelText('Manage invitations'));

@@ -469,6 +469,8 @@ history. Responses use decimal-string sequences and metadata revisions.
 | GET | `/api/v1/scenes/{id}/versions/{versionId}/diff?againstSequence={sequence}` | `version:read`; stable element/app-state semantic diff at one exact sequence |
 | POST | `/api/v1/scenes/{id}/versions/{versionId}/restore` | `version:restore`; `{requestId,expectedSequence}`; receipt plus `preRestoreVersionId` |
 
+The local agent route `POST /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}/restore` accepts only an agent key with independent, scene-targeted `version:restore`, current owner/edit authority and enabled version history. Its strict JSON body is `{requestId,expectedSequence}` with a UUID v4 and canonical decimal string; response is `{requestId,sequence,stateVector,preRestoreVersionId}`. Exact replay returns the same receipt after live authority checks, stale sequence returns `CONFLICT`, and a changed payload under one request ID returns `REQUEST_ID_REUSED`. MCP exposes the same operation as `restore_scene_version({sceneRef,versionId,requestId,expectedSequence})`. This is a feature-branch contract, not a production route claim.
+
 Go checks F1 policy and current scene authority, signs the canonical create
 payload, then calls private Node `POST /internal/scenes/{sceneId}/versions`.
 Node verifies the binding under the writer transaction and atomically stores

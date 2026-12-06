@@ -47,6 +47,42 @@ it('rejects a restore request ID already used by a checkpoint without partial wr
  expect((await f.pool.query('SELECT count(*) FROM scene_versions')).rows[0].count).toBe('1');
 });
 
+it('agent restore creates one recovery checkpoint and rechecks current authority before replay',async()=>{
+ const f=await setup();
+ await f.pool.query("ALTER TABLE scene_versions DROP CONSTRAINT scene_versions_creator_kind_check");
+ await f.pool.query("ALTER TABLE scene_versions ADD CONSTRAINT scene_versions_creator_kind_check CHECK (creator_kind IN ('user','system','agent'))");
+ await f.pool.query('CREATE TABLE agent_keys(id uuid PRIMARY KEY,workspace_id uuid NOT NULL,owner_id uuid NOT NULL,scopes jsonb NOT NULL,scene_ids jsonb NOT NULL,revoked_at timestamptz)');
+ const keyId=randomUUID();
+ await f.pool.query("INSERT INTO agent_keys(id,workspace_id,owner_id,scopes,scene_ids) VALUES($1,$2,$3,'[\"version:restore\"]'::jsonb,$4::jsonb)",[keyId,f.ref.workspaceId,f.principal.principalId,JSON.stringify([f.ref.sceneId])]);
+ const create:CaptureVersionInput={requestId:randomUUID(),expectedSequence:f.state.sequence,pinned:false};
+ const version=await f.store.captureVersion(f.ref,await token(f,'version:create',create.requestId,create.expectedSequence,canonicalVersionPayload(create)),create);
+ const input:RestoreVersionInput={versionId:version.id,requestId:randomUUID(),expectedSequence:f.state.sequence};
+ const signAgent=async()=>{
+  const now=Math.floor(Date.now()/1000),aclVersion=(await f.pool.query('SELECT acl_version::text FROM workspaces WHERE id=$1',[f.ref.workspaceId])).rows[0].acl_version;
+  return signed({iss:'whiteboard-api',aud:'whiteboard-mutation',purpose:'mutation-decision',iat:now,exp:now+15,jti:randomUUID(),sub:`agent:${keyId}`,...f.ref,principalId:`agent:${keyId}`,principalType:'agent',grantId:keyId,access:'edit',aclVersion,action:'version:restore',requestId:input.requestId,payloadHash:hash(canonicalRestorePayload(f.ref,input)),expectedSequence:input.expectedSequence},grantSecret);
+ };
+ const grant=await signAgent();
+ const first=await f.store.restoreVersion(f.ref,grant,input);
+ expect(first.sequence).toBe('1');
+ expect(await f.store.restoreVersion(f.ref,grant,input)).toEqual(first);
+ expect((await f.pool.query('SELECT creator_kind,creator_id,pinned FROM scene_versions WHERE id=$1',[first.preRestoreVersionId])).rows[0]).toMatchObject({creator_kind:'agent',creator_id:`agent:${keyId}`,pinned:true});
+ expect((await f.pool.query("SELECT count(*)::int AS n FROM workspace_events WHERE actor_kind='agent' AND actor_id=$1 AND kind='version.restored'",[`agent:${keyId}`])).rows[0].n).toBe(1);
+ await f.pool.query('UPDATE workspace_feature_policies SET versions_enabled=false WHERE workspace_id=$1',[f.ref.workspaceId]);
+ await expect(f.store.restoreVersion(f.ref,grant,input)).rejects.toMatchObject({code:'FEATURE_DISABLED'});
+ await f.pool.query('UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=$1',[f.ref.workspaceId]);
+ await f.pool.query("UPDATE workspace_members SET role='editor' WHERE workspace_id=$1",[f.ref.workspaceId]);
+ await expect(f.store.restoreVersion(f.ref,await signAgent(),input)).rejects.toMatchObject({code:'FORBIDDEN'});
+ await f.pool.query("UPDATE workspace_members SET role='owner' WHERE workspace_id=$1",[f.ref.workspaceId]);
+  await f.pool.query("UPDATE agent_keys SET scopes='[\"version:manage\"]'::jsonb WHERE id=$1",[keyId]);
+  await expect(f.store.restoreVersion(f.ref,await signAgent(),input)).rejects.toMatchObject({code:'FORBIDDEN'});
+  await f.pool.query("UPDATE agent_keys SET scopes='[\"version:restore\"]'::jsonb,scene_ids=$2::jsonb WHERE id=$1",[keyId,JSON.stringify([randomUUID()])]);
+  await expect(f.store.restoreVersion(f.ref,await signAgent(),input)).rejects.toMatchObject({code:'FORBIDDEN'});
+  await f.pool.query('UPDATE agent_keys SET scene_ids=$2::jsonb WHERE id=$1',[keyId,JSON.stringify([f.ref.sceneId])]);
+ await f.pool.query('UPDATE agent_keys SET revoked_at=now() WHERE id=$1',[keyId]);
+ await expect(f.store.restoreVersion(f.ref,await signAgent(),input)).rejects.toMatchObject({code:'FORBIDDEN'});
+ expect((await f.pool.query("SELECT count(*)::int AS n FROM collab_receipts WHERE scene_id=$1 AND action='version:restore'",[f.ref.sceneId])).rows[0].n).toBe(1);
+});
+
 it('restores a valid version whose trusted delta exceeds one socket frame',async()=>{
  const f=await setup(),versionId=randomUUID();
  const label={...rectangle('large-label'),type:'text',fontSize:20,fontFamily:1,text:'x'.repeat(1024*1024+64),originalText:'',textAlign:'left',verticalAlign:'top',containerId:null,autoResize:true,lineHeight:1.25};

@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Agent checkpoint restore candidate (2026-12-06): `restore_scene_version` uses independent scene-targeted `version:restore`, exact scene sequence and durable request replay. The writer pins the pre-restore scene and attributes the new receipt and events to the agent. Migration `000068` guards audit rollback. Go, collab, MCP, UI and two-agent/two-browser real-stack checks pass locally; external owner-agent and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-restore.md).
+
 - Integrated library catalog candidate (2026-12-06): owners can browse and install three reviewed Network elements from the Libraries panel; editors can insert them into an edited scene. Four scoped MCP tools cover catalog/metadata/install and agent scene insertion under independent `library:read`, `library:manage` and `library:insert`. Real-stack two-key catalog and agent collaboration receipt/replay/revocation cases passed locally. Migration `000067` adds insertion audit with guarded rollback. Router JSON binding, PNG export, fresh editor reload, two-agent conflict and human/agent overlap passed. Dashboard uncertain retries keep the original request ID and sequence; a real browser response-loss test confirmed one durable insertion. Image-backed catalog acceptance and production release remain open. [Design](../work/tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md).
 
 - Catalog MCP adapter candidate (2026-12-06): `list_catalog_library_items`,

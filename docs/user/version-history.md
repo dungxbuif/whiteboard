@@ -2,6 +2,15 @@
 
 An owner can give an agent the independent `version:read` scope to list checkpoint metadata, download immutable checkpoint JSON and fetch an image from an exact verified `ready` pin through MCP. A separate `version:manage` scope permits `create_scene_version` to capture one manual checkpoint at an exact durable sequence and `update_scene_version` to relabel or pin it at an exact metadata revision; it does not imply history read or restore. To compare a checkpoint with the current durable scene, grant **both** `version:read` and `scene:read`, then call `diff_scene_version` with the current sequence and follow its bounded pages. A scene-targeted key acts only on its selected scenes; workspace history policy and current access still apply. These tools are local release candidates and are not yet production features.
 
+To let an agent restore, issue a separate `version:restore` key for the selected
+scene. The agent calls `restore_scene_version` with a checkpoint ID, UUID request
+ID and the current decimal scene sequence. It receives a durable receipt and
+the ID of a pinned **Before restore** recovery checkpoint. Repeat the exact
+request if the response is uncertain; after a sequence conflict, inspect the
+current scene and make a deliberate new request. The key must still belong to a
+current owner, target the scene and have enabled history. This tool is a local
+candidate awaiting production release. See [agent setup](agents.md).
+
 Version history saves a durable scene copy at one exact collaboration sequence.
 Editors can create named checkpoints and pin important entries. Viewers can
 inspect history when member history is enabled. Public-link guests cannot.

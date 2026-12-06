@@ -23,6 +23,15 @@ metadata revision. Responses contain metadata only; `version:read` must be
 granted separately to inspect the checkpoint. These tools do not grant restore
 authority. See [MCP guide](mcp.md).
 
+The local `restore_scene_version` MCP candidate uses a separate `version:restore`
+scope. A current workspace owner can issue a key for selected scenes, then an
+agent can restore a checkpoint at the exact current decimal sequence with a UUID
+request ID. The result contains the new durable sequence and the ID of a pinned
+checkpoint of the scene immediately before restore. Exact retries return the
+same result. Read the scene with a separately granted `scene:read` scope before
+choosing a new sequence after a conflict. A key without restore scope cannot
+replace scene content. This candidate has not been promoted to production.
+
 List uses `?cursor={versionId}&limit=50` and returns `{items,nextCursor?}`. Get
 `/{versionId}` returns canonical content and an `assets` map containing freshly
 authorized image view URLs only when each URL's asset ID and MIME match the

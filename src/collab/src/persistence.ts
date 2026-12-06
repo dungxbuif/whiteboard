@@ -214,10 +214,16 @@ export class Persistence extends EventEmitter {
   if(!revision(input.expectedSequence)||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.versionId))throw new CollabError('INVALID_UPDATE','Invalid restore input',400);
   const payload=canonicalRestorePayload(ref,input),payloadHash=hash(payload);
   const decision=await this.authority.verifyDecision(grant,{...ref,action:'version:restore',requestId:input.requestId,payloadHash,expectedSequence:input.expectedSequence});
-  if(decision.access!=='edit'||decision.principalType!=='user')throw new CollabError('FORBIDDEN');
+  if(decision.access!=='edit'||!['user','agent'].includes(decision.principalType))throw new CollabError('FORBIDDEN');
   let accepted:Uint8Array|undefined;
   const result=await this.transaction(ref,decision,async client=>{
    if(!await this.versionsEnabled(client,ref))throw new CollabError('FEATURE_DISABLED','Version history is disabled',403);
+   if(decision.principalType==='agent'){
+    const key=await client.query(`SELECT k.id FROM agent_keys k JOIN workspace_members m ON m.workspace_id=k.workspace_id AND m.user_id=k.owner_id
+      WHERE k.id=$1::uuid AND k.workspace_id=$2::uuid AND k.revoked_at IS NULL AND k.scopes @> '["version:restore"]'::jsonb
+      AND (k.scene_ids='[]'::jsonb OR k.scene_ids ? $3) AND m.role='owner' FOR SHARE OF k,m`,[decision.grantId,ref.workspaceId,ref.sceneId]);
+    if(key.rowCount!==1)throw new CollabError('FORBIDDEN');
+   }
    const previous=(await client.query('SELECT * FROM collab_receipts WHERE scene_id=$1 AND request_id=$2',[ref.sceneId,input.requestId])).rows[0];
    if(previous){
     if(previous.principal_type!==decision.principalType||previous.principal_id!==decision.principalId||previous.payload_hash!==payloadHash||previous.action!=='version:restore')throw new CollabError('REQUEST_ID_REUSED','Request ID already binds another mutation',409);

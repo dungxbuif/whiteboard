@@ -18,6 +18,7 @@ const scopeOptions = [
   ['scene:read', 'Read scenes'],
   ['version:read', 'Read scene version history'],
   ['version:manage', 'Create scene checkpoints'],
+  ['version:restore', 'Restore scene checkpoints'],
   ['scene:create', 'Create scenes'],
   ['scene:write', 'Edit scene elements'],
   ['scene:move', 'Move scenes'],
