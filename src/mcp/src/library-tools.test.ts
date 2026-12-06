@@ -5,6 +5,7 @@ import {callLibraryTool} from './library-tools.js';
 
 const workspaceId='11111111-1111-4111-8111-111111111111';
 const requestId='33333333-3333-4333-8333-333333333333';
+const insertion={workspaceId,sceneId:'22222222-2222-4222-8222-222222222222',requestId,libraryItemId:'44444444-4444-4444-8444-444444444444',nativeItemId:'Router / &',revision:1,expectedSequence:'9007199254740993'};
 const basePath=`/api/v1/agent/workspaces/${workspaceId}/library-catalog`;
 const servers:Server[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(server=>new Promise<void>(resolve=>{server.closeAllConnections();server.close(()=>resolve());})));});
@@ -23,6 +24,33 @@ async function fixture(){
 }
 
 describe('library tools exact HTTP contract',()=>{
+ it('inserts by reference and preserves UUID and exact sequence on identical retry',async()=>{
+  const {api,seen}=await fixture();
+  await callLibraryTool('insert_workspace_library_item',insertion,api);
+  await callLibraryTool('insert_workspace_library_item',insertion,api);
+  const {workspaceId:_,sceneId:__,...body}=insertion;
+  const expected={method:'POST',path:`/api/v1/agent/workspaces/${workspaceId}/scenes/${insertion.sceneId}/library-insertions`,body:JSON.stringify(body),contentType:'application/json'};
+  expect(seen).toEqual([expected,expected]);
+ });
+ it.each(['0','9223372036854775807'])('preserves boundary sequence %s',async(expectedSequence)=>{
+  const {api,seen}=await fixture();
+  await callLibraryTool('insert_workspace_library_item',{...insertion,expectedSequence},api);
+  expect(seen).toHaveLength(1);
+  expect(JSON.parse(seen[0].body)).toMatchObject({requestId,expectedSequence});
+ });
+ it.each([
+  {workspaceId:'../escape'},{sceneId:'bad'},{libraryItemId:'bad'},{requestId:'bad'},
+  {nativeItemId:''},{nativeItemId:'x'.repeat(129)},{nativeItemId:'Router\n'},{nativeItemId:undefined},
+  {revision:0},{revision:-1},{revision:1.5},{revision:Number.MAX_SAFE_INTEGER+1},{revision:'1'},
+  {expectedSequence:'01'},{expectedSequence:'-1'},{expectedSequence:' 1'},{expectedSequence:1},
+  {expectedSequence:'9223372036854775808'},{expectedSequence:'9'.repeat(1000)},
+  {expectedSequence:undefined},{requestId:undefined},{content:{elements:[]}},{url:'https://example.com'},
+  {elements:[]},{placement:{x:1,y:2}},{sceneRef:{workspaceId,sceneId:insertion.sceneId}},
+ ])('rejects invalid insertion fields before HTTP: %j',async(extra)=>{
+  const {api,seen}=await fixture();
+  await expect(callLibraryTool('insert_workspace_library_item',{...insertion,...extra},api)).rejects.toThrow();
+  expect(seen).toEqual([]);
+ });
  it('forwards exact paths, query encoding and install body without workspace in body',async()=>{
   const {api,seen}=await fixture();
   await callLibraryTool('list_catalog_library_items',{workspaceId,offset:3,limit:2},api);

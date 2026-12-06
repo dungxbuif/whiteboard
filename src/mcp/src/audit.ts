@@ -9,6 +9,7 @@ import { AccessError } from './auth.js';
 import type { GoClient } from './go-client.js';
 
 const scopes: Record<string, string> = {
+  insert_workspace_library_item:'library:insert',
   list_catalog_library_items:'library:read',install_catalog_library_item:'library:manage',list_workspace_libraries:'library:read',
   rename_workspace:'workspace:settings:manage',update_workspace_policy:'workspace:settings:manage',
   list_scene_overrides:'scene:permissions:manage',set_scene_override:'scene:permissions:manage',
