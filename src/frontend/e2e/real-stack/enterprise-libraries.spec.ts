@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from './fixtures';
+import {openScene} from './browser';
 
 const rectangle=(id='source-shape')=>({id,type:'rectangle',x:0,y:0,width:100,height:100,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false});
 
@@ -14,4 +15,26 @@ test('import, insert, reload-safe receipt, version and export preserve workspace
  const exported=await stack.json(`/workspaces/${stack.owner.workspaceId}/libraries/${imported.item.id}/revisions/1/export`,stack.owner.token,stack.owner.workspaceId);expect(exported).toEqual(content);
  expect((await stack.request(`/workspaces/${stack.owner.workspaceId}/libraries`,stack.outsider.token,stack.owner.workspaceId)).status).toBeGreaterThanOrEqual(403);
  await stack.pool.query('DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',[stack.owner.workspaceId,stack.editor.id]);expect((await stack.request(`/workspaces/${stack.owner.workspaceId}/scenes/${scene.id}/library-insertions`,stack.editor.token,stack.owner.workspaceId,'POST',{...insertion,requestId:randomUUID(),expectedSequence:first.sequence})).status).toBeGreaterThanOrEqual(403);
+});
+
+test('owner alone sees workspace library Import in dashboard and canvas while editor can insert',async({browser,stack})=>{
+ const scene=await stack.scene('Library roles');
+ await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true WHERE workspace_id=$1',[stack.owner.workspaceId]);
+ const content={type:'excalidrawlib',version:2,source:'https://whiteboard.example/libraries/export',libraryItems:[{id:'native-item',status:'published',created:1,name:'Flow',elements:[rectangle()],files:{}}]};
+ await stack.json(`/workspaces/${stack.owner.workspaceId}/libraries/import`,stack.owner.token,stack.owner.workspaceId,'POST',{requestId:randomUUID(),name:'Flow',content});
+ const ownerContext=await browser.newContext(),editorContext=await browser.newContext();
+ try{
+  const owner=await ownerContext.newPage(),editor=await editorContext.newPage();
+  await Promise.all([openScene(owner,stack,scene),openScene(editor,stack,scene,stack.editor)]);
+  await Promise.all([owner.getByRole('button',{name:'Open libraries'}).click(),editor.getByRole('button',{name:'Open libraries'}).click()]);
+  await expect(owner.getByRole('dialog',{name:'Workspace libraries'}).getByTitle('Import native library')).toBeVisible();
+  await expect(editor.getByRole('dialog',{name:'Workspace libraries'}).getByTitle('Import native library')).toHaveCount(0);
+  await expect(editor.getByRole('dialog',{name:'Workspace libraries'}).getByRole('button',{name:'Insert Flow'})).toBeVisible();
+  await editor.getByRole('dialog',{name:'Workspace libraries'}).getByRole('button',{name:'Insert Flow'}).click();
+  await expect.poll(async()=>String((await stack.pool.query('SELECT sequence FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0]?.sequence)).toBe('1');
+  await Promise.all([owner.goto(`${stack.baseURL}/w/${stack.owner.workspaceId}/libraries`),editor.goto(`${stack.baseURL}/w/${stack.owner.workspaceId}/libraries`)]);
+  await expect(owner.getByTitle('Import native library')).toBeVisible();
+  await expect(editor.getByTitle('Import native library')).toHaveCount(0);
+  await expect(editor.getByRole('button',{name:'Insert Flow'})).toBeVisible();
+ }finally{await Promise.all([ownerContext.close(),editorContext.close()]);}
 });

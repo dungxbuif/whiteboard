@@ -10,6 +10,8 @@ updated: 2026-11-19
 
 ## Current Focus
 
+- **Workspace library role correction (2026-12-06):** Canvas and dashboard now show Import only to owners; an editor can still insert a shared item. Real browser owner/editor contexts and backend 403 proof pass locally, with scene sequence advancing on editor insertion. [Proof](work/verification/2026-12-06-library-import-role.md). Protected production canary remains.
+
 - **Frame screenshot MCP candidate (2026-12-06):** `feature/wb-app-wide-mcp` has 69 tools, adding `screenshot_frame` with exact native-frame SVG/PNG crop, `scene:export`, scoped assets and a principal-bound artifact. Local nested/empty-frame renderer, service and two-key MCP→Go→PostgreSQL integration pass; image-heavy, two-browser, external-agent and protected production acceptance remain. [Proof](work/verification/2026-12-06-frame-screenshot.md).
 
 - **App-wide MCP and CLI layout diagnostics (2026-12-05):** `feature/wb-app-wide-mcp` now includes audited folder listing, scene move and a pinned Excalidraw CLI `check_layout` candidate; a real-stack multi-agent regression covers folder moves. Go and MCP tests pass locally. Images/nested frames, production image startup, owner-supplied external agent and remaining dashboard controls stay open. [Evidence](work/verification/2026-12-05-layout-check-integration.md).

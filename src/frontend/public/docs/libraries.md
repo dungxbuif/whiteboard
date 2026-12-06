@@ -16,4 +16,7 @@
 
 Library reads never grant scene access. Insertion requires current target edit
 access and remaps all element, group, file, frame, container and binding IDs.
+The UI shows Import only to workspace owners; editors may browse, export and
+insert existing items into scenes they can edit. Agent keys have no library
+tools in the current MCP catalog.
 Personal browser libraries are not uploaded automatically.

@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Workspace library Import role correction (2026-12-06): only owners see Import in the canvas and dashboard. Editors retain browsing, exporting and insertion. Local two-role browser/API checks pass; production acceptance remains. [Proof](../work/verification/2026-12-06-library-import-role.md).
+
 - Frame screenshot MCP candidate (2026-12-06): `screenshot_frame` exports one live native frame as exact-size SVG or PNG under `scene:export`, with a five-minute principal-bound download and captured revision. Local renderer/service and focused MCP→Go→PostgreSQL checks pass. Nested/image-heavy, two-browser and production acceptance remain. [Proof](../work/verification/2026-12-06-frame-screenshot.md).
 
 - Native chart/table MCP candidate (2026-12-06): `create_chart` draws nine editable chart forms and `create_table` draws native bound cells. Both use one scoped durable command, preserve source/fingerprints through Yjs, and refuse to overwrite a manually edited mark without explicit override. Go audit migration `000046` and authenticated JSON schema resources accompany the tools. Local diagram-kit 120/120 and MCP→Go→collab three-key tests pass; browser visual/export, capacity and production acceptance remain. [Design](../work/tickets/WB-PLUS-CHART-TABLE/DETAIL_DESIGN.md).
