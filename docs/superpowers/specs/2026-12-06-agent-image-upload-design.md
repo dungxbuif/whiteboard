@@ -3,7 +3,7 @@
 ## Intent
 
 An owner-issued, scene-targeted `scene:write` agent key can add a new raster
-image to Whiteboard, then refer to its verified asset in the existing native
+image to Whiteboard, then refer to its verified asset through an extended native
 `add_elements` command. This closes the image-ingestion half of app-wide MCP G02
 without changing the durable scene writer or granting an agent a user session.
 The owner has delegated design and execution of Whiteboard agent controls.
@@ -40,9 +40,14 @@ The owner has delegated design and execution of Whiteboard agent controls.
   byte/dimension/MIME/hash verification and ready publication. Repeating a
   successful finalize under current authority converges. A revoked or changed
   key cannot finalize, including after bytes were PUT.
-- `add_elements` then adds a complete native `image` element and file reference
-  using the returned asset ID, a new request ID and exact scene sequence. This
-  separate scene mutation retains ordinary collab receipt and two-browser sync.
+- `add_elements` gains optional `files: Record<fileId,AssetReference>` (at most
+  10 entries, with each map key equal to `reference.id`) alongside complete
+  native `elements`. The same signed command registers each new file reference
+  and adds its native `image` element atomically, using the returned asset ID,
+  a new request ID and exact scene sequence. The writer refuses an existing
+  file ID, unrelated file entry, unready/wrong-scene asset, wrong MIME or
+  mismatched ID. Existing calls without `files` retain their behavior. This
+  scene mutation retains ordinary collab receipt and two-browser sync.
   An uploaded asset alone never appears on the canvas. No arbitrary remote URL
   fetch, MIME conversion, SVG parsing or whole-scene import is included.
 

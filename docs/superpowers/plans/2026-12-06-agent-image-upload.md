@@ -4,7 +4,7 @@
 
 **Goal:** Let a scoped agent publish a verified raster image and add it as a native scene element.
 
-**Architecture:** Reuse the Go immutable asset capability, staging and finalization services with an agent principal; expose two agent-only Go routes and two strict MCP tools. The existing `add_elements` remains the only scene writer. The agent client PUTs bytes to a short-lived constrained URL.
+**Architecture:** Reuse the Go immutable asset capability, staging and finalization services with an agent principal; expose two agent-only Go routes and two strict MCP tools. Extend `add_elements` so one signed scene mutation registers verified file references alongside native image elements. The agent client PUTs bytes to a short-lived constrained URL.
 
 **Tech Stack:** Go, PostgreSQL, S3-compatible object store, TypeScript MCP SDK, Playwright, Vitest.
 
@@ -39,14 +39,25 @@
 
 ### Task 2: MCP client contract
 
-**Files:** new `src/mcp/src/image-upload-api.ts`, `src/mcp/src/server.ts`, `src/mcp/src/audit.ts`, focused MCP tests.
+**Files:** new `src/mcp/src/image-upload-api.ts`, `src/mcp/src/server.ts`, `src/mcp/src/audit.ts`, `src/mcp/src/scene-tools.ts`, focused MCP tests.
 
-**Interfaces:** `request_image_upload` and `finalize_image_upload` with exact spec fields; call Task 1 paths, validate bounded responses, expose no storage key. Tool discovery count rises by two.
+**Interfaces:** `request_image_upload` and `finalize_image_upload` with exact spec fields; call Task 1 paths, validate bounded responses, expose no storage key. `add_elements` accepts optional `files` map and carries it on `op:'add'`; tool discovery count rises by two.
 
 - [ ] Write failing schema, routing, bounded response, discovery and journal tests.
 - [ ] Run focused tests and confirm red.
 - [ ] Implement strict tools and call handlers.
 - [ ] Run MCP build/full suite; commit this task.
+
+### Task 2a: Atomic native image reference writer
+
+**Files:** `src/packages/collab-contracts/src/index.ts`, `src/collab/src/commands.ts`, `src/collab/src/commands.test.ts` or the existing integration tests.
+
+**Interfaces:** `ElementCommand` add variant accepts optional `files: Record<string,AssetReference>` with up to 10 entries. `commandUpdate` registers the files before new image elements in the same Yjs transaction. Existing persistence ready-asset verification remains authoritative.
+
+- [ ] Write failing writer/integration tests for native image plus file registration, unknown/unready/wrong-scene asset, wrong MIME, existing file ID and unused file entry; assert atomic rejection and exact replay.
+- [ ] Run focused tests and confirm red.
+- [ ] Add strict command validation and atomic file map write; preserve calls without files.
+- [ ] Run collab build/full suite; commit this task.
 
 ### Task 3: Real-stack multi-agent acceptance and docs
 
