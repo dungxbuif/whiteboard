@@ -41,7 +41,7 @@ func (c *AgentClient) Call(ctx domain.Context, operation string, ref domain.Scen
 		return nil, e
 	}
 	requestContext := ctx
-	if operation != "commands" {
+	if operation != "commands" && operation != "versions" {
 		var cancel context.CancelFunc
 		requestContext, cancel = context.WithTimeout(ctx, readRequestTimeout)
 		defer cancel()

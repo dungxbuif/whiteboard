@@ -34,6 +34,7 @@ const (
 	ScopeSceneShare              = "scene:share"
 	ScopeScenePermissionsManage  = "scene:permissions:manage"
 	ScopeVersionRead             = "version:read"
+	ScopeVersionManage           = "version:manage"
 )
 
 type AgentTargets struct {

@@ -14,6 +14,7 @@ const scopeOptions = [
   ['folder:manage', 'Manage folders'],
   ['scene:read', 'Read scenes'],
   ['version:read', 'Read scene version history'],
+  ['version:manage', 'Create scene checkpoints'],
   ['scene:create', 'Create scenes'],
   ['scene:write', 'Edit scene elements'],
   ['scene:move', 'Move scenes'],

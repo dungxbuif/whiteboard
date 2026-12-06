@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var agentAuditTools = []string{"rename_workspace", "update_workspace_policy", "list_scene_overrides", "set_scene_override", "list_invites", "create_email_invite", "revoke_invite", "set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_scene_versions", "get_scene_version", "get_scene_version_asset", "diff_scene_version", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "set_canvas_settings", "reorder_elements", "move_element", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
+var agentAuditTools = []string{"rename_workspace", "update_workspace_policy", "list_scene_overrides", "set_scene_override", "list_invites", "create_email_invite", "revoke_invite", "set_member_role", "remove_member", "list_workspace_members", "list_share_links", "create_share_link", "revoke_share_link", "list_workspaces", "get_workspace", "get_workspace_policy", "list_collections", "get_collection", "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes", "duplicate_scene", "list_folders", "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder", "list_scenes", "search_scenes", "search_scene_content", "list_trashed_scenes", "get_scene", "create_scene", "move_scene", "rename_scene", "set_scene_star", "trash_scene", "restore_scene", "list_scene_versions", "get_scene_version", "get_scene_version_asset", "diff_scene_version", "create_scene_version", "list_comment_threads", "get_comment_thread", "create_comment_thread", "reply_comment_thread", "edit_comment_message", "delete_comment_message", "set_comment_thread_resolved", "generate_diagram", "add_elements", "patch_elements", "delete_elements", "create_chart", "create_table", "reorder_presentation", "set_canvas_settings", "reorder_elements", "move_element", "get_scene_activity", "list_diagram_types", "get_diagram_template", "validate_diagram", "compile_mermaid", "export_scene", "check_layout"}
 
 func agentAuditOutcome(err error) (string, string) {
 	var remote *domain.AgentCollabError
@@ -18,7 +18,7 @@ func agentAuditOutcome(err error) (string, string) {
 		return "success", ""
 	case errors.As(err, &remote):
 		switch remote.Code {
-		case "INVALID_INPUT", "INVALID_UPDATE", "PROJECTION_TOO_LARGE", "CONFLICT", "GENERATED_CONTENT_MODIFIED":
+		case "INVALID_INPUT", "INVALID_UPDATE", "PROJECTION_TOO_LARGE", "CONFLICT", "REQUEST_ID_REUSED", "GENERATED_CONTENT_MODIFIED":
 			return "invalid", remote.Code
 		case "FORBIDDEN", "UNAUTHENTICATED", "STALE_AUTHORITY", "FEATURE_DISABLED":
 			return "denied", remote.Code
@@ -424,6 +424,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeSceneRead
 	case "list_scene_versions", "get_scene_version", "get_scene_version_asset", "diff_scene_version":
 		return domain.ScopeVersionRead
+	case "create_scene_version":
+		return domain.ScopeVersionManage
 	case "create_scene":
 		return domain.ScopeSceneCreate
 	case "duplicate_scene":
@@ -441,4 +443,23 @@ func agentAuditScope(tool string) string {
 	default:
 		return ""
 	}
+}
+
+func (s *AgentService) CreateSceneVersion(ctx domain.Context, p domain.Principal, ref domain.SceneRef, input domain.CreateVersionInput) (domain.SceneVersion, error) {
+	var empty domain.SceneVersion
+	result, err := s.RunAuditedRemoteOperation(ctx, p, "create_scene_version", ref, func(ctx domain.Context) (any, error) {
+		if s.duplicate == nil {
+			return empty, &domain.AgentCollabError{Status: 503, Code: "UNAVAILABLE"}
+		}
+		version, err := s.duplicate.Create(ctx, p, ref, input)
+		if err != nil {
+			return empty, err
+		}
+		version.Content, version.Assets = nil, nil
+		return version, nil
+	})
+	if err != nil {
+		return empty, err
+	}
+	return result.(domain.SceneVersion), nil
 }

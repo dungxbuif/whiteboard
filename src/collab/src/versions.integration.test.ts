@@ -40,6 +40,14 @@ async function grant(f: Awaited<ReturnType<typeof setup>>, input: CaptureVersion
   }, grantSecret);
 }
 
+async function agentGrant(f: Awaited<ReturnType<typeof setup>>, input: CaptureVersionInput, keyId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const aclVersion = (await f.pool.query('SELECT acl_version::text AS value FROM workspaces WHERE id=$1', [f.ref.workspaceId])).rows[0].value;
+  return signed({iss:'whiteboard-api',aud:'whiteboard-mutation',purpose:'mutation-decision',iat:now,exp:now+15,jti:randomUUID(),sub:`agent:${keyId}`,
+    ...f.ref,principalId:`agent:${keyId}`,principalType:'agent',grantId:keyId,access:'edit',aclVersion,action:'version:create',
+    requestId:input.requestId,payloadHash:hash(canonicalVersionPayload(input)),expectedSequence:input.expectedSequence},grantSecret);
+}
+
 function input(sequence: string, overrides: Partial<CaptureVersionInput> = {}): CaptureVersionInput {
   return { requestId: randomUUID(), expectedSequence: sequence, pinned: false, ...overrides };
 }
@@ -75,6 +83,25 @@ it('checkpointRetryIsImmutable', async () => {
 
   const changed = { ...create, label: 'Changed retry' };
   await expect(f.store.captureVersion(f.ref, token, changed)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+it('captures one immutable checkpoint under a signed agent create decision',async()=>{
+  const f=await setup();
+  await f.pool.query('ALTER TABLE scene_versions DROP CONSTRAINT scene_versions_creator_kind_check');
+  await f.pool.query("ALTER TABLE scene_versions ADD CONSTRAINT scene_versions_creator_kind_check CHECK (creator_kind IN ('user','system','agent'))");
+  const keyId=randomUUID(),create=input(f.state.sequence,{label:'Agent checkpoint',pinned:true});
+  const token=await agentGrant(f,create,keyId);
+  const first=await f.store.captureVersion(f.ref,token,create);
+  expect(first.creator).toEqual({kind:'agent',id:`agent:${keyId}`});
+  expect(await f.store.captureVersion(f.ref,token,create)).toEqual(first);
+  expect((await f.pool.query('SELECT count(*) FROM scene_versions WHERE creator_kind=$1 AND creator_id=$2',['agent',`agent:${keyId}`])).rows[0].count).toBe('1');
+  const changed={...create,label:'Changed'};
+  await expect(f.store.captureVersion(f.ref,await agentGrant(f,changed,keyId),changed)).rejects.toMatchObject({code:'REQUEST_ID_REUSED'});
+  const stale=input('1');
+  await expect(f.store.captureVersion(f.ref,await agentGrant(f,stale,keyId),stale)).rejects.toMatchObject({code:'CONFLICT'});
+  const unicode=input(f.state.sequence,{label:'😀'.repeat(200)});
+  expect((await f.store.captureVersion(f.ref,await agentGrant(f,unicode,keyId),unicode)).label).toBe(unicode.label);
+  await expect(f.authority.verifyRoom(token)).rejects.toMatchObject({code:'UNAUTHENTICATED'});
 });
 
 it('checkpointPinsImageBeforeRetention', async () => {

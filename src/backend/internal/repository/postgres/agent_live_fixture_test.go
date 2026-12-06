@@ -57,6 +57,11 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	mustExec(t, r.db, string(elementMoveMigration))
+	versionCreateMigration, e := os.ReadFile("../../../migrations/000063_agent_version_create.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, r.db, string(versionCreateMigration))
 	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
 	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}' WHERE id=?`, ref.SceneID)
 	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), a, []byte(strings.Repeat("r", 32)))
@@ -82,7 +87,7 @@ func TestAgentLiveFixture(t *testing.T) {
 	defer api.Close()
 	keys := map[string]string{}
 	ids := map[string]string{}
-	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "write": {domain.ScopeSceneWrite, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}, "version": {domain.ScopeVersionRead}, "versionOther": {domain.ScopeVersionRead}, "versionDiff": {domain.ScopeVersionRead, domain.ScopeSceneRead}, "versionDiffOther": {domain.ScopeVersionRead, domain.ScopeSceneRead}} {
+	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "write": {domain.ScopeSceneWrite, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}, "versionManage": {domain.ScopeVersionManage}, "versionManageOther": {domain.ScopeVersionManage}, "version": {domain.ScopeVersionRead}, "versionOther": {domain.ScopeVersionRead}, "versionDiff": {domain.ScopeVersionRead, domain.ScopeSceneRead}, "versionDiffOther": {domain.ScopeVersionRead, domain.ScopeSceneRead}} {
 		key, e := s.CreateAgentKey(context.Background(), owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
 		if e != nil {
 			t.Fatal(e)

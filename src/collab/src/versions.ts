@@ -9,7 +9,7 @@ export type CaptureVersionInput={
  pinned:boolean;
 };
 
-export type VersionCreator={kind:'user'|'system';id:string};
+export type VersionCreator={kind:'user'|'system'|'agent';id:string};
 export type VersionSummary={
  id:string;
  documentId:string;
@@ -25,7 +25,10 @@ export type VersionSummary={
 };
 
 export function canonicalVersionPayload(input:CaptureVersionInput):Uint8Array{
- return new TextEncoder().encode(JSON.stringify({requestId:input.requestId,expectedSequence:input.expectedSequence,...(input.label===undefined?{}:{label:input.label}),pinned:input.pinned}));
+ // Go's encoding/json always escapes these two separators, including with EscapeHTML disabled.
+ const json=JSON.stringify({requestId:input.requestId,expectedSequence:input.expectedSequence,...(input.label===undefined?{}:{label:input.label}),pinned:input.pinned})
+   .replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ return new TextEncoder().encode(json);
 }
 
 export function canonicalSceneBytes(content:SceneContent):Uint8Array{

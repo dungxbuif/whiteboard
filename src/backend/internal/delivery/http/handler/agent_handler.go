@@ -866,6 +866,7 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/versions", h.CreateSceneVersion)
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := agentRef(r)
 		if err != nil || ref.SceneID == uuid.Nil {

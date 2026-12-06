@@ -108,6 +108,16 @@ func (s *CapabilityService) AuthorizeCommand(ctx domain.Context, p domain.Princi
 				return domain.ErrAccessDenied
 			}
 			scope := domain.ScopeSceneWrite
+			switch m.Action {
+			case domain.ActionVersionCreate:
+				if !validSequence(m.ExpectedSequence) {
+					return domain.ErrInvalidCapability
+				}
+				scope = domain.ScopeVersionManage
+			case domain.ActionSceneRead, domain.ActionSceneExport, domain.ActionSceneUpdate, domain.ActionSceneCommand:
+			default:
+				return domain.ErrAccessDenied
+			}
 			if m.Action == domain.ActionSceneRead {
 				scope = domain.ScopeSceneRead
 			}

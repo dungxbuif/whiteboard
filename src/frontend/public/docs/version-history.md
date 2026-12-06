@@ -16,6 +16,12 @@ returns the original version; a changed retry is rejected. A missing private
 writer bridge returns retryable `503 UNAVAILABLE`. Policy-disable races fail
 closed with `403 FEATURE_DISABLED`, even after a create grant was issued.
 
+The local MCP candidate also supports `create_scene_version` for agents. It uses
+the same capture semantics through an agent-only route and an independent,
+scene-targetable `version:manage` key. Its response contains metadata only;
+`version:read` must be granted separately to inspect the checkpoint. Agent
+capture does not grant restore authority. See [MCP guide](mcp.md).
+
 List uses `?cursor={versionId}&limit=50` and returns `{items,nextCursor?}`. Get
 `/{versionId}` returns canonical content and an `assets` map containing freshly
 authorized image view URLs only when each URL's asset ID and MIME match the

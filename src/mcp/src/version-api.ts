@@ -2,12 +2,13 @@ import {z} from 'zod';
 import type {Tool} from '@modelcontextprotocol/sdk/types.js';
 import type {GoClient} from './go-client.js';
 import {AccessError} from './auth.js';
-import {sceneRefSchema} from './scene-tools.js';
+import {sceneRefSchema,sequenceSchema} from './scene-tools.js';
 import {agentScenePath} from './mutation-client.js';
 import {VersionArtifactService,VersionArtifactError,type VersionAuthority,type VersionRef} from './version-artifacts.js';
 
 export const getVersionSchema=z.object({sceneRef:sceneRefSchema,versionId:z.uuid()}).strict();
-export const versionTools:Tool[]=[{name:'get_scene_version',description:'Get an immutable historical scene as a five-minute, same-key JSON artifact grant. Requires independent version:read and current owner authority. The tool response contains no checkpoint body or signed storage URL; image bytes need a separate historical asset operation.',inputSchema:z.toJSONSchema(getVersionSchema) as Tool['inputSchema'],annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:false,openWorldHint:false}}];
+export const createVersionSchema=z.object({sceneRef:sceneRefSchema,requestId:z.uuid(),expectedSequence:sequenceSchema,label:z.string().refine(value=>value.length>0&&value.trim()===value&&Array.from(value).length<=255,'Label must be trimmed and 1–255 characters').optional(),pinned:z.boolean().default(false)}).strict();
+export const versionTools:Tool[]=[{name:'get_scene_version',description:'Get an immutable historical scene as a five-minute, same-key JSON artifact grant. Requires independent version:read and current owner authority. The tool response contains no checkpoint body or signed storage URL; image bytes need a separate historical asset operation.',inputSchema:z.toJSONSchema(getVersionSchema) as Tool['inputSchema'],annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:false,openWorldHint:false}},{name:'create_scene_version',description:'Capture one immutable manual scene checkpoint at the exact current sequence. Requires independent version:manage scope and current owner edit access. Use a UUID requestId; exact retry returns the same checkpoint. This does not advance scene content sequence.',inputSchema:z.toJSONSchema(createVersionSchema) as Tool['inputSchema'],annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}}];
 
 function versionPath(ref:VersionRef){return agentScenePath(ref)+`/versions/${ref.versionId}`;}
 export function versionAuthority(api:GoClient):VersionAuthority{
@@ -22,6 +23,7 @@ export function handleVersionError(error:unknown):never{
  throw error;
 }
 export async function callVersionTool(name:string,args:Record<string,unknown>,api:GoClient,service?:VersionArtifactService,publicURL?:string):Promise<Record<string,unknown>|undefined>{
+ if(name==='create_scene_version'){const parsed=createVersionSchema.parse(args);return api.request(agentScenePath(parsed.sceneRef)+'/versions','POST',{requestId:parsed.requestId,expectedSequence:parsed.expectedSequence,...(parsed.label===undefined?{}:{label:parsed.label}),pinned:parsed.pinned});}
  if(name!=='get_scene_version')return;
  const parsed=getVersionSchema.parse(args);
  if(!service)return api.remoteVersion(parsed);

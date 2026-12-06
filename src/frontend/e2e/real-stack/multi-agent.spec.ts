@@ -726,6 +726,38 @@ test('two agents reorder native draw layers across live owner and editor browser
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
 });
 
+test('two agents capture checkpoints visible to owner and editor history panels',async({browser,stack})=>{
+ const scene=await stack.scene('Agent checkpoint capture');
+ const sceneRef={workspaceId:stack.owner.workspaceId,sceneId:scene.id};
+ await stack.pool.query('UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=$1',[sceneRef.workspaceId]);
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,stack.owner.token,sceneRef.workspaceId,'POST',{scopes:['version:manage'],sceneIds:[scene.id]})));
+ const clients=keys.map((_,index)=>new Client({name:`checkpoint-agent-${index}`,version:'1'}));
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,editor]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([openScene(owner,stack,scene),openScene(editor,stack,scene,stack.editor)]);
+  await draw(owner);
+  await expect(owner.getByRole('status')).toHaveText('Saved');
+  await expect.poll(async()=>(await elements(editor)).filter((element:any)=>!element.isDeleted).length).toBe(1);
+  const sequence=(await stack.pool.query('SELECT sequence::text FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0].sequence;
+  await Promise.all(clients.map((client,index)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[index].key}`}}}))));
+  const first=await call(clients[0],'create_scene_version',{sceneRef,requestId:randomUUID(),expectedSequence:sequence,label:'Agent A checkpoint',pinned:true});
+  const second=await call(clients[1],'create_scene_version',{sceneRef,requestId:randomUUID(),expectedSequence:sequence,label:'Agent B checkpoint'});
+  expect(first.creator).toMatchObject({kind:'agent',id:'agent:'+keys[0].id});
+  expect(second.creator).toMatchObject({kind:'agent',id:'agent:'+keys[1].id});
+  expect((await stack.pool.query('SELECT sequence::text FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0].sequence).toBe(sequence);
+  for(const page of [owner,editor]){
+   await page.getByRole('button',{name:'Open history'}).click();
+   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent A checkpoint')).toBeVisible();
+   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent B checkpoint')).toBeVisible();
+   await page.reload();
+   await page.getByRole('button',{name:'Open history'}).click();
+   await expect(page.getByRole('dialog',{name:'Version history'}).getByText('Agent A checkpoint')).toBeVisible();
+  }
+  expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='create_scene_version' AND scope='version:manage' AND outcome='success'")).rows[0].count).toBe('2');
+ }finally{await Promise.allSettled([...clients.map(client=>client.close()),...contexts.map(context=>context.close())]);}
+});
+
 test('concurrent agent writes from one revision commit once each after refresh and retry', async ({ browser, stack }) => {
   const scene = await stack.scene('Concurrent agent submissions');
   const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };

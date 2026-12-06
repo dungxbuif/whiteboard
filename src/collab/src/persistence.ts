@@ -16,7 +16,7 @@ import {searchContentPage,type SearchContentInput,type SearchContentPage} from '
 export type SceneState={doc:Y.Doc;content:SceneContent;documentId:string;sequence:string;stateVector:string;access:'view'|'edit'};
 type Row={document_id:string;sequence:string;snapshot_sequence:string;snapshot:Buffer;snapshot_at:Date;legacy_content:unknown;legacy_content_version:string};
 function versionSummary(row:Record<string,unknown>):VersionSummary{
- return {id:String(row.id),documentId:String(row.document_id),sequence:String(row.source_sequence),hash:String(row.content_hash),...(row.label===null||row.label===undefined?{}:{label:String(row.label)}),pinned:Boolean(row.pinned),kind:row.kind as 'manual'|'automatic',metadataRevision:String(row.metadata_revision),createdAt:(row.created_at as Date).toISOString(),updatedAt:(row.updated_at as Date).toISOString(),creator:{kind:row.creator_kind as 'user'|'system',id:String(row.creator_id)}};
+ return {id:String(row.id),documentId:String(row.document_id),sequence:String(row.source_sequence),hash:String(row.content_hash),...(row.label===null||row.label===undefined?{}:{label:String(row.label)}),pinned:Boolean(row.pinned),kind:row.kind as 'manual'|'automatic',metadataRevision:String(row.metadata_revision),createdAt:(row.created_at as Date).toISOString(),updatedAt:(row.updated_at as Date).toISOString(),creator:{kind:row.creator_kind as 'user'|'system'|'agent',id:String(row.creator_id)}};
 }
 export class Persistence extends EventEmitter {
  private rates=new RateLimit();
@@ -161,10 +161,10 @@ export class Persistence extends EventEmitter {
  }
  async captureVersion(ref:SceneRef,grant:string,input:CaptureVersionInput):Promise<VersionSummary>{
   requestID(input.requestId);
-  if(!revision(input.expectedSequence)||typeof input.pinned!=='boolean'||input.label!==undefined&&(typeof input.label!=='string'||input.label.trim()!==input.label||input.label.length<1||input.label.length>255))throw new CollabError('INVALID_UPDATE','Invalid version input',400);
+  if(!revision(input.expectedSequence)||typeof input.pinned!=='boolean'||input.label!==undefined&&(typeof input.label!=='string'||input.label.trim()!==input.label||Array.from(input.label).length<1||Array.from(input.label).length>255))throw new CollabError('INVALID_UPDATE','Invalid version input',400);
   const payload=canonicalVersionPayload(input),payloadHash=hash(payload);
   const decision=await this.authority.verifyDecision(grant,{...ref,action:'version:create',requestId:input.requestId,payloadHash,expectedSequence:input.expectedSequence});
-  if(decision.access!=='edit'||decision.principalType!=='user')throw new CollabError('FORBIDDEN');
+  if(decision.access!=='edit'||!['user','agent'].includes(decision.principalType))throw new CollabError('FORBIDDEN');
   return this.transaction(ref,decision,async client=>{
    if(!await this.versionsEnabled(client,ref))throw new CollabError('FEATURE_DISABLED','Version history is disabled',403);
    const previous=(await client.query('SELECT id,document_id,source_sequence::text,content_hash,label,pinned,kind,creator_kind,creator_id,metadata_revision::text,created_at,updated_at,payload_hash FROM scene_versions WHERE scene_id=$1 AND request_id=$2',[ref.sceneId,input.requestId])).rows[0];

@@ -406,7 +406,17 @@ func canonicalVersionPayload(input domain.CreateVersionInput) ([]byte, error) {
 }
 
 func (s *VersionService) Create(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, input domain.CreateVersionInput) (domain.SceneVersion, error) {
-	if principal.Kind != domain.PrincipalUser || principal.UserID == nil || input.RequestID == uuid.Nil || !validSequence(input.ExpectedSequence) || !validVersionLabel(input.Label) || s.features == nil || s.caps == nil {
+	validPrincipal := principal.Kind == domain.PrincipalUser && principal.UserID != nil
+	if principal.Kind == domain.PrincipalAgent {
+		id, err := uuid.Parse(principal.GrantID)
+		validPrincipal = err == nil && id != uuid.Nil && principal.UserID == nil && principal.ID == "agent:"+id.String()
+		// Agent keys are rechecked by feature and mutation authority; grants still
+		// need a bounded credential lifetime without requiring scene:read room access.
+		if principal.CredentialExpiresAt.IsZero() {
+			principal.CredentialExpiresAt = time.Now().Add(domain.MutationLifetime)
+		}
+	}
+	if !validPrincipal || input.RequestID == uuid.Nil || !validSequence(input.ExpectedSequence) || !validVersionLabel(input.Label) || s.features == nil || s.caps == nil {
 		return domain.SceneVersion{}, domain.ErrInvalidVersionInput
 	}
 	if err := s.features.Require(ctx, principal, ref, domain.FeatureVersionCreate); err != nil {

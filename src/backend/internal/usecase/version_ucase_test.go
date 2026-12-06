@@ -761,3 +761,52 @@ func TestVersionDiffUsesCurrentProjectionAtExactSequence(t *testing.T) {
 		t.Fatalf("operation=%s diff=%+v", remote.operation, diff)
 	}
 }
+
+func TestVersionCreateAgentBindsExactPayload(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	key := uuid.New()
+	principal := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + key.String(), GrantID: key.String()}
+	label := "checkpoint <α>"
+	input := domain.CreateVersionInput{RequestID: uuid.New(), ExpectedSequence: "42", Label: &label, Pinned: true}
+	features, caps := &versionFeatureStub{}, &versionCapsStub{}
+	remote := &versionRemoteStub{response: json.RawMessage(`{"id":"` + uuid.NewString() + `","documentId":"` + uuid.NewString() + `","sequence":"42"}`)}
+	service := NewVersionService(nil, features, caps, remote)
+	if _, err := service.Create(context.Background(), principal, ref, input); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := canonicalVersionPayload(input)
+	digest := sha256.Sum256(payload)
+	if features.action != domain.FeatureVersionCreate || caps.mutation.Action != domain.ActionVersionCreate || caps.mutation.RequestID != input.RequestID.String() || caps.mutation.ExpectedSequence != "42" || caps.mutation.PayloadHash != hex.EncodeToString(digest[:]) || remote.operation != "versions" {
+		t.Fatalf("wrong authority: %+v", caps.mutation)
+	}
+	for _, sequence := range []string{"", "01", "-1", "1.0", "9223372036854775808"} {
+		invalid := input
+		invalid.ExpectedSequence = sequence
+		if _, err := service.Create(context.Background(), principal, ref, invalid); !errors.Is(err, domain.ErrInvalidVersionInput) {
+			t.Fatalf("accepted sequence %q: %v", sequence, err)
+		}
+	}
+	for _, label := range []string{"", " padded", "padded ", strings.Repeat("α", 256)} {
+		invalid := input
+		invalid.Label = &label
+		if _, err := service.Create(context.Background(), principal, ref, invalid); !errors.Is(err, domain.ErrInvalidVersionInput) {
+			t.Fatalf("accepted label %q: %v", label, err)
+		}
+	}
+	label = strings.Repeat("α", 255)
+	if _, err := service.Create(context.Background(), principal, ref, input); err != nil {
+		t.Fatalf("255-rune label: %v", err)
+	}
+	for _, bad := range []domain.Principal{{Kind: domain.PrincipalAgent, ID: "agent:" + key.String(), GrantID: uuid.NewString()}, {Kind: domain.PrincipalPublic, ID: principal.ID}, {Kind: domain.PrincipalAgent, ID: principal.ID, GrantID: principal.GrantID, UserID: &key}} {
+		if _, err := service.Create(context.Background(), bad, ref, input); err == nil {
+			t.Fatalf("accepted malformed principal: %+v", bad)
+		}
+	}
+}
+
+func TestAgentVersionCreateAuditRequestReuse(t *testing.T) {
+	outcome, failure := agentAuditOutcome(&domain.AgentCollabError{Status: 409, Code: "REQUEST_ID_REUSED"})
+	if outcome != "invalid" || failure != "REQUEST_ID_REUSED" {
+		t.Fatalf("outcome=%s failure=%s", outcome, failure)
+	}
+}

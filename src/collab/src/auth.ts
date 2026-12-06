@@ -24,7 +24,7 @@ export class Authority {
    }else if(p.principalType==='public'){
     if(!p.principalId.startsWith('guest:')||p.principalId.length<=6||!uuid(p.grantId)||!revision(p.grantVersion)||p.grantVersion==='0')throw new Error();
    }else if(p.principalType==='agent'){
-    if(!decision||!uuid(p.grantId)||p.principalId!=='agent:'+p.grantId||p.grantVersion!==undefined||!['scene:command','scene:read','scene:export'].includes(String(p.action)))throw new Error();
+    if(!decision||!uuid(p.grantId)||p.principalId!=='agent:'+p.grantId||p.grantVersion!==undefined||!['scene:command','scene:read','scene:export','version:create'].includes(String(p.action)))throw new Error();
    }else throw new Error();
    if(decision){if(!['scene:update','scene:command','scene:read','scene:export','version:create','version:restore','library:insert'].includes(String(p.action))||typeof p.payloadHash!=='string'||!/^[a-f0-9]{64}$/.test(p.payloadHash))throw new Error();requestID(p.requestId);if(p.expectedSequence!==undefined&&!revision(p.expectedSequence))throw new Error();}
    return p as Decision;

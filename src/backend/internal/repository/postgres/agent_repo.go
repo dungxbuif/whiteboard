@@ -207,7 +207,7 @@ func (r *AccessRepository) AgentSceneState(ctx domain.Context, p domain.Principa
 		role = state.Override
 	}
 	edit := role == domain.WorkspaceRoleOwner || role == domain.WorkspaceRoleEditor
-	if slices.Contains(k.Scopes, domain.ScopeSceneWrite) && edit {
+	if (slices.Contains(k.Scopes, domain.ScopeSceneWrite) || slices.Contains(k.Scopes, domain.ScopeVersionManage) && role == domain.WorkspaceRoleOwner) && edit {
 		return domain.AccessDecision{Access: domain.AccessEdit, ACLVersion: state.ACLVersion}, nil
 	}
 	if slices.Contains(k.Scopes, domain.ScopeVersionRead) && (edit || role == domain.WorkspaceRoleViewer) {
@@ -245,7 +245,7 @@ func (r *AccessRepository) RequireAgentScope(ctx domain.Context, p domain.Princi
 	if role != domain.WorkspaceRoleOwner && state.Override != "" {
 		role = state.Override
 	}
-	if scope == domain.ScopeVersionRead && role != domain.WorkspaceRoleOwner {
+	if (scope == domain.ScopeVersionRead || scope == domain.ScopeVersionManage) && role != domain.WorkspaceRoleOwner {
 		return domain.ErrAccessDenied
 	}
 	if scope == domain.ScopeSceneWrite || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneManage || scope == domain.ScopeSceneTrash || scope == domain.ScopeSceneDuplicate || scope == domain.ScopeCommentWrite {
