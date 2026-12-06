@@ -4,7 +4,12 @@ export type LibraryItem={id:string;name:string;currentRevision:string;createdAt:
 export type LibraryRevision={libraryItemId:string;revision:string;content:unknown;contentHash:string;byteSize:number;createdAt:string};
 export type LibraryInsertResult={requestId:string;sequence:string;stateVector:string;elementIds:string[]};
 export type LibraryPage={items:LibraryItem[]};
+export type CatalogItem={name:string;nativeItemId:string;compatible:boolean;reason:string|null};
+export type LibraryCatalog={catalogId:string;sourcePath:string;sourceRevision:string;sourceSha256:string;adapterVersion:number;license:string;author:string;noticeUrl:string;items:CatalogItem[];nextOffset?:number};
+export type CatalogInstallResult={item:LibraryItem;requestId:string;provenance:{catalogId:string;nativeItemId:string;sourceRevision:string;author:string}};
 export interface LibraryClient{
+ catalog(workspaceId:string,offset?:number,limit?:number):Promise<LibraryCatalog>;
+ installCatalog(workspaceId:string,catalogId:string,nativeItemId:string):Promise<CatalogInstallResult>;
  list(workspaceId:string,query?:string):Promise<LibraryPage>;
  import(workspaceId:string,name:string,content:unknown):Promise<{item:LibraryItem;revision:LibraryRevision}>;
  publish(workspaceId:string,itemId:string,expectedRevision:string,name:string,content:unknown):Promise<{item:LibraryItem;revision:LibraryRevision}>;
@@ -15,6 +20,7 @@ export interface LibraryClient{
 }
 type Http={get<T>(url:string,config?:unknown):Promise<{data:T}>;post<T>(url:string,body?:unknown,config?:unknown):Promise<{data:T}>;put<T>(url:string,body?:unknown,config?:unknown):Promise<{data:T}>};
 const root=(workspaceId:string)=>`/workspaces/${encodeURIComponent(workspaceId)}/libraries`;
+const catalogRoot=(workspaceId:string)=>`/workspaces/${encodeURIComponent(workspaceId)}/library-catalog`;
 const headers=(workspaceId:string)=>({'X-Workspace-ID':workspaceId});
 const definitive=(error:unknown)=>typeof error==='object'&&error!==null&&'response'in error&&Boolean((error as {response?:unknown}).response);
 export const libraryPath=(workspaceSlug:string)=>`/w/${encodeURIComponent(workspaceSlug)}/libraries`;
@@ -22,6 +28,8 @@ export function createLibraryClient(http:Http=api):LibraryClient{
  const pending=new Map<string,string>();
  const mutation=async<T>(key:string,send:(requestId:string)=>Promise<{data:T}>)=>{const requestId=pending.get(key)??crypto.randomUUID();pending.set(key,requestId);try{const response=await send(requestId);pending.delete(key);return response.data}catch(error){if(definitive(error))pending.delete(key);throw error}};
  return {
+  async catalog(workspaceId,offset=0,limit=50){return (await http.get<LibraryCatalog>(catalogRoot(workspaceId),{headers:headers(workspaceId),params:{offset,limit}})).data},
+  async installCatalog(workspaceId,catalogId,nativeItemId){return mutation<CatalogInstallResult>(JSON.stringify(['catalog-install',workspaceId,catalogId,nativeItemId]),requestId=>http.post(`${catalogRoot(workspaceId)}/install`,{catalogId,nativeItemId,requestId},{headers:headers(workspaceId)}))},
   async list(workspaceId,query=''){return (await http.get<LibraryPage>(root(workspaceId),{headers:headers(workspaceId),params:{limit:50,...(query?{q:query}:{})}})).data},
   async import(workspaceId,name,content){return mutation(JSON.stringify(['import',workspaceId,name,content]),requestId=>http.post(`${root(workspaceId)}/import`,{requestId,name,content},{headers:headers(workspaceId)}))},
   async publish(workspaceId,itemId,expectedRevision,name,content){return mutation(JSON.stringify(['publish',workspaceId,itemId,expectedRevision,name,content]),requestId=>http.put(`${root(workspaceId)}/${encodeURIComponent(itemId)}`,{requestId,expectedRevision,name,content},{headers:headers(workspaceId)}))},

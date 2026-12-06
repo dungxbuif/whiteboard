@@ -10,3 +10,33 @@ describe('workspace library API',()=>{
  });
  it('uses the canonical workspace route',()=>{expect(libraryPath('team')).toBe('/w/team/libraries')});
 });
+
+
+describe('official catalog API',()=>{
+ it('reads paged catalog metadata with workspace authority',async()=>{
+  const data={catalogId:'network',items:[],nextOffset:2};const get=vi.fn().mockResolvedValue({data});
+  const client=createLibraryClient({get,post:vi.fn(),put:vi.fn()});
+  expect(await client.catalog('work/space',2,3)).toEqual(data);
+  expect(get).toHaveBeenCalledWith('/workspaces/work%2Fspace/library-catalog',{headers:{'X-Workspace-ID':'work/space'},params:{offset:2,limit:3}});
+ });
+ it('installs a selected item and reuses only uncertain request identities',async()=>{
+  const post=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({data:{requestId:'receipt'}});
+  const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
+  await expect(client.installCatalog('w','network','router')).rejects.toThrow('offline');
+  await client.installCatalog('w','network','router');
+  expect(post.mock.calls[0][0]).toBe('/workspaces/w/library-catalog/install');
+  expect(post.mock.calls[0][1]).toEqual({catalogId:'network',nativeItemId:'router',requestId:expect.any(String)});
+  expect(post.mock.calls[0][2]).toEqual({headers:{'X-Workspace-ID':'w'}});
+  expect(post.mock.calls[1][1].requestId).toBe(post.mock.calls[0][1].requestId);
+  await client.installCatalog('w','network','router');
+  expect(post.mock.calls[2][1].requestId).not.toBe(post.mock.calls[0][1].requestId);
+ });
+ it('separates selected items and discards definitive failures',async()=>{
+  const post=vi.fn().mockRejectedValueOnce({response:{status:403}}).mockResolvedValue({data:{}});
+  const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
+  await expect(client.installCatalog('w','network','router')).rejects.toEqual({response:{status:403}});
+  await client.installCatalog('w','network','router');
+  await client.installCatalog('w','network','switch');
+  expect(new Set(post.mock.calls.map(call=>call[1].requestId)).size).toBe(3);
+ });
+});
