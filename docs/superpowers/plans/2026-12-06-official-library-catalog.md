@@ -42,10 +42,10 @@ Files: `src/packages/diagram-kit/src/official-library.ts` and `official-library.
 
 Files: new Go catalog service/repository/handler, `internal/domain/library.go`, `internal/usecase/library_ucase.go`, `internal/repository/postgres/library_repo.go`, next numbered migrations, focused tests.
 
-- [ ] Write failing Go/PostgreSQL tests for owner install, exact retry, changed request, same-name conflict, concurrent install, audit rollback, provenance hash, missing/disabled/foreign authority and guarded down migration.
-- [ ] Implement the pinned manifest read endpoint and a shared user/agent install core with transactional revision, receipt and provenance. Preserve the real principal; retain user owner ID only for existing library ownership fields.
-- [ ] Run focused and full Go suites plus vet. Check that a malformed/unsupported manifest item produces no library/revision/provenance/receipt row.
-- [ ] Update operations and architecture docs for migration and provenance; commit after independent review.
+- [x] Write Go/PostgreSQL tests for owner install, exact retry, changed request, same-name conflict, concurrent install, audit rollback, provenance hash, missing/disabled/foreign authority and guarded down migration.
+- [x] Implement the pinned manifest read endpoint and transactional user install core with revision, receipt, provenance and real principal attribution. Agent authority/routes/scopes remain Task 3.
+- [x] Run focused and full Go suites plus vet against disposable PostgreSQL. Unsupported items create no library/revision/provenance/receipt row.
+- [x] Update backend operations/API docs and public library reference; independent read-only review found no P1/P2 issue. Cherry-pick backend commit after tests.
 
 ### 3. MCP catalog and agent import
 

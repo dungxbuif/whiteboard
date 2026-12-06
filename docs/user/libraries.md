@@ -17,3 +17,18 @@ automatically.
 Export downloads the selected immutable revision. If your membership or scene
 edit access is revoked, browse/insert/export stops immediately. A failed or
 uncertain insert can be retried safely with the same request ID.
+
+## Reviewed official catalog (feature branch)
+
+The current feature branch adds an API for owners to install three reviewed
+items from Excalidraw's public **Network elements** library: Switch, Firewall
+and Router. The catalog also lists Edge and Load Balancer, with reasons they
+cannot be installed safely. Installation saves a normal workspace library
+revision with original author, source revision and content hashes. It does not
+fetch a URL supplied by the caller or update automatically when the upstream
+library changes. Use a new request ID for a different item; retry the same
+request ID only for the exact same install.
+
+The dashboard catalog browser, agent library tools and production release are
+still in progress. The current UI continues to support local `.excalidrawlib`
+imports and insertion of existing workspace items.

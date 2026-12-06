@@ -20,3 +20,31 @@ The UI shows Import only to workspace owners; editors may browse, export and
 insert existing items into scenes they can edit. Agent keys have no library
 tools in the current MCP catalog.
 Personal browser libraries are not uploaded automatically.
+
+## Reviewed official catalog (feature-branch API)
+
+`GET /api/v1/workspaces/{workspace}/library-catalog?offset=0&limit=50` returns
+metadata for the pinned Network elements catalog. The response includes
+`catalogId`, `sourceRevision`, `sourceSha256`, `author`, `license`, `noticeUrl`
+and `items`. Each item has `nativeItemId`, `compatible` and a reason if it
+cannot be installed. This endpoint returns no drawing or asset bytes. It
+requires current workspace membership and enabled libraries; limit is 1–50.
+
+An authenticated workspace owner can install a supported item with
+`POST /api/v1/workspaces/{workspace}/library-catalog/install`:
+
+```json
+{"catalogId":"excalidraw-network-elements","nativeItemId":"73ztXLjcjqqvuzBxSEijT","requestId":"11111111-1111-4111-8111-111111111111"}
+```
+
+The response contains the workspace `item`, immutable `provenance` and
+`requestId`. An exact retry returns the same item. Reusing a request ID for
+different content or installing a duplicate name returns a conflict. Current
+owner membership and library policy are checked again before a retry is
+returned. The source is bundled and hash pinned; arbitrary URLs and image
+backed items are not accepted. Edge reports `INVALID_BINDING`; Load Balancer
+reports `DANGLING_REFERENCE`. Switch, Firewall and Router are supported.
+
+This API is a local feature-branch candidate. Catalog UI, agent MCP library
+tools and production release remain in progress. The existing agent catalog
+has no library tools yet.
