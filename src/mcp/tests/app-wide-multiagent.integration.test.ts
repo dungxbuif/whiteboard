@@ -93,7 +93,7 @@ it('attributes two independent agents moving one scene through folders/root and 
       unrelatedScene, f.ref.workspaceId, folderB, 'Unrelated % scene',
       JSON.stringify({ elements: [{ id: 'untouched', type: 'rectangle', x: 17 }], appState: {}, files: {} }),
     ]);
-    // The shared fixture issues four real, hash-backed credentials. Give the
+    // Use four distinct real, hash-backed fixture credentials. Give the
     // first two only discovery/move scopes and the fourth a single-scene target.
     const moverScopes = ['workspace:settings:manage', 'scene:permissions:manage', 'workspace:invites:manage', 'workspace:members:manage', 'scene:share', 'scene:duplicate', 'scene:export', 'scene:read', 'workspace:read', 'collection:read', 'collection:manage', 'folder:manage', 'comment:read', 'comment:write', 'scene:move', 'scene:manage', 'scene:trash'];
     for (const label of ['full', 'write']) {
@@ -107,8 +107,8 @@ it('attributes two independent agents moving one scene through folders/root and 
     for(const [id,name,visibility] of [[sharedCollections[0],'Shared A','workspace'],[sharedCollections[1],'Shared B','workspace'],[privateCollection,'Owner secret','private']])
       await pool.query('INSERT INTO collections(id,workspace_id,creator_id,name,visibility) VALUES ($1,$2,$3,$4,$5)',[id,f.ref.workspaceId,owner,name,visibility]);
     await pool.query('INSERT INTO collection_scenes(workspace_id,collection_id,scene_id,position) VALUES ($1,$2,$3,0)',[f.ref.workspaceId,sharedCollections[0],f.ref.sceneId]);
-    expect(new Set(Object.values(f.keyIds)).size).toBe(4);
-    expect(new Set(Object.values(f.keys)).size).toBe(4);
+    expect(new Set(['full','write','read','export'].map(label=>f.keyIds[label])).size).toBe(4);
+    expect(new Set(['full','write','read','export'].map(label=>f.keys[label])).size).toBe(4);
 
     const snapshot = async (sceneId: string) => (await pool!.query('SELECT to_jsonb(s) AS scene FROM scenes s WHERE id=$1', [sceneId])).rows[0].scene;
     const original = await snapshot(f.ref.sceneId);

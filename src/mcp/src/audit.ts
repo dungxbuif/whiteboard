@@ -23,6 +23,7 @@ const scopes: Record<string, string> = {
   create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', reorder_presentation:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', screenshot_frame: 'scene:export', check_layout: 'scene:export',
   list_scene_versions: 'version:read',
+  get_scene_version: 'version:read',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
   read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
 };
@@ -32,6 +33,7 @@ const failureClasses = new Set([
   'UNKNOWN_TOOL', 'AGENT_API_ERROR', 'INVALID_API_RESPONSE', 'UPSTREAM_UNAVAILABLE',
   'CONFLICT', 'GENERATED_CONTENT_MODIFIED', 'CHART_LIMIT', 'CHART_LAYOUT_LIMIT', 'INVALID_CHART', 'TABLE_LIMIT_EXCEEDED', 'TABLE_DOES_NOT_FIT', 'INVALID_TABLE', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT', 'SEARCH_OVERLOADED',
   'SESSION_NOT_FOUND', 'SESSION_PRINCIPAL_MISMATCH', 'INITIALIZE_REQUIRED', 'SESSION_LIMIT', 'INVALID_SESSION',
+  'INVALID_VERSION', 'VERSION_TOO_LARGE', 'VERSION_CAPACITY', 'VERSION_ARTIFACT_NOT_FOUND',
 ]);
 function uuid(value: unknown): string | null {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
@@ -112,7 +114,7 @@ function classified(error: unknown): { code: string; status: number; outcome: st
   const code = error instanceof ZodError ? 'INVALID_INPUT'
     : error instanceof AccessError && failureClasses.has(error.code) ? error.code : 'UPSTREAM_UNAVAILABLE';
   const outcome = ['UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND'].includes(code) ? 'denied'
-    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'FRAME_NOT_FOUND', 'PROJECTION_TOO_LARGE', 'REQUEST_ID_REUSED', 'REVISION_CONFLICT'].includes(code) ? 'invalid' : 'failure';
+    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'FRAME_NOT_FOUND', 'PROJECTION_TOO_LARGE', 'REQUEST_ID_REUSED', 'REVISION_CONFLICT', 'INVALID_VERSION', 'VERSION_TOO_LARGE', 'VERSION_CAPACITY', 'VERSION_ARTIFACT_NOT_FOUND'].includes(code) ? 'invalid' : 'failure';
   return { code, status: error instanceof AccessError ? error.status : 503, outcome };
 }
 

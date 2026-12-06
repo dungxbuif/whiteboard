@@ -12,6 +12,8 @@ import {diagramTools,callDiagramTool,diagramResources,readDiagramResource} from 
 import {generatedTools,callGeneratedTool,generatedResources,readGeneratedResource} from './generated-tools.js';
 import {ExportService} from './export-tools.js';
 import {exportTools,callExportTool,exportAuthority,renderAccessError} from './export-api.js';
+import {versionTools,callVersionTool,versionAuthority,handleVersionError} from './version-api.js';
+import {VersionArtifactService} from './version-artifacts.js';
 import {layoutTools,callLayoutTool} from './layout-api.js';
 import {commentTools,callCommentTool} from './comment-tools.js';
 import {collectionTools,callCollectionTool} from './collection-tools.js';
@@ -106,11 +108,11 @@ const tools: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
   },
 }));
 
-export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:ExportService, publicURL?:string): Server {
+export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:ExportService, publicURL?:string, versions?:VersionArtifactService): Server {
   const server = new Server({ name: 'whiteboard', version: '0.1.0' }, { capabilities: { tools: {}, resources: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await client.authenticate();
-    return { tools: [...tools,...sceneTools,...diagramTools,...generatedTools,...exportTools,...layoutTools,...commentTools,...collectionTools,...formatTools,...shareTools] };
+    return { tools: [...tools,...sceneTools,...diagramTools,...generatedTools,...exportTools,...versionTools,...layoutTools,...commentTools,...collectionTools,...formatTools,...shareTools] };
   });
   server.setRequestHandler(ListResourcesRequestSchema, async()=>{await client.authenticate();return {resources:[...diagramResources(),...generatedResources,...elementResources(),...formatResources()]};});
   server.setRequestHandler(ReadResourceRequestSchema, async request=>{await client.authenticate();return {contents:[{uri:request.params.uri,mimeType:'application/json',text:JSON.stringify(request.params.uri.startsWith('whiteboard://generated/')?readGeneratedResource(request.params.uri):request.params.uri.startsWith(elementResourcePrefix)?readElementResource(request.params.uri):request.params.uri.startsWith(formatResourcePrefix)?readFormatResource(request.params.uri):readDiagramResource(request.params.uri))}]};});
@@ -309,7 +311,7 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
             break;
           }
           default: {
-            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callGeneratedTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??await callShareTool(name,args,api)??callFormatTool(name,args);
+            const extra=await callSceneTool(name,args,api)??await callDiagramTool(name,args,api)??await callGeneratedTool(name,args,api)??await callExportTool(name,args,api,exports,publicURL)??await callVersionTool(name,args,api,versions,publicURL)??await callLayoutTool(name,args,api)??await callCommentTool(name,args,api)??await callCollectionTool(name,args,api)??await callShareTool(name,args,api)??callFormatTool(name,args);
             if(!extra)throw new AccessError(400,'UNKNOWN_TOOL');
             result=extra;
           }
@@ -373,6 +375,7 @@ function toolCall(parsed: unknown): { name: string; args: Record<string, unknown
 export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[]; audit: AuditJournal; publicURL?:string }): HTTPServer {
   const sessions = new Map<string, Session>();
   const exports = new ExportService();
+  const versions = new VersionArtifactService();
   const publicURL=()=>options.publicURL??`http://127.0.0.1:${(http.address() as {port:number}).port}`;
   const http = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -381,11 +384,17 @@ export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[
     let routed = false;
     try {
       const artifact=/^\/mcp\/artifacts\/([0-9a-f-]{36})$/.exec(req.url??'');
-      if (req.url !== '/mcp' && req.url!=='/mcp/exports' && !artifact) { fail(res, 404, 'NOT_FOUND'); return; }
+      const versionArtifact=/^\/mcp\/version-artifacts\/([0-9a-f-]{36})$/.exec(req.url??'');
+      if (req.url !== '/mcp' && req.url!=='/mcp/exports' && req.url!=='/mcp/version-exports' && !artifact && !versionArtifact) { fail(res, 404, 'NOT_FOUND'); return; }
       checkOrigin(req, options.allowedOrigins);
       const key = bearer(req);
-      if(req.url==='/mcp/exports'||artifact){
+      if(req.url==='/mcp/exports'||req.url==='/mcp/version-exports'||artifact||versionArtifact){
         api=new GoClient(options.apiURL,key,undefined,publicURL());await api.authenticate();
+        if(req.url==='/mcp/version-exports'&&req.method==='POST'){
+          const input=await body(req) as Record<string,unknown>;
+          const result=await runAuditedTool(api,options.audit,'get_scene_version',input,async client=>(await callVersionTool('get_scene_version',input,client,versions,publicURL()))!);
+          res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));return;
+        }
         if(req.url==='/mcp/exports'&&req.method==='POST'){
           const input=await body(req) as Record<string,unknown>;
           const tool=Object.hasOwn(input,'frameId')?'screenshot_frame':'export_scene';
@@ -397,6 +406,15 @@ export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[
             try{return await exports.download(exportAuthority(client),artifact[1]);}catch(e){renderAccessError(e);}
           });
           res.writeHead(200,{'Content-Type':result.mimeType,'Content-Length':result.bytes.length,'Content-Disposition':`attachment; filename="scene.${result.mimeType==='image/png'?'png':result.mimeType==='image/svg+xml'?'svg':'excalidraw'}"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}).end(result.bytes);return;
+        }
+        if(versionArtifact&&req.method==='GET'){
+          const ref=versions.reference(versionArtifact[1]);
+          const auditArgs=ref?{sceneRef:{workspaceId:ref.workspaceId,sceneId:ref.sceneId},versionId:ref.versionId}:{};
+          const result=await runAuditedTool(api,options.audit,'get_scene_version',auditArgs,async client=>{
+            try{return {bytes:await versions.download(versionAuthority(client),versionArtifact[1])};}catch(error){handleVersionError(error);}
+          });
+          const bytes=result.bytes as Buffer;
+          res.writeHead(200,{'Content-Type':'application/json','Content-Length':bytes.length,'Content-Disposition':'attachment; filename="scene-version.excalidraw"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}).end(bytes);return;
         }
         fail(res,405,'METHOD_NOT_ALLOWED');return;
       }
@@ -425,7 +443,7 @@ export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[
       if (req.method !== 'POST' || !isInitializeRequest(parsed)) throw new AccessError(400, 'INITIALIZE_REQUIRED');
       if (sessions.size >= 1000) throw new AccessError(503, 'SESSION_LIMIT');
       const client = api;
-      const server = createMcpServer(client, options.audit,exports,publicURL());
+      const server = createMcpServer(client, options.audit,exports,publicURL(),versions);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
         enableJsonResponse: true,

@@ -15,6 +15,7 @@ Self-hosted workspaces and editable Excalidraw scenes.
 - [Embedded figure planning API](docs/ai-figure-plan.md): authenticated prompt contract, four native presets, preview and explicit editor apply.
 - [Version history](docs/version-history.md): immutable checkpoint API, authorization, retry semantics and limits.
 - MCP version metadata candidate: `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` requires independent `version:read`, current scene access and enabled history; returns metadata only, default 20/maximum 50. No checkpoint content or signed image URLs. See [MCP guide](docs/mcp.md). This candidate has local tests, not production acceptance.
+- MCP historical JSON candidate: `get_scene_version({sceneRef,versionId})` requires the same independent `version:read` and returns a five-minute same-key artifact URL, not content in the tool response. Download rechecks authority/hash. Image bytes, diff, create and restore remain pending. See [MCP guide](docs/mcp.md).
 - [Comments and notifications](docs/comments-and-notifications.md): anchored threads, guest policy, moderation, pagination, inbox routes and current-authority rules.
 - [Activity](docs/activity.md): authorized workspace/scene event pages, opaque cursors, retained boundary and privacy rules.
 - [Collections](docs/collections.md): workspace/private scene-link containers, canonical routes, revisioned mutations and access invariants.

@@ -2,6 +2,8 @@
 
 2026-12-06 addendum: the active local MCP branch has a 70th tool, `list_scene_versions`, for metadata-only history under independent `version:read`; the 69-tool count below is the preceding snapshot. Historical content, diff, checkpoint creation and restore remain gaps, as do production and owner-agent acceptance.
 
+Later 2026-12-06 addendum: the branch now has 71 tools. `get_scene_version` adds an authenticated, short-lived historical JSON artifact grant with current authority/hash checks. Historical image bytes, diff, checkpoint creation/restore, live cross-service artifact and production acceptance are still gaps. This updates the historical 69/70-tool snapshots above, not their original test evidence.
+
 Owner request: check current paid Excalidraw features and build functional equivalents in Whiteboard. This is a product behavior comparison, not reuse of Excalidraw+ proprietary source, assets, branding, service, or claims. The embedded open-source editor remains pinned to the project's current version until compatibility is verified.
 
 Sources rechecked on 2026-12-05: [Plus feature comparison](https://plus.excalidraw.com/plus), [pricing comparison](https://plus.excalidraw.com/pricing), [presentation guide](https://plus.excalidraw.com/use-cases/presentations), [AI overview](https://plus.excalidraw.com/ai), [Plus changelog](https://plus.excalidraw.com/changelog), [official docs](https://plus.excalidraw.com/docs). The current feature comparison and AI overview both describe 100 Plus AI requests/day; quotas are a service policy and not a functional parity acceptance target. Paid billing methods and SOC 2 certification are service/compliance claims, not Whiteboard canvas behaviors to copy.

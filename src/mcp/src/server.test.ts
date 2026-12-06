@@ -20,6 +20,49 @@ afterEach(async()=>{await Promise.all(clients.splice(0).map(c=>c.close()));await
 async function fixture(){let revoked=false;const seen:string[]=[];const correlations:string[]=[];const api=await listen(createServer((req,res)=>{seen.push(req.url||'');if(req.headers['x-agent-call-id'])correlations.push(String(req.headers['x-agent-call-id']));res.setHeader('Content-Type','application/json');if(revoked||!['Bearer test-key-a','Bearer test-key-b'].includes(req.headers.authorization||'')){res.writeHead(401);res.end('{}');return}if(req.url==='/api/v1/agent/auth'){res.end(JSON.stringify({principalId:'agent:'+(req.headers.authorization==='Bearer test-key-a'?keyA:keyB),keyId:req.headers.authorization==='Bearer test-key-a'?keyA:keyB}));return}if(req.url?.startsWith('/api/v1/agent/workspaces')){res.end(JSON.stringify({items:[{id:'11111111-1111-4111-8111-111111111111',name:'Allowed'}]}));return}res.writeHead(404);res.end('{}')}));const journal=audit();const base=await listen(createMcpHTTP({apiURL:api,allowedOrigins:['https://whiteboard.example'],audit:journal}));return {base,api,seen,correlations,journal,revoke(){revoked=true}}}
 async function connect(base:string,key='test-key-a'){const client=new Client({name:'test',version:'1.0'});clients.push(client);const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${key}`}}});await client.connect(transport);return {client,transport}}
 describe('MCP HTTP lifecycle',()=>{
+ it('returns the version-specific error and audits it without checkpoint content',async()=>{
+  const workspaceId='11111111-1111-4111-8111-111111111111',sceneId='22222222-2222-4222-8222-222222222222',versionId='33333333-3333-4333-8333-333333333333';
+  const api=await listen(createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/api/v1/agent/auth'){res.end(JSON.stringify({principalId:`agent:${keyA}`,keyId:keyA}));return}res.end(JSON.stringify({id:versionId,sceneId:'wrong-scene',hash:'a'.repeat(64),sequence:'1',content:{secret:'private-checkpoint'}}))}));
+  const journal=audit(),base=await listen(createMcpHTTP({apiURL:api,allowedOrigins:[],audit:journal}));
+  const {client}=await connect(base);
+  const result=await client.callTool({name:'get_scene_version',arguments:{sceneRef:{workspaceId,sceneId},versionId}});
+  expect(result).toMatchObject({isError:true,content:[{type:'text',text:'INVALID_VERSION'}]});
+  const log=readFileSync(journal.path,'utf8');expect(log).not.toContain('private-checkpoint');expect(JSON.parse(log.trim().split('\n').at(-1)!)).toMatchObject({tool:'get_scene_version',failureClass:'INVALID_VERSION'});
+ });
+ it('grants historical JSON only to the same current agent key',async()=>{
+  let revoked=false;
+  const workspaceId='11111111-1111-4111-8111-111111111111',sceneId='22222222-2222-4222-8222-222222222222',versionId='33333333-3333-4333-8333-333333333333',hash='a'.repeat(64);
+  const path=`/api/v1/agent/workspaces/${workspaceId}/scenes/${sceneId}/versions/${versionId}`;
+  const api=await listen(createServer((req,res)=>{
+   res.setHeader('Content-Type','application/json');
+   if(revoked){res.writeHead(401).end('{}');return;}
+   const principal=req.headers.authorization==='Bearer test-key-a'?keyA:req.headers.authorization==='Bearer test-key-b'?keyB:null;
+   if(!principal){res.writeHead(401).end('{}');return;}
+   if(req.url==='/api/v1/agent/auth'){res.end(JSON.stringify({principalId:`agent:${principal}`,keyId:principal}));return;}
+   if(req.url===path+'/authority'){res.end(JSON.stringify({hash}));return;}
+   if(req.url===path){res.end(JSON.stringify({id:versionId,sceneId,hash,sequence:'5',content:{elements:[{id:'old-shape'}],files:{}}}));return;}
+   res.writeHead(404).end('{}');
+  }));
+  const journal=audit();
+  const base=await listen(createMcpHTTP({apiURL:api,allowedOrigins:['https://whiteboard.example'],audit:journal}));
+  const {client}=await connect(base);
+  const result=await client.callTool({name:'get_scene_version',arguments:{sceneRef:{workspaceId,sceneId},versionId}});
+  expect(result.isError).not.toBe(true);
+  const grant=JSON.parse((result.content as {text:string}[])[0].text) as {url:string;hash:string};
+  expect(grant.hash).toBe(hash);
+  expect(JSON.stringify(result)).not.toContain('old-shape');
+  const denied=await fetch(grant.url,{headers:{Authorization:'Bearer test-key-b'}});
+  expect(denied.status).toBe(404);
+  const downloaded=await fetch(grant.url,{headers:{Authorization:'Bearer test-key-a'}});
+  expect(downloaded.status).toBe(200);
+  expect(downloaded.headers.get('cache-control')).toBe('no-store');
+  expect(await downloaded.json()).toEqual({elements:[{id:'old-shape'}],files:{}});
+  const journalText=readFileSync(journal.path,'utf8');
+  expect(journalText).not.toContain('old-shape');
+  expect(journalText.split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(event=>event.tool==='get_scene_version'&&event.outcome==='success')).toEqual(expect.arrayContaining([expect.objectContaining({sceneId,scope:'version:read'})]));
+  revoked=true;
+  expect((await fetch(grant.url,{headers:{Authorization:'Bearer test-key-a'}})).status).toBe(401);
+ });
  it('forwards bounded version metadata listing and records independent scope',async()=>{
   const f=await fixture();const {client}=await connect(f.base);
   const args={workspaceId:'11111111-1111-4111-8111-111111111111',sceneId:'22222222-2222-4222-8222-222222222222',limit:20};
@@ -77,12 +120,20 @@ describe('MCP HTTP lifecycle',()=>{
   f.revoke();await expect(client.listResources()).rejects.toThrow();
  });
  it('authenticates every call and rejects bad origins',async()=>{const f=await fixture();const denied=await fetch(f.base+'/mcp',{method:'POST'});expect(denied.status).toBe(401);expect(denied.headers.get('cache-control')).toBe('no-store');expect((await fetch(f.base+'/mcp',{headers:{Authorization:'Bearer test-key-a',Origin:'https://evil.example'}})).status).toBe(403)});
- it('initializes, discovers tools, returns tenant page without totals, and rejects revoked keys',async()=>{const f=await fixture();const {client}=await connect(f.base);const tools=await client.listTools();expect(tools.tools.map(t=>t.name).sort()).toEqual(['add_elements','add_scene_to_collection','check_layout','compile_mermaid','create_chart','create_collection','create_comment_thread','create_email_invite','create_folder','create_scene','create_share_link','create_table','delete_collection','delete_comment_message','delete_elements','duplicate_scene','edit_comment_message','export_scene','generate_diagram','get_collection','get_comment_thread','get_diagram_template','get_scene','get_scene_activity','get_workspace','get_workspace_policy','list_collections','list_comment_threads','list_diagram_types','list_folders','list_invites','list_scene_overrides','list_scene_versions','list_scenes','list_share_links','list_trashed_folders','list_trashed_scenes','list_workspace_members','list_workspaces','move_folder','move_scene','patch_elements','read_diagram_format','read_freeform_format','read_presentation_format','remove_member','remove_scene_from_collection','rename_folder','rename_scene','rename_workspace','reorder_collection_scenes','reorder_presentation','reply_comment_thread','restore_folder','restore_scene','revoke_invite','revoke_share_link','screenshot_frame','search_scene_content','search_scenes','set_comment_thread_resolved','set_folder_star','set_member_role','set_scene_override','set_scene_star','trash_folder','trash_scene','update_collection','update_workspace_policy','validate_diagram']);const result=await client.callTool({name:'list_workspaces',arguments:{limit:50}});expect(result.isError).not.toBe(true);expect(JSON.stringify(result)).toContain('Allowed');expect(JSON.stringify(result)).not.toContain('total');expect(f.seen.some(p=>p.includes('limit=50'))).toBe(true);f.revoke();await expect(client.listTools()).rejects.toThrow()});
+ it('initializes, discovers tools, returns tenant page without totals, and rejects revoked keys',async()=>{const f=await fixture();const {client}=await connect(f.base);const tools=await client.listTools();expect(tools.tools.map(t=>t.name).sort()).toEqual(['add_elements','add_scene_to_collection','check_layout','compile_mermaid','create_chart','create_collection','create_comment_thread','create_email_invite','create_folder','create_scene','create_share_link','create_table','delete_collection','delete_comment_message','delete_elements','duplicate_scene','edit_comment_message','export_scene','generate_diagram','get_collection','get_comment_thread','get_diagram_template','get_scene','get_scene_activity','get_scene_version','get_workspace','get_workspace_policy','list_collections','list_comment_threads','list_diagram_types','list_folders','list_invites','list_scene_overrides','list_scene_versions','list_scenes','list_share_links','list_trashed_folders','list_trashed_scenes','list_workspace_members','list_workspaces','move_folder','move_scene','patch_elements','read_diagram_format','read_freeform_format','read_presentation_format','remove_member','remove_scene_from_collection','rename_folder','rename_scene','rename_workspace','reorder_collection_scenes','reorder_presentation','reply_comment_thread','restore_folder','restore_scene','revoke_invite','revoke_share_link','screenshot_frame','search_scene_content','search_scenes','set_comment_thread_resolved','set_folder_star','set_member_role','set_scene_override','set_scene_star','trash_folder','trash_scene','update_collection','update_workspace_policy','validate_diagram']);const result=await client.callTool({name:'list_workspaces',arguments:{limit:50}});expect(result.isError).not.toBe(true);expect(JSON.stringify(result)).toContain('Allowed');expect(JSON.stringify(result)).not.toContain('total');expect(f.seen.some(p=>p.includes('limit=50'))).toBe(true);f.revoke();await expect(client.listTools()).rejects.toThrow()});
  it('binds session to authenticated principal',async()=>{const f=await fixture();const {transport}=await connect(f.base);const result=await fetch(f.base+'/mcp',{method:'POST',headers:{Authorization:'Bearer test-key-b','Mcp-Session-Id':transport.sessionId!,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:3,method:'tools/list'})});expect(result.status).toBe(403)});
 });
 
 describe('MCP stdio remote adapter',()=>{
- it('initializes and discovers tools in a subprocess using remote API only',async()=>{const f=await fixture();const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../dist/stdio.js',import.meta.url))],env:{WHITEBOARD_API_URL:f.api,WHITEBOARD_PUBLIC_URL:f.api,WHITEBOARD_AGENT_KEY:'test-key-a',MCP_AUDIT_PATH:audit().path},stderr:'pipe'});let diagnostics='';transport.stderr?.on('data',chunk=>{diagnostics+=chunk.toString()});const client=new Client({name:'stdio-test',version:'1'});clients.push(client);await client.connect(transport);expect((await client.listTools()).tools).toHaveLength(70);expect((await client.callTool({name:'list_workspaces',arguments:{}})).isError).not.toBe(true);await client.close();expect(diagnostics).not.toContain('test-key-a')});
+ it('preserves version artifact capacity errors from remote HTTP in stdio and audit',async()=>{
+  const api=await listen(createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/api/v1/agent/auth'){res.end(JSON.stringify({principalId:`agent:${keyA}`,keyId:keyA}));return}if(req.url==='/mcp/version-exports'){res.writeHead(429).end(JSON.stringify({code:'VERSION_CAPACITY'}));return}res.writeHead(404).end('{}')}));
+  const journal=audit(),transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../dist/stdio.js',import.meta.url))],env:{WHITEBOARD_API_URL:api,WHITEBOARD_PUBLIC_URL:api,WHITEBOARD_AGENT_KEY:'test-key-a',MCP_AUDIT_PATH:journal.path},stderr:'pipe'});
+  const client=new Client({name:'stdio-version-error',version:'1'});clients.push(client);await client.connect(transport);
+  const result=await client.callTool({name:'get_scene_version',arguments:{sceneRef:{workspaceId:'11111111-1111-4111-8111-111111111111',sceneId:'22222222-2222-4222-8222-222222222222'},versionId:'33333333-3333-4333-8333-333333333333'}});
+  expect(result).toMatchObject({isError:true,content:[{type:'text',text:'VERSION_CAPACITY'}]});
+  expect(JSON.parse(readFileSync(journal.path,'utf8').trim().split('\n').at(-1)!)).toMatchObject({tool:'get_scene_version',failureClass:'VERSION_CAPACITY'});
+ });
+ it('initializes and discovers tools in a subprocess using remote API only',async()=>{const f=await fixture();const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../dist/stdio.js',import.meta.url))],env:{WHITEBOARD_API_URL:f.api,WHITEBOARD_PUBLIC_URL:f.api,WHITEBOARD_AGENT_KEY:'test-key-a',MCP_AUDIT_PATH:audit().path},stderr:'pipe'});let diagnostics='';transport.stderr?.on('data',chunk=>{diagnostics+=chunk.toString()});const client=new Client({name:'stdio-test',version:'1'});clients.push(client);await client.connect(transport);expect((await client.listTools()).tools).toHaveLength(71);expect((await client.callTool({name:'list_workspaces',arguments:{}})).isError).not.toBe(true);await client.close();expect(diagnostics).not.toContain('test-key-a')});
  it('writes only JSON-RPC MCP frames to stdout',async()=>{const f=await fixture();const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/stdio.js',import.meta.url))],{env:{WHITEBOARD_API_URL:f.api,WHITEBOARD_PUBLIC_URL:f.api,WHITEBOARD_AGENT_KEY:'test-key-a',MCP_AUDIT_PATH:audit().path},stdio:['pipe','pipe','pipe']});let output='';let stderr='';child.stdout.on('data',chunk=>{output+=chunk.toString()});child.stderr.on('data',chunk=>{stderr+=chunk.toString()});try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'frames',version:'1'}}})+'\n');await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('No initialization frame')),3000);child.stdout.on('data',()=>{if(output.includes('\n')){clearTimeout(timer);resolve()}})});const frames=output.trim().split('\n').map(line=>JSON.parse(line));expect(frames[0]).toMatchObject({jsonrpc:'2.0',id:1,result:{serverInfo:{name:'whiteboard'}}});expect(output+stderr).not.toContain('test-key-a')}finally{child.kill();await new Promise<void>(r=>child.once('exit',()=>r()))}});
 });
 

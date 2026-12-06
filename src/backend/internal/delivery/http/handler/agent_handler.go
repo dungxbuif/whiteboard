@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type AgentHandler struct {
@@ -220,18 +219,8 @@ func (h *AgentHandler) Routes() http.Handler {
 			agentError(w, r, domain.ErrAgentInput)
 			return
 		}
-		var in struct {
-			RequestID     uuid.UUID  `json:"requestId"`
-			Access        string     `json:"access"`
-			AllowComments bool       `json:"allowComments"`
-			Password      string     `json:"password"`
-			ExpiresAt     *time.Time `json:"expiresAt"`
-		}
-		if !decodeSharing(w, r, &in) {
-			return
-		}
-		if in.RequestID == uuid.Nil {
-			agentError(w, r, domain.ErrAgentInput)
+		var in agentCreateShareLinkRequest
+		if !decodeAgentCreateShareLink(w, r, &in) {
 			return
 		}
 		out, err := h.agents.CreateShareLink(r.Context(), agentPrincipal(r), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ref, in.RequestID, domain.CreateShareLink{Access: in.Access, AllowComments: in.AllowComments, Password: in.Password, ExpiresAt: in.ExpiresAt})
@@ -903,6 +892,39 @@ func (h *AgentHandler) Routes() http.Handler {
 			return
 		}
 		writeJSONResponse(w, http.StatusOK, page)
+	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		versionID, parseErr := uuid.Parse(chi.URLParam(r, "versionId"))
+		if err != nil || ref.SceneID == uuid.Nil || parseErr != nil || versionID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		version, err := h.agents.GetSceneVersion(r.Context(), agentPrincipal(r), ref, versionID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		encoder := json.NewEncoder(w)
+		encoder.SetEscapeHTML(false)
+		_ = encoder.Encode(version)
+	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions/{versionId}/authority", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		versionID, parseErr := uuid.Parse(chi.URLParam(r, "versionId"))
+		if err != nil || ref.SceneID == uuid.Nil || parseErr != nil || versionID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		hash, err := h.agents.CheckSceneVersion(r.Context(), agentPrincipal(r), ref, versionID)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, http.StatusOK, map[string]string{"hash": hash})
 	})
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/export-projection", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)

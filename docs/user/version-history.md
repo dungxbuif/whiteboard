@@ -1,6 +1,6 @@
 # Version history
 
-An owner can give an agent the independent `version:read` scope to list checkpoint metadata through MCP. This does not grant scene content, old image URLs, checkpoint creation or restore. A scene-targeted key reads only its selected scenes; workspace history policy and current access still apply. The `list_scene_versions` tool is in the local release candidate and is not yet a production feature.
+An owner can give an agent the independent `version:read` scope to list checkpoint metadata and download immutable checkpoint JSON through MCP. This does not grant current scene content, historical image bytes, checkpoint creation or restore. A scene-targeted key reads only its selected scenes; workspace history policy and current access still apply. The `list_scene_versions` and `get_scene_version` tools are in the local release candidate and are not yet production features.
 
 Version history saves a durable scene copy at one exact collaboration sequence.
 Editors can create named checkpoints and pin important entries. Viewers can

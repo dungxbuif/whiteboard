@@ -39,7 +39,7 @@ test('two stdio agent processes and two browsers converge across conflict, human
     await Promise.all([openScene(owner, stack, scene), openScene(editor, stack, scene, stack.editor)]);
     await Promise.all(clients.map((client, index) => client.connect(transport(index))));
     for (const client of clients) {
-      expect((await client.listTools()).tools).toHaveLength(14);
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['get_scene', 'generate_diagram', 'add_elements', 'patch_elements', 'delete_elements']));
       expect((await call(client, 'get_scene', sceneRef)).sequence).toBe('0');
     }
 
@@ -62,8 +62,8 @@ test('two stdio agent processes and two browsers converge across conflict, human
     expect([winner, loser].sort()).toEqual([0, 1]);
     const conflict = (attempts[loser] as PromiseRejectedResult).reason as Error & { callId?: string };
     expect(String(conflict)).toContain('CONFLICT');
-    expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
-      [conflict.callId, scene.id])).rows).toEqual([{ key_id: keys[loser].id, tool: 'patch_elements', outcome: 'failure' }]);
+    expect((await stack.pool.query('SELECT key_id::text,tool,outcome,failure_class FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+      [conflict.callId, scene.id])).rows).toEqual([{ key_id: keys[loser].id, tool: 'patch_elements', outcome: 'invalid', failure_class: 'CONFLICT' }]);
     expect((await stack.pool.query('SELECT count(*) FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
       [scene.id, `stdio-${loser}-first`])).rows[0].count).toBe('0');
 

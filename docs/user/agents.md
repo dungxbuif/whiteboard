@@ -27,7 +27,7 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `version:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, and `scene:permissions:manage`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can read version metadata only on its selected scenes; it cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
+Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `version:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, and `scene:permissions:manage`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can read checkpoint metadata and JSON only on its selected scenes; it cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
 
 In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage, workspace settings, member and invitation management, and scene duplicate. Selecting specific scenes disables workspace-wide settings/member/invitation/collection/folder scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
 
@@ -35,7 +35,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **70 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **71 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -73,6 +73,7 @@ This table is the agent-readable inventory of the **70 tools in this local relea
 | `search_scene_content` | `scene:read` | Find native elements by text, type or direct frame membership, including scenes too large for `get_scene`. Results follow saved order, at most 50 elements and 220 KiB per page. The signed cursor expires after five minutes and rejects changed scene sequence or filters. |
 | `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
 | `list_scene_versions` | `version:read` | Page up to 50 version metadata rows for an allowed scene, newest first; default 20. The key creator must still own the workspace. No checkpoint content or image URLs. |
+| `get_scene_version` | `version:read` | Return a five-minute same-key grant for checkpoint JSON. Use `sceneRef` and `versionId`; download with the same bearer key and verify bytes with `artifactSha256`. Historical image bytes are not included. |
 | `list_share_links` | `scene:share` | Page at most 50 scene link metadata rows; no token or password is returned. |
 | `create_share_link` | `scene:share` | Create a view/edit public scene link with UUID `requestId`, optional password and expiry. Exact retry returns the same token while the link remains active. |
 | `revoke_share_link` | `scene:share` | Revoke a link and its guest sessions; repeated calls converge. |
@@ -135,6 +136,11 @@ To let an agent maintain existing workspace members, create a separate workspace
 To invite someone, grant a separate workspace-wide `workspace:invites:manage` key to the agent. Call `create_email_invite({workspaceId,email,role:"viewer"})` (or `"editor"`) and save the returned `inviteUrl` immediately. Deliver the link to the intended person yourself; the server sends no email. `list_invites({workspaceId,cursor?,limit?})` shows pending metadata, never a lost URL. If creation may have succeeded but its response was lost, list pending invitations, revoke the ambiguous one with `revoke_invite({workspaceId,inviteId})`, and deliberately create a replacement. Do not automatically retry creation: it creates another secret link. After an uncertain revoke, check the pending list before acting again. Invites expire after seven days and work once.
 
 To let an agent manage public links for one scene, create a key with `scene:share` and that scene ID in `sceneIds`. Call `list_share_links({sceneRef,limit:50})` for metadata, `create_share_link({sceneRef,requestId,access:"view",allowComments:false,password?,expiresAt?})` to receive a link token, or `revoke_share_link({sceneRef,linkId})` to close it. `access` may be `view` or `edit`; password is 6–72 UTF-8 bytes and `expiresAt` must be a future ISO timestamp. Build the guest URL from your configured public origin as `<public-origin>/p/<token>`. The token is a bearer secret: send the URL to the intended guest through a trusted channel, never in a prompt or log. Retrying the exact create call with the same key and UUID returns the same token while its link is active; changed input returns `REQUEST_ID_REUSED`. After revocation, retrying creation with that request ID returns `NOT_FOUND`; create a new link with a new ID if needed. List never shows raw tokens or password hashes. The key creator must remain workspace owner, and a scene-targeted key cannot operate on other scenes. This is scene-wide sharing; slide-only links and live-presentation invitations use separate controls.
+
+For share-link passwords, the limit counts UTF-8 bytes rather than visible
+characters: `ééé` is six bytes, and 24 copies of `界` are 72 bytes. Both work.
+Passwords are preserved exactly; there is no trimming, Unicode normalization or
+truncation. Omit `password` to create an unprotected link.
 
 Implementation verification: isolated PostgreSQL tests check scope/target
 intersection, revoked owner/key, hash-only storage and room credential

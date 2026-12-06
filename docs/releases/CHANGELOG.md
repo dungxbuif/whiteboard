@@ -18,6 +18,10 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Historical scene JSON MCP candidate (2026-12-06): `get_scene_version` returns a five-minute same-key artifact under independent `version:read`, with Go authority/hash recheck and migration `000055`. Go, MCP grant/key isolation, live MCP→Go→PostgreSQL artifact and full suites pass locally. Historical image bytes, diff/create/restore and production acceptance remain. [Design](../work/tickets/WB-MCP-VERSION-CONTENT/DETAIL_DESIGN.md).
+
+- Agent share-link Unicode validation (Task B, 2026-12-06): a dedicated Go DTO explicitly validates the established 6–72 UTF-8 byte password limits. Focused tests cover Unicode boundaries, exact HTTP method/body and real public-session password exchange. No production release. [Evidence](../work/bugs/WB-MCP-SHARE-UNICODE/DETAIL_DESIGN.md).
+
 - Workspace library Import role correction (2026-12-06): only owners see Import in the canvas and dashboard. Editors retain browsing, exporting and insertion. Local two-role browser/API checks pass; production acceptance remains. [Proof](../work/verification/2026-12-06-library-import-role.md).
 
 - Frame screenshot MCP candidate (2026-12-06): `screenshot_frame` exports one live native frame as exact-size SVG or PNG under `scene:export`, with a five-minute principal-bound download and captured revision. Local renderer/service and focused MCP→Go→PostgreSQL checks pass. Nested/image-heavy, two-browser and production acceptance remain. [Proof](../work/verification/2026-12-06-frame-screenshot.md).

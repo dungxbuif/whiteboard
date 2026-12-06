@@ -33,4 +33,9 @@ This slice covers scene-wide share links. Slide-only share/embed, invitations, m
 
 ## Implementation reconciliation
 
+Task B makes the previous Unicode correction explicit in a dedicated agent DTO
+and adds byte-boundary, exact HTTP method/body and public-session exchange
+regressions. The bounded change leaves usecase/hash/lock/audit behavior with the
+controller. [Task B design and evidence](../../bugs/WB-MCP-SHARE-UNICODE/DETAIL_DESIGN.md).
+
 The Go service, HTTP routes, migration `000048`, owner key UI and three MCP tools are implemented on the feature branch. `scene:share` is independent of scene read/write/export. Bcrypt happens after an initial authority/receipt check and before the audited workspace transaction; authority and receipt are checked again inside it. A focused six-byte Unicode password regression failed before the agent HTTP DTO stopped applying the human validator and passes under the agent's documented byte contract. [Local verification](../../verification/2026-12-06-agent-share-links.md) records Go, MCP, frontend and real two-agent/two-browser results. Owner-supplied agent and protected production acceptance remain open.

@@ -282,8 +282,8 @@ test('two independent agents and two browsers converge, conflict safely and isol
       expect(receipt).toEqual([{ principal_type: 'agent', principal_id: `agent:${key.id}`, sequence: write.receipt.sequence }]);
     }
     expect(staleCallId).toMatch(/^[0-9a-f-]{36}$/);
-    expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2', [staleCallId, scene.id])).rows)
-      .toEqual([{ key_id: secondKey.id, tool: 'generate_diagram', outcome: 'failure' }]);
+    expect((await stack.pool.query('SELECT key_id::text,tool,outcome,failure_class FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2', [staleCallId, scene.id])).rows)
+      .toEqual([{ key_id: secondKey.id, tool: 'generate_diagram', outcome: 'invalid', failure_class: 'CONFLICT' }]);
     expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2', [scene.id, 'agent-two-stale'])).rows[0].count).toBe(0);
     const beforeDelete = await call(second, 'get_scene', sceneRef);
     const deletion = await call(second, 'delete_elements', {
@@ -731,8 +731,8 @@ test('three keyed agents preserve independent patches across conflict retries an
         [scene.id, requestId])).rows).toEqual([{ principal_id: `agent:${keys[index].id}`, sequence: write.receipt.sequence }]);
     }
     for (const { index, error } of losers) {
-      expect((await stack.pool.query('SELECT key_id::text,tool,outcome FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
-        [(error as { callId?: string }).callId, scene.id])).rows).toEqual([{ key_id: keys[index].id, tool: 'patch_elements', outcome: 'failure' }]);
+      expect((await stack.pool.query('SELECT key_id::text,tool,outcome,failure_class FROM agent_operation_audit WHERE correlation_id=$1 AND scene_id=$2',
+        [(error as { callId?: string }).callId, scene.id])).rows).toEqual([{ key_id: keys[index].id, tool: 'patch_elements', outcome: 'invalid', failure_class: 'CONFLICT' }]);
       expect((await stack.pool.query('SELECT count(*)::int AS count FROM collab_mutation_audit WHERE scene_id=$1 AND request_id=$2',
         [scene.id, `three-agent-first-${index}`])).rows).toEqual([{ count: 0 }]);
     }

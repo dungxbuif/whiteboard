@@ -59,6 +59,14 @@ func (r *VersionRepository) Version(ctx domain.Context, ref domain.SceneRef, id 
 	}
 	return versionFromRow(row), nil
 }
+func (r *VersionRepository) VersionHash(ctx domain.Context, ref domain.SceneRef, id uuid.UUID) (string, error) {
+	var row sceneVersionRow
+	err := accessDB(ctx, r.db).Where("workspace_id=? AND scene_id=? AND id=?", ref.WorkspaceID, ref.SceneID, id).Select("content_hash").First(&row).Error
+	if err != nil {
+		return "", accessError(err)
+	}
+	return row.ContentHash, nil
+}
 func (r *VersionRepository) SetVersionMetadata(ctx domain.Context, ref domain.SceneRef, id uuid.UUID, expected int64, label *string, pinned *bool) (domain.SceneVersion, error) {
 	db, err := requireCommentTransaction(ctx, ref.WorkspaceID)
 	if err != nil {

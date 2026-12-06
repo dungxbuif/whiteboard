@@ -28,6 +28,13 @@ Real disposable PostgreSQL proves legacy active/inactive/password preservation, 
 
 ## Verified implementation details
 
+The agent share-link creation route uses its own DTO. Optional passwords are
+bounded to 6–72 UTF-8 bytes by validating a byte slice; string `min/max` validators
+count code points and must not be reused here. Unicode is neither normalized
+nor truncated. Omitted/empty Go input keeps the existing unprotected-link
+behavior; MCP requires a supplied password to meet the byte bounds.
+[Focused regression evidence](../work/bugs/WB-MCP-SHARE-UNICODE/DETAIL_DESIGN.md).
+
 Public errors use `{code,message,requestId}`; 400 malformed input, 401 password/session challenge, 403 prohibited operation, 404 inaccessible/revoked/expired scope, 413 oversized body, 503 unavailable authority. DTOs reject unknown fields and trailing JSON, and cap sharing JSON at 4 KiB. New credential responses set Cache-Control: no-store. Legacy protected scene reads use POST JSON at the existing path; GET ignores password queries. Production legacy reads also use the current public resolver under a workspace lock.
 
 Credential SQL operations suppress GORM parameter logging. Router middleware removes the entire legacy query before downstream handlers/logging and replaces the token in RequestURI. URL.Path remains for routing; reverse-proxy/access tracing must separately redact that legacy path at release. Never log raw Authorization or JSON credentials.

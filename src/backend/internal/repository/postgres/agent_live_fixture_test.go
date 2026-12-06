@@ -32,6 +32,12 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	mustExec(t, r.db, string(migration))
+	versionMigration, e := os.ReadFile("../../../migrations/000018_scene_versions.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, r.db, string(versionMigration))
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
 	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}' WHERE id=?`, ref.SceneID)
 	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), a, []byte(strings.Repeat("r", 32)))
 	caps, _ := usecase.NewCapabilityService(a, nil, nil, []byte(strings.Repeat("g", 32)))
@@ -40,7 +46,7 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	h := handler.NewAgentHandler(s, rooms, a)
-	versions := usecase.NewVersionService(NewVersionRepository(r.db), nil, caps, remote)
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), usecase.NewFeatureService(NewFeatureRepository(r.db), a), caps, remote)
 	versions.SetDuplicateDependencies(NewSceneRepository(r.db), NewFolderRepository(r.db), &agentDuplicateStagerStub{}, a)
 	s.SetDuplicateService(versions)
 	h.SetBridge(usecase.NewAgentBridge(s, rooms, caps, remote))
@@ -55,7 +61,7 @@ func TestAgentLiveFixture(t *testing.T) {
 	defer api.Close()
 	keys := map[string]string{}
 	ids := map[string]string{}
-	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "write": {domain.ScopeSceneWrite, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}} {
+	for label, scopes := range map[string][]string{"full": {domain.ScopeSceneRead, domain.ScopeSceneWrite, domain.ScopeSceneCreate, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "write": {domain.ScopeSceneWrite, domain.ScopeSceneDuplicate, domain.ScopeSceneExport}, "read": {domain.ScopeSceneRead}, "export": {domain.ScopeSceneExport}, "version": {domain.ScopeVersionRead}, "versionOther": {domain.ScopeVersionRead}} {
 		key, e := s.CreateAgentKey(context.Background(), owner, scopes, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
 		if e != nil {
 			t.Fatal(e)

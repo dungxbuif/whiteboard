@@ -45,6 +45,7 @@ it('rejects over-limit native batches and command bytes before calling Go',async
 });
 
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
@@ -78,6 +79,27 @@ it('applies real MCP → Go → Node mutations with durable receipts, scopes, ac
   const connect=async(key:string)=>{const c=new Client({name:'live',version:'1'});clients.push(c);await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+(mcp!.address() as {port:number}).port+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+key}}}));return c};
   const full=await connect(f.keys.full),write=await connect(f.keys.write),read=await connect(f.keys.read),exporter=await connect(f.keys.export);
   const call=async(client:Client,name:string,args:Record<string,unknown>)=>{const r=await client.callTool({name,arguments:args});if(r.isError)throw new Error((r.content as {text:string}[])[0].text);return JSON.parse((r.content as {text:string}[])[0].text)};
+  const version=await connect(f.keys.version);
+  const versionId='99999999-9999-4999-8999-999999999999';
+  const archived=JSON.stringify({elements:[],appState:{viewBackgroundColor:'#fafafa'},files:{}});
+  const archivedHash=createHash('sha256').update(archived).digest('hex');
+  await pool.query(`INSERT INTO scene_versions(id,workspace_id,scene_id,document_id,source_sequence,content,content_bytes,content_hash,byte_size,kind,creator_kind,creator_id,request_id,payload_hash) VALUES ($1,$2,$3,gen_random_uuid(),0,$4::jsonb,convert_to($4::text,'UTF8'),$5,octet_length($4::text),'manual','user','fixture','mcp-version',repeat('b',64))`,[versionId,f.ref.workspaceId,f.ref.sceneId,archived,archivedHash]);
+  const versionList=await call(version,'list_scene_versions',{workspaceId:f.ref.workspaceId,sceneId:f.ref.sceneId});
+  expect(versionList.items.map((item:{id:string})=>item.id)).toContain(versionId);
+  const versionGrant=await call(version,'get_scene_version',{sceneRef:f.ref,versionId});
+  expect(versionGrant).toMatchObject({versionId,hash:archivedHash,sequence:'0'});
+  expect(JSON.stringify(versionGrant)).not.toContain('viewBackgroundColor');
+  await connect(f.keys.versionOther);
+  expect((await fetch(versionGrant.url,{headers:{authorization:'Bearer '+f.keys.versionOther}})).status).toBe(404);
+  const historicalDownload=await fetch(versionGrant.url,{headers:{authorization:'Bearer '+f.keys.version}});
+  expect(historicalDownload.status).toBe(200);
+  const historicalBytes=Buffer.from(await historicalDownload.arrayBuffer());
+  expect(JSON.parse(historicalBytes.toString('utf8'))).toEqual(JSON.parse(archived));
+  expect(versionGrant.artifactSha256).toBe(createHash('sha256').update(historicalBytes).digest('hex'));
+  expect((await pool.query("SELECT count(*)::int AS count FROM agent_operation_audit WHERE tool='get_scene_version' AND scope='version:read' AND outcome='success'")).rows[0].count).toBe(3);
+  expect(readFileSync(join(dir,'audit.jsonl'),'utf8')).not.toContain('viewBackgroundColor');
+  await pool.query('UPDATE agent_keys SET revoked_at=now() WHERE id=$1',[f.keyIds.version]);
+  expect((await fetch(versionGrant.url,{headers:{authorization:'Bearer '+f.keys.version}})).status).toBe(401);
   for(const principal of [full,read]){
    const listed=await call(principal,'list_scenes',{workspaceId:f.ref.workspaceId});
    expect(JSON.stringify(listed.items)).toContain(f.ref.sceneId);

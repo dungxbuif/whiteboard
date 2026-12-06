@@ -467,14 +467,36 @@ func (s *VersionService) List(ctx domain.Context, principal domain.Principal, re
 	return out, nil
 }
 
-func (s *VersionService) Get(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, id uuid.UUID) (domain.SceneVersion, error) {
+// GetRaw returns the immutable checkpoint without minting image URLs. Agent
+// transports use this boundary to keep storage credentials out of tool data.
+func (s *VersionService) GetRaw(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, id uuid.UUID) (domain.SceneVersion, error) {
 	if id == uuid.Nil || s.repo == nil || s.features == nil {
 		return domain.SceneVersion{}, domain.ErrInvalidVersionInput
 	}
 	if err := s.features.Require(ctx, principal, ref, domain.FeatureVersionRead); err != nil {
 		return domain.SceneVersion{}, err
 	}
+	return s.repo.Version(ctx, ref, id)
+}
+
+func (s *VersionService) CheckRaw(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, id uuid.UUID) (string, error) {
+	if id == uuid.Nil || s.repo == nil || s.features == nil {
+		return "", domain.ErrInvalidVersionInput
+	}
+	if err := s.features.Require(ctx, principal, ref, domain.FeatureVersionRead); err != nil {
+		return "", err
+	}
+	if checker, ok := s.repo.(interface {
+		VersionHash(domain.Context, domain.SceneRef, uuid.UUID) (string, error)
+	}); ok {
+		return checker.VersionHash(ctx, ref, id)
+	}
 	version, err := s.repo.Version(ctx, ref, id)
+	return version.Hash, err
+}
+
+func (s *VersionService) Get(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, id uuid.UUID) (domain.SceneVersion, error) {
+	version, err := s.GetRaw(ctx, principal, ref, id)
 	if err != nil {
 		return domain.SceneVersion{}, err
 	}

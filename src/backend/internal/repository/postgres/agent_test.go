@@ -190,6 +190,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(versionReadMigration))
+	versionContentMigration, e := os.ReadFile("../../../migrations/000055_agent_version_content.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(versionContentMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -240,6 +245,36 @@ func TestAgentVersionReadIndependentScope(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.NextCursor == "" || len(page.Items[0].Content) != 0 || len(page.Items[0].Assets) != 0 {
 		t.Fatalf("metadata-only history: %+v %v", page, err)
 	}
+	rawVersion, err := agents.GetSceneVersion(ctx, p, ref, page.Items[0].ID)
+	if err != nil || string(rawVersion.Content) != "{}" || len(rawVersion.Assets) != 0 {
+		t.Fatalf("raw history should contain immutable JSON without signed asset URLs: %+v %v", rawVersion, err)
+	}
+	checkedHash, err := agents.CheckSceneVersion(ctx, p, ref, rawVersion.ID)
+	if err != nil || checkedHash != rawVersion.Hash {
+		t.Fatalf("version authority recheck: %q %v", checkedHash, err)
+	}
+	routes := handler.NewAgentHandler(agents, nil, access).Routes()
+	versionPath := "/workspaces/" + ref.WorkspaceID.String() + "/scenes/" + ref.SceneID.String() + "/versions/" + rawVersion.ID.String()
+	for path, wantBody := range map[string]string{versionPath: `"content":{}`, versionPath + "/authority": `"hash":"` + rawVersion.Hash + `"`} {
+		request := httptest.NewRequest("GET", path, nil)
+		request.Header.Set("Authorization", "Bearer "+key.Key)
+		response := httptest.NewRecorder()
+		routes.ServeHTTP(response, request)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), wantBody) || strings.Contains(response.Body.String(), "signedUrl") {
+			t.Fatalf("raw version HTTP %s: %d %s", path, response.Code, response.Body.String())
+		}
+	}
+	var contentAudit int64
+	if err = r.db.Table("agent_operation_audit").Where("tool=? AND scope=?", "get_scene_version", domain.ScopeVersionRead).Count(&contentAudit).Error; err != nil || contentAudit != 4 {
+		t.Fatalf("raw history audit: %d %v", contentAudit, err)
+	}
+	downMigration, err := os.ReadFile("../../../migrations/000055_agent_version_content.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.db.Exec(string(downMigration)).Error; err == nil {
+		t.Fatal("migration 55 rolled back after historical-content audit")
+	}
 	continued, err := agents.ListSceneVersions(ctx, p, ref, page.NextCursor, 1)
 	if err != nil || len(continued.Items) != 1 || continued.NextCursor != "" || continued.Items[0].ID == page.Items[0].ID {
 		t.Fatalf("history cursor: %+v %v", continued, err)
@@ -270,6 +305,9 @@ func TestAgentVersionReadIndependentScope(t *testing.T) {
 	if err = features.Require(ctx, p, ref, domain.FeatureVersionRead); err != domain.ErrFeatureDisabled {
 		t.Fatalf("disabled history: %v", err)
 	}
+	if _, err = agents.CheckSceneVersion(ctx, p, ref, rawVersion.ID); err != domain.ErrFeatureDisabled {
+		t.Fatalf("disabled artifact authority: %v", err)
+	}
 	if _, err = agents.ListSceneVersions(ctx, p, ref, "", 20); err != domain.ErrFeatureDisabled {
 		t.Fatalf("disabled history via agent route: %v", err)
 	}
@@ -282,6 +320,9 @@ func TestAgentVersionReadIndependentScope(t *testing.T) {
 	}
 	if _, err = agents.ListSceneVersions(ctx, p, ref, "", 20); err == nil {
 		t.Fatal("revoked key listed history")
+	}
+	if _, err = agents.CheckSceneVersion(ctx, p, ref, rawVersion.ID); err == nil {
+		t.Fatal("revoked key rechecked historical artifact")
 	}
 }
 func TestAgentShareScopeCanTargetOneScene(t *testing.T) {
