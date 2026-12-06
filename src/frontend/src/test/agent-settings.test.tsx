@@ -5,6 +5,17 @@ import api from '../lib/api';
 vi.mock('../lib/api',()=>({default:{get:vi.fn(),post:vi.fn(),delete:vi.fn()}}));
 afterEach(cleanup);beforeEach(()=>{vi.resetAllMocks();vi.mocked(api.get).mockResolvedValue({data:[]});vi.mocked(api.post).mockResolvedValue({data:{id:'key-1',scopes:['scene:read'],sceneIds:[],createdAt:'2026-10-16',revokedAt:null,key:'private-once'}})});
 describe('agent settings',()=>{
+ it.each([false,true])('issues independent activity scope with scene targeting %s',async targeted=>{
+  render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
+  fireEvent.click(screen.getByLabelText('Discover this workspace'));
+  fireEvent.click(screen.getByLabelText('Read scenes'));
+  fireEvent.click(screen.getByLabelText('Read feature activity'));
+  if(targeted)fireEvent.click(screen.getByLabelText('Scene one'));
+  expect(screen.getByLabelText('Read feature activity')).toBeEnabled();
+  expect(screen.getByText(/workspace activity requires an unrestricted key/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Create key'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['activity:read'],sceneIds:targeted?['scene-1']:[]}));
+ });
  it('issues version-only authority for a selected scene',async()=>{
   render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
   fireEvent.click(screen.getByLabelText('Read scenes'));

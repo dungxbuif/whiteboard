@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 
 const scopeOptions = [
   ['workspace:read', 'Discover this workspace'],
+  ['activity:read', 'Read feature activity'],
   ['workspace:settings:manage', 'Manage workspace settings'],
   ['workspace:members:manage', 'Manage members'],
   ['workspace:invites:manage', 'Manage invitations'],
@@ -112,6 +113,7 @@ function AgentKeyEditor({ workspaceId, scenes }: Omit<Props, 'isOwner'>) {
             </label>
           ))}
         </fieldset>
+        {scopes.includes('activity:read') && <p className="text-sm text-muted-foreground">Read retained feature activity. Selected scenes limit this scope to their scene feeds; workspace activity requires an unrestricted key.</p>}
         {scopes.includes('scene:duplicate') && !scopes.includes('scene:export') && <p className="text-sm text-muted-foreground">Copy scenes requires Export scenes too.</p>}
         {Boolean(scenes?.length) && (
           <fieldset disabled={busy} className="space-y-3">
