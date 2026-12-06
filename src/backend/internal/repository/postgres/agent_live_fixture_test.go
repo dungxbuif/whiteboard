@@ -52,6 +52,11 @@ func TestAgentLiveFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	mustExec(t, r.db, string(elementOrderMigration))
+	elementMoveMigration, e := os.ReadFile("../../../migrations/000062_agent_element_move.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, r.db, string(elementMoveMigration))
 	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
 	mustExec(t, r.db, `UPDATE scenes SET content='{"elements":[],"appState":{},"files":{}}' WHERE id=?`, ref.SceneID)
 	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), a, []byte(strings.Repeat("r", 32)))

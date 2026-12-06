@@ -313,6 +313,160 @@ func TestAgentElementOrderMigrationRoundTripWithoutAudit(t *testing.T) {
 	}
 }
 
+func TestAgentElementMoveBridgeBindsToolAndWriteScope(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	migration, err := os.ReadFile("../../../migrations/000062_agent_element_move.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(migration))
+	ctx := context.Background()
+	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	caps, _ := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	principal := func(scope string) domain.Principal {
+		key, err := agents.CreateAgentKey(ctx, owner, []string{scope}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := agents.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write, read := principal(domain.ScopeSceneWrite), principal(domain.ScopeSceneRead)
+	command := func(op string) usecase.AgentCommandInput {
+		payload, _ := json.Marshal(map[string]any{
+			"workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String(), "requestId": uuid.NewString(), "expectedSequence": "0",
+			"commands": []map[string]any{{"op": op, "elementId": "back", "position": "after", "anchorId": "front"}},
+		})
+		return usecase.AgentCommandInput{Tool: "move_element", MutationBase64: base64.StdEncoding.EncodeToString(payload)}
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("patch")); !errors.Is(err, domain.ErrAgentInput) || remote.calls != 0 {
+		t.Fatalf("mismatched operation reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.Commands(ctx, read, ref, command("element-move")); !errors.Is(err, domain.ErrAccessDenied) || remote.calls != 0 {
+		t.Fatalf("read key reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	other := uuid.New()
+	mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", other, ref.WorkspaceID, "Other scene")
+	targetKey, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targeted, err := agents.AuthenticateAgent(ctx, targetKey.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.Commands(ctx, targeted, ref, command("element-move")); !errors.Is(err, domain.ErrInaccessible) || remote.calls != 0 {
+		t.Fatalf("foreign-scene target reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	accepted := command("element-move")
+	if _, err := bridge.Commands(ctx, write, ref, accepted); err != nil || remote.calls != 1 || remote.operation != "commands" {
+		t.Fatalf("write key: calls=%d operation=%s err=%v", remote.calls, remote.operation, err)
+	}
+	if remote.envelope["mutationBase64"] != accepted.MutationBase64 || remote.envelope["grant"] == "" {
+		t.Fatalf("writer did not receive the original signed move: %v", remote.envelope)
+	}
+	mustExec(t, r.db, "UPDATE agent_keys SET revoked_at=now() WHERE id=?", strings.TrimPrefix(write.ID, "agent:"))
+	if _, err := bridge.Commands(ctx, write, ref, command("element-move")); !errors.Is(err, domain.ErrAgentCredential) || remote.calls != 1 {
+		t.Fatalf("revoked key reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	for _, expected := range []struct {
+		outcome, failure string
+		count            int64
+	}{
+		{"invalid", "INVALID_INPUT", 1},
+		{"denied", "ACCESS_DENIED", 1},
+		{"denied", "NOT_FOUND", 1},
+		{"denied", "UNAUTHENTICATED", 1},
+	} {
+		var count int64
+		if err := r.db.Table("agent_operation_audit").Where("tool=? AND scope=? AND outcome=? AND failure_class=?", "move_element", domain.ScopeSceneWrite, expected.outcome, expected.failure).Count(&count).Error; err != nil || count != expected.count {
+			t.Fatalf("audit %s/%s count=%d want=%d err=%v", expected.outcome, expected.failure, count, expected.count, err)
+		}
+	}
+	var count int64
+	if err := r.db.Table("agent_operation_audit").Where("tool='move_element' AND scope=? AND outcome='success'", domain.ScopeSceneWrite).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("audit count=%d err=%v", count, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000062_agent_element_move.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil || !strings.Contains(err.Error(), "agent element-move audit exists") {
+		t.Fatalf("down migration did not preserve element-move audit: %v", err)
+	}
+	if err := r.db.Table("agent_operation_audit").Where("tool=?", "move_element").Count(&count).Error; err != nil || count != 5 {
+		t.Fatalf("guard changed audit history: count=%d want=5 err=%v", count, err)
+	}
+}
+
+func TestAgentElementMoveBridgeBindsExactScene(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	migration, err := os.ReadFile("../../../migrations/000062_agent_element_move.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(migration))
+	ctx := context.Background()
+	key, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := agents.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	caps, _ := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	for _, target := range []domain.SceneRef{
+		{WorkspaceID: ref.WorkspaceID, SceneID: uuid.New()},
+		{WorkspaceID: uuid.New(), SceneID: ref.SceneID},
+	} {
+		payload, err := json.Marshal(map[string]any{
+			"workspaceId": target.WorkspaceID.String(), "sceneId": target.SceneID.String(), "requestId": uuid.NewString(), "expectedSequence": "0",
+			"commands": []map[string]any{{"op": "element-move", "elementId": "back", "position": "after", "anchorId": "front"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bridge.Commands(ctx, principal, ref, usecase.AgentCommandInput{Tool: "move_element", MutationBase64: base64.StdEncoding.EncodeToString(payload)}); !errors.Is(err, domain.ErrAgentInput) || remote.calls != 0 {
+			t.Fatalf("foreign payload reached writer: calls=%d err=%v", remote.calls, err)
+		}
+	}
+	var count int64
+	if err := r.db.Table("agent_operation_audit").Where("tool=? AND scope=? AND outcome=? AND failure_class=?", "move_element", domain.ScopeSceneWrite, "invalid", "INVALID_INPUT").Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("foreign payload audit count=%d want=2 err=%v", count, err)
+	}
+}
+
+func TestAgentElementMoveMigrationRoundTripWithoutAudit(t *testing.T) {
+	r, _, _, _, _ := agentFixture(t)
+	for _, name := range []string{"000061_agent_element_order.up.sql", "000062_agent_element_move.up.sql", "000062_agent_element_move.down.sql", "000062_agent_element_move.up.sql"} {
+		migration, err := os.ReadFile("../../../migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, r.db, string(migration))
+		var constraint string
+		if err := r.db.Raw("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='agent_operation_audit'::regclass AND conname='agent_operation_audit_tool_check'").Scan(&constraint).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(constraint, "set_canvas_settings") || !strings.Contains(constraint, "reorder_elements") {
+			t.Fatal("migration lost prior canvas-settings or element-order audit support")
+		}
+		wantElementMove := name == "000062_agent_element_move.up.sql"
+		if strings.Contains(constraint, "move_element") != wantElementMove {
+			t.Fatalf("%s: incorrect element-move constraint: %s", name, constraint)
+		}
+	}
+}
+
 func TestAgentAddElementsBridgeRejectsWrongOpAndReadOnlyKey(t *testing.T) {
 	r, agents, access, owner, ref := agentFixture(t)
 	ctx := context.Background()

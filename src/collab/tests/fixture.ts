@@ -27,7 +27,7 @@ export async function fixture(){
  authority.decide=async(_token,scope,action,requestId,bytes,expectedSequence)=>{
  const version=(await pool.query('SELECT acl_version::text AS v FROM workspaces WHERE id=$1',[workspaceId])).rows[0].v;
  const now=Math.floor(Date.now()/1000);
- const claims={iss:'whiteboard-api',aud:'whiteboard-mutation',purpose:'mutation-decision',iat:now,exp:now+5,jti:randomUUID(),sub:principal.principalId,...scope,principalId:principal.principalId,principalType:principal.principalType,grantId:'membership:'+workspaceId+':'+principal.principalId,access:'edit',aclVersion:version,action,requestId,payloadHash:createHash('sha256').update(bytes).digest('hex'),...(expectedSequence?{expectedSequence}:{})};
+ const claims={iss:'whiteboard-api',aud:'whiteboard-mutation',purpose:'mutation-decision',iat:now,exp:now+15,jti:randomUUID(),sub:principal.principalId,...scope,principalId:principal.principalId,principalType:principal.principalType,grantId:'membership:'+workspaceId+':'+principal.principalId,access:'edit',aclVersion:version,action,requestId,payloadHash:createHash('sha256').update(bytes).digest('hex'),...(expectedSequence?{expectedSequence}:{})};
  return authority.verifyDecision(await signed(claims,grantSecret),{...scope,action,requestId,payloadHash:claims.payloadHash,...(expectedSequence?{expectedSequence}:{})});
  };
  return {pool,admin,schema,ref,principal,authority,async close(){await pool.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();}};

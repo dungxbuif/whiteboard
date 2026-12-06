@@ -2,6 +2,7 @@ package collab
 
 import (
 	"bytes"
+	"context"
 	"devtool/internal/domain"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,8 @@ import (
 	"time"
 )
 
-const requestTimeout = 8 * time.Second
+const requestTimeout = 20 * time.Second
+const readRequestTimeout = 8 * time.Second
 const maxErrorBytes = 4096
 
 var allowedCodes = map[string]bool{"INVALID_INPUT": true, "INVALID_UPDATE": true, "INVALID_LIBRARY": true, "UNAUTHENTICATED": true, "FORBIDDEN": true, "STALE_AUTHORITY": true, "CONFLICT": true, "GENERATED_CONTENT_MODIFIED": true, "REQUEST_ID_REUSED": true, "RATE_LIMITED": true, "UNAVAILABLE": true, "COLLAB_DISABLED": true, "PROMOTION_REQUIRED": true, "SNAPSHOT_HISTORY_LIMIT": true, "PROJECTION_TOO_LARGE": true, "SEARCH_OVERLOADED": true, "VERSION_TOO_LARGE": true, "VERSION_ASSET_UNAVAILABLE": true, "VERSION_INCOMPATIBLE": true, "FEATURE_DISABLED": true}
@@ -38,7 +40,13 @@ func (c *AgentClient) Call(ctx domain.Context, operation string, ref domain.Scen
 	if e != nil {
 		return nil, e
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", c.origin+"/internal/scenes/"+ref.SceneID.String()+"/"+operation, bytes.NewReader(payload))
+	requestContext := ctx
+	if operation != "commands" {
+		var cancel context.CancelFunc
+		requestContext, cancel = context.WithTimeout(ctx, readRequestTimeout)
+		defer cancel()
+	}
+	req, e := http.NewRequestWithContext(requestContext, "POST", c.origin+"/internal/scenes/"+ref.SceneID.String()+"/"+operation, bytes.NewReader(payload))
 	if e != nil {
 		return nil, e
 	}

@@ -9,7 +9,7 @@ import (
 const (
 	MutationAudience              = "whiteboard-mutation"
 	MutationPurpose               = "mutation-decision"
-	MutationLifetime              = 5 * time.Second
+	MutationLifetime              = 15 * time.Second
 	AssetCapabilityLifetime       = time.Minute
 	MaxAssetBytes           int64 = 10 * 1024 * 1024
 	MaxAssetBatch                 = 100

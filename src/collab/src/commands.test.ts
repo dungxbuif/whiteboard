@@ -126,3 +126,61 @@ describe('durable native element order command',()=>{
   try{expect(()=>commandUpdate(source,elementOrder(['container','cover','label']))).toThrow('Bound text must remain adjacent to its container');}finally{source.destroy();}
  });
 });
+
+describe('relative native element move command',()=>{
+ const move=(elementId:string,position:'front'|'back'|'before'|'after',anchorId?:string):SceneMutation=>({...mutation([]),commands:[{op:'element-move',elementId,position,...(anchorId?{anchorId}:{})}]} as unknown as SceneMutation);
+ const next=async(source:Y.Doc,command:SceneMutation)=> (await validateCandidate(source,commandUpdate(source,command))).content.elements.map(element=>element.id);
+ it('moves one sibling before, after, front and back while preserving other elements',async()=>{
+  const source=createSceneDoc({elements:['a','b','c','d'].map(rectangle),appState:{},files:{}});
+  try{
+   expect(await next(source,move('b','front'))).toEqual(['a','c','d','b']);
+   expect(await next(source,move('c','back'))).toEqual(['c','a','b','d']);
+   expect(await next(source,move('a','after','c'))).toEqual(['b','c','a','d']);
+   expect(await next(source,move('d','before','b'))).toEqual(['a','d','b','c']);
+   expect(materializeScene(source).elements.map(element=>element.id)).toEqual(['a','b','c','d']);
+  }finally{source.destroy();}
+ });
+ it('moves a bound container with its text and a frame with its descendants',async()=>{
+  const container={...rectangle('container'),boundElements:[{id:'label',type:'text' as const}]};
+  const label={...rectangle('label'),type:'text',containerId:'container',fontSize:20,fontFamily:1,text:'Label',textAlign:'center',verticalAlign:'middle',originalText:'Label',autoResize:true,lineHeight:1.25} as NativeElement;
+  const frame={...rectangle('frame'),type:'frame',name:'Frame'} as NativeElement;
+  const child={...rectangle('child'),frameId:'frame'};
+  const source=createSceneDoc({elements:[container,label,rectangle('cover'),frame,child,rectangle('tail')],appState:{theme:'dark'},files:{},presentationOrder:['frame']});
+  try{
+   expect(await next(source,move('container','front'))).toEqual(['cover','frame','child','tail','container','label']);
+   expect(await next(source,move('frame','back'))).toEqual(['frame','child','container','label','cover','tail']);
+   expect(()=>commandUpdate(source,move('label','front'))).toThrow('Move its container');
+   expect(materializeScene(source).presentationOrder).toEqual(['frame']);
+  }finally{source.destroy();}
+ });
+ it('rejects deleted, foreign and cross-frame targets without changing source',()=>{
+  const source=createSceneDoc({elements:[rectangle('a'),{...rectangle('deleted'),isDeleted:true},{...rectangle('frame'),type:'frame',name:'Frame'} as NativeElement,{...rectangle('child'),frameId:'frame'}],appState:{},files:{}});
+  try{
+   for(const command of [move('missing','front'),move('deleted','front'),move('child','before','a'),move('a','after','missing'),move('a','after','a')])expect(()=>commandUpdate(source,command)).toThrow();
+   expect(materializeScene(source).elements.map(element=>element.id)).toEqual(['a','deleted','frame','child']);
+  }finally{source.destroy();}
+ });
+ it('rejects a deleted bound-text anchor even when its container remains live',()=>{
+  const container={...rectangle('container'),boundElements:[{id:'label',type:'text' as const}]};
+  const label={...rectangle('label'),type:'text',containerId:'container',fontSize:20,fontFamily:1,text:'Label',textAlign:'center',verticalAlign:'middle',originalText:'Label',autoResize:true,lineHeight:1.25,isDeleted:true} as NativeElement;
+  const source=createSceneDoc({elements:[container,label,rectangle('other')],appState:{},files:{}});
+  try{expect(()=>commandUpdate(source,move('other','before','label'))).toThrow('Move anchor must be live');}finally{source.destroy();}
+ });
+ it('resolves deeply nested frame siblings without repeated ancestor scans',()=>{
+  const frames=Array.from({length:3000},(_,index)=>({...rectangle(`frame-${index}`),type:'frame' as const,name:'Nested',frameId:index?`frame-${index-1}`:null}));
+  const source=createSceneDoc({elements:[rectangle('back'),...frames,rectangle('front')],appState:{},files:{}});
+  try{
+   const started=performance.now();
+   const update=commandUpdate(source,move('back','front'));
+   expect(update.byteLength).toBeLessThan(100_000);
+   expect(performance.now()-started).toBeLessThan(3000);
+  }finally{source.destroy();}
+ },15_000);
+ it('keeps the Yjs update bounded for a scene beyond the whole-scene read limit',()=>{
+  const source=createSceneDoc({elements:Array.from({length:30_000},(_,index)=>rectangle(`shape-${index}`)),appState:{},files:{}});
+  try{
+   const update=commandUpdate(source,move('shape-1','front'));
+   expect(update.byteLength).toBeLessThan(100_000);
+  }finally{source.destroy();}
+ },30_000);
+});

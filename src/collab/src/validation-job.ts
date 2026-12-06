@@ -1,7 +1,7 @@
 import {Worker} from 'node:worker_threads';
 import type {ValidatedUpdate} from './document.js';
-export const VALIDATION_DEADLINE_MS=2000;
-export const VALIDATION_RESOURCE_LIMITS=Object.freeze({maxOldGenerationSizeMb:256,maxYoungGenerationSizeMb:16,stackSizeMb:4});
+export const VALIDATION_DEADLINE_MS=6000;
+export const VALIDATION_RESOURCE_LIMITS=Object.freeze({maxOldGenerationSizeMb:512,maxYoungGenerationSizeMb:32,stackSizeMb:4});
 export type ValidationInput={snapshot:Uint8Array;update:Uint8Array};
 type Job={input:ValidationInput;deadline:number;timer:NodeJS.Timeout;resolve:(result:ValidatedUpdate)=>void;reject:(error:Error)=>void};
 type Slot={worker:Worker;job?:Job;retiring?:boolean};

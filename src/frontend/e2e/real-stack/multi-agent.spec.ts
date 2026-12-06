@@ -710,8 +710,19 @@ test('two agents reorder native draw layers across live owner and editor browser
       await page.reload();
       await expect.poll(() => pixel(page)).toBe('#ff0000');
     }
-    expect((await call(clients[0], 'get_scene', sceneRef)).content.elements.map((item: any) => item.id)).toEqual(['layer-blue', 'layer-red']);
-    expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool IN ('add_elements','reorder_elements') AND outcome='success'")).rows[0].count).toBe('2');
+    const moved = await call(clients[0], 'move_element', {
+      sceneRef, requestId: 'layer-relative-move', expectedSequence: reordered.receipt.sequence,
+      elementId: 'layer-blue', position: 'after', anchorId: 'layer-red',
+    });
+    expect(moved.receipt.sequence).toBe(String(BigInt(reordered.receipt.sequence) + 1n));
+    for (const page of pages) {
+      await expect.poll(async () => (await elements(page)).map((item: any) => item.id)).toEqual(['layer-red', 'layer-blue']);
+      await expect.poll(() => pixel(page)).toBe('#0000ff');
+      await page.reload();
+      await expect.poll(() => pixel(page)).toBe('#0000ff');
+    }
+    expect((await call(clients[1], 'get_scene', sceneRef)).content.elements.map((item: any) => item.id)).toEqual(['layer-red', 'layer-blue']);
+    expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool IN ('add_elements','reorder_elements','move_element') AND outcome='success'")).rows[0].count).toBe('2');
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
 });
 

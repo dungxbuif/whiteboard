@@ -89,7 +89,7 @@ export class GoClient {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(remoteExport?30000:10000),
+      signal: AbortSignal.timeout(remoteExport?30000:path.endsWith('/commands')?20000:10000),
     });
     if (!response.ok) {
       let upstreamCode:string|undefined;

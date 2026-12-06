@@ -41,3 +41,31 @@ it('keeps a 30k-element search and a competing scene writer within the lock dead
  expect(writerTiming.dbMs).toBeGreaterThan(20);
  expect(writerTiming.wallMs).toBeLessThan(3000);
 },10000);
+
+it('moves one element in a 30k scene with a bounded command and durable order',async()=>{
+ const f=await fixture();cleanup.push(f.close);
+ const elements=Array.from({length:30000},(_,index)=>rectangle('shape-'+index));
+ await f.pool.query('UPDATE scenes SET content=$2 WHERE id=$1',[f.ref.sceneId,JSON.stringify({elements,appState:{},files:{}})]);
+ const store=new Persistence(f.pool,f.authority,{promoteV2:true});
+ const seeded=await store.read(f.ref,f.principal);seeded.doc.destroy();
+ await expect(store.readProjection(await signed(await f.authority.decide(f.principal.roomToken,f.ref,'scene:read','large-projection',new Uint8Array()),grantSecret),f.ref)).rejects.toMatchObject({code:'PROJECTION_TOO_LARGE'});
+ const beforeSearch=await signed(await f.authority.decide(f.principal.roomToken,f.ref,'scene:read','large-search-before',new Uint8Array()),grantSecret);
+ expect((await store.searchContent(beforeSearch,f.ref,{types:['rectangle'],limit:1})).items[0].element.id).toBe('shape-0');
+ const requestId='large-relative-move';
+ const bytes=Buffer.from(JSON.stringify({...f.ref,requestId,expectedSequence:'0',commands:[{op:'element-move',elementId:'shape-0',position:'front'}]}));
+ expect(bytes.byteLength).toBeLessThan(1024);
+ const decision=await f.authority.decide(f.principal.roomToken,f.ref,'scene:command',requestId,bytes,'0');
+ const grant=await signed(decision,grantSecret);
+ const started=performance.now();
+ const receipt=await store.applyCommands(grant,bytes);
+ expect(receipt.sequence).toBe('1');
+ expect(performance.now()-started).toBeLessThan(10000);
+ expect(await store.applyCommands(grant,bytes)).toEqual(receipt);
+ const restored=await store.read(f.ref,f.principal);
+ expect(restored.content.elements).toHaveLength(30000);
+ expect(restored.content.elements.at(-1)?.id).toBe('shape-0');
+ expect(restored.content.elements[0].id).toBe('shape-1');
+ restored.doc.destroy();
+ const afterSearch=await signed(await f.authority.decide(f.principal.roomToken,f.ref,'scene:read','large-search-after',new Uint8Array()),grantSecret);
+ expect((await store.searchContent(afterSearch,f.ref,{types:['rectangle'],limit:1})).items[0].element.id).toBe('shape-1');
+},30000);

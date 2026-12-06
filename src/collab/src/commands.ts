@@ -9,7 +9,7 @@ import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
   const mutation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assertSerializable(mutation);
-  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order'||command.op==='element-order'||command.op==='canvas-settings')&&mutation.commands.length!==1)throw new Error();
+  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order'||command.op==='element-order'||command.op==='element-move'||command.op==='canvas-settings')&&mutation.commands.length!==1)throw new Error();
   requestID(mutation.requestId);return mutation;
  }catch{throw new CollabError('INVALID_UPDATE','Invalid command envelope',400);}
 }
@@ -50,6 +50,75 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
      }
     }
     const order=doc.getArray<string>('order');if(order.length)order.delete(0,order.length);if(command.elementIds.length)order.push(command.elementIds);
+   }else if(command.op==='element-move'){
+    if(Object.keys(command).some(key=>!['op','elementId','position','anchorId'].includes(key))||typeof command.elementId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.elementId)||!['front','back','before','after'].includes(command.position)||(['before','after'].includes(command.position)?typeof command.anchorId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(command.anchorId):command.anchorId!==undefined))throw new Error('Invalid element move');
+    const target=originalById.get(command.elementId);
+    if(!target||target.isDeleted)throw new Error('Move target is missing or deleted');
+    if(target.type==='text'&&target.containerId)throw new Error('Move its container instead of bound text');
+    const dependents=new Map<string,string[]>();
+    const attach=(parent:string,child:string)=>{const children=dependents.get(parent)??[];children.push(child);dependents.set(parent,children);};
+    for(const element of original.elements){
+     if(element.frameId)attach(element.frameId,element.id);
+     if(element.type==='text'&&element.containerId)attach(element.containerId,element.id);
+    }
+    const block=(rootId:string)=>{
+     const ids=new Set<string>(),pending=[rootId];
+     while(pending.length){const id=pending.pop()!;if(ids.has(id))continue;ids.add(id);for(const child of dependents.get(id)??[])pending.push(child);}
+     return ids;
+    };
+    const selected=block(target.id),canonical=original.elements.map(element=>element.id);
+    const moved=canonical.filter(id=>selected.has(id)),remaining=canonical.filter(id=>!selected.has(id));
+    let insertion:number;
+    if(command.position==='before'||command.position==='after'){
+     const named=originalById.get(command.anchorId!);
+     if(named?.isDeleted)throw new Error('Move anchor must be live');
+     const anchor=named?.type==='text'&&named.containerId?originalById.get(named.containerId):named;
+     if(!anchor||anchor.isDeleted||anchor.id===target.id||anchor.frameId!==target.frameId||selected.has(anchor.id))throw new Error('Move anchor must be a live sibling');
+     const anchored=block(anchor.id),indices=remaining.flatMap((id,index)=>anchored.has(id)?[index]:[]);
+     if(!indices.length)throw new Error('Move anchor is missing');
+     insertion=command.position==='before'?indices[0]:indices[indices.length-1]+1;
+    }else{
+     const parent=target.frameId;
+     const scopeRoots=new Map<string,string|null>();
+     const rootInScope=(id:string):string|null=>{
+      const path:string[]=[],seen=new Set<string>();let current:string|null=id,root:string|null=null;
+      while(current){
+       if(scopeRoots.has(current)){root=scopeRoots.get(current)!;break;}
+       if(seen.has(current))throw new Error('Cyclic element parent');
+       seen.add(current);path.push(current);
+       const element=originalById.get(current);
+       if(!element)break;
+       if(element.type==='text'&&element.containerId){current=element.containerId;continue;}
+       if(element.frameId===parent){root=element.id;break;}
+       current=element.frameId;
+      }
+      for(const member of path)scopeRoots.set(member,root);
+      return root;
+     };
+     const positions=remaining.flatMap((id,index)=>{
+      const root=rootInScope(id);
+      return root&&root!==target.id&&!originalById.get(root)?.isDeleted?[index]:[];
+     });
+     insertion=positions.length?(command.position==='back'?positions[0]:positions[positions.length-1]+1):-1;
+    }
+    if(insertion>=0){
+     const next=[...remaining.slice(0,insertion),...moved,...remaining.slice(insertion)];
+     const positions=new Map(next.map((id,index)=>[id,index]));
+     for(const element of original.elements)if(element.type==='text'&&element.containerId){
+      const containerPosition=positions.get(element.containerId),textPosition=positions.get(element.id)!;
+      if(containerPosition===undefined||textPosition<=containerPosition)throw new Error('Bound text must follow its container');
+      if(textPosition>containerPosition+1){const preceding=originalById.get(next[textPosition-1]);if(preceding?.type!=='text'||preceding.containerId!==element.containerId)throw new Error('Bound text must remain adjacent to its container');}
+     }
+     if(next.some((id,index)=>id!==canonical[index])){
+      const order=doc.getArray<string>('order'),raw=order.toArray();
+      if(raw.length!==canonical.length||raw.some((id,index)=>id!==canonical[index])){
+       if(order.length)order.delete(0,order.length);order.insert(0,next);
+      }else{
+       for(let index=raw.length-1;index>=0;index--)if(selected.has(raw[index]))order.delete(index,1);
+       order.insert(insertion,moved);
+      }
+     }
+    }
    }else if(command.op==='presentation-order'){
     if(Object.keys(command).some(k=>!['op','frameIds'].includes(k))||!Array.isArray(command.frameIds)||command.frameIds.length>1000||command.frameIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id)))throw new Error('Invalid presentation order');
     const live=original.elements.filter(element=>element.type==='frame'&&!element.isDeleted).map(element=>element.id),requested=new Set(command.frameIds);
