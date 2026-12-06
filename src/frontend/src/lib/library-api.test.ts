@@ -2,6 +2,12 @@ import {describe,expect,it,vi} from 'vitest';
 import {createLibraryClient,libraryPath} from './library-api';
 
 describe('workspace library API',()=>{
+ it('reads the current durable sequence for a selected scene before dashboard insertion',async()=>{
+  const get=vi.fn().mockResolvedValue({data:{sequence:'42'}});
+  const client=createLibraryClient({get,post:vi.fn(),put:vi.fn()});
+  expect(await client.sceneSequence('work/space','scene/one')).toBe('42');
+  expect(get).toHaveBeenCalledWith('/workspaces/work%2Fspace/scenes/scene%2Fone/library-sequence',{headers:{'X-Workspace-ID':'work/space'}});
+ });
  it('keeps one request id while an insertion outcome is uncertain',async()=>{
   const post=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({data:{requestId:'ignored',sequence:'8',stateVector:'v',elementIds:['e']}});const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
   await expect(client.insert('workspace','scene','item',1,'7')).rejects.toThrow('offline');

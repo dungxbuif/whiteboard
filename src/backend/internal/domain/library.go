@@ -95,3 +95,10 @@ type LibraryUsecase interface {
 	Export(Context, Principal, uuid.UUID, uuid.UUID, int64) (json.RawMessage, error)
 	Insert(Context, Principal, SceneRef, LibraryInsertInput) (LibraryInsertResult, error)
 }
+
+type LibrarySequenceUsecase interface {
+	SceneSequence(Context, Principal, SceneRef) (string, error)
+}
+type LibrarySequenceRepository interface {
+	SceneSequence(Context, SceneRef) (string, error)
+}

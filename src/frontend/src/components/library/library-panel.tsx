@@ -10,7 +10,7 @@ const compatibilityReason=(reason:string|null)=>{
  return reason||'This item is not supported by the native library adapter.';
 };
 
-export function LibraryPanel({workspaceId,sceneId,currentSequence,canImport,api=libraryClient,onInserted}:{workspaceId:string;sceneId:string;currentSequence:string;canImport:boolean;api?:LibraryClient;onInserted:(result:LibraryInsertResult)=>void}){
+export function LibraryPanel({workspaceId,sceneId,currentSequence,canImport,api=libraryClient,onInserted}:{workspaceId:string;sceneId:string;currentSequence?:string;canImport:boolean;api?:LibraryClient;onInserted:(result:LibraryInsertResult)=>void}){
  const [items,setItems]=useState<LibraryItem[]>([]),[filter,setFilter]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState('');
  const [catalog,setCatalog]=useState<LibraryCatalog|null>(null),[catalogError,setCatalogError]=useState(''),[catalogLoading,setCatalogLoading]=useState(true),[installStatus,setInstallStatus]=useState('');
  const generation=useRef(0);
@@ -41,7 +41,7 @@ export function LibraryPanel({workspaceId,sceneId,currentSequence,canImport,api=
   }catch{if(active===generation.current){setInstallStatus('');setCatalogError('Catalog item could not be installed. Only workspace owners can install; check your access and retry.')}}
   finally{if(active===generation.current)setBusy('')}
  };
- const insert=async(item:LibraryItem)=>{setBusy(item.id);try{onInserted(await api.insert(workspaceId,sceneId,item.id,Number(item.currentRevision),currentSequence))}catch{setError('Library item could not be inserted.')}finally{setBusy('')}};
+ const insert=async(item:LibraryItem)=>{setBusy(item.id);setError('');try{const sequence=currentSequence??await api.sceneSequence(workspaceId,sceneId);onInserted(await api.insert(workspaceId,sceneId,item.id,Number(item.currentRevision),sequence))}catch(error){setError((error as {response?:{status?:number}})?.response?.status===409?'Scene changed while inserting. Try again with the latest scene.':'Library item could not be inserted.')}finally{setBusy('')}};
  const importFile=async(file:File)=>{if(file.size>25*1024*1024){setError('Library files must be 25 MiB or smaller.');return}setBusy('import');try{const content=JSON.parse(await file.text());await api.import(workspaceId,file.name.replace(/\.excalidrawlib$/i,'')||'Imported library',content);await load()}catch{setError('Choose a valid native .excalidrawlib file.')}finally{setBusy('')}};
  return <div className="grid gap-3">
   <section aria-label="Official library catalog" aria-busy={catalogLoading} className="grid gap-3 rounded-lg border p-3">

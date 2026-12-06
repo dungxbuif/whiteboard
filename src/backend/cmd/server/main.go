@@ -227,6 +227,7 @@ func main() {
 	scimService := usecase.NewSCIMService(scimRepo, accessService)
 	scimHandler := handler.NewSCIMHandler(scimService, accessService, middledelivery.SCIMAuth(scimRepo))
 	libraryService := usecase.NewLibraryService(postgresrepo.NewLibraryRepository(db), features, accessService, capabilities, collabRemote)
+	agents.SetLibraryService(libraryService)
 	if copier, ok := any(s3Repo).(domain.LibraryObjectCopier); ok {
 		stager := postgresrepo.NewLibraryAssetStager(db, copier, 24*time.Hour)
 		libraryService.SetAssetStager(stager)

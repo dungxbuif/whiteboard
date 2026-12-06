@@ -20,6 +20,8 @@ const (
 	ScopeWorkspaceInvitesManage  = "workspace:invites:manage"
 	ScopeCollectionRead          = "collection:read"
 	ScopeCollectionManage        = "collection:manage"
+	ScopeLibraryRead             = "library:read"
+	ScopeLibraryManage           = "library:manage"
 	ScopeFolderManage            = "folder:manage"
 	ScopeCommentRead             = "comment:read"
 	ScopeCommentWrite            = "comment:write"

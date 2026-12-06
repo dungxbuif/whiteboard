@@ -8,6 +8,7 @@ export type CatalogItem={name:string;nativeItemId:string;compatible:boolean;reas
 export type LibraryCatalog={catalogId:string;sourcePath:string;sourceRevision:string;sourceSha256:string;adapterVersion:number;license:string;author:string;noticeUrl:string;items:CatalogItem[];nextOffset?:number};
 export type CatalogInstallResult={item:LibraryItem;requestId:string;provenance:{catalogId:string;nativeItemId:string;sourceRevision:string;author:string}};
 export interface LibraryClient{
+ sceneSequence(workspaceId:string,sceneId:string):Promise<string>;
  catalog(workspaceId:string,offset?:number,limit?:number):Promise<LibraryCatalog>;
  installCatalog(workspaceId:string,catalogId:string,nativeItemId:string):Promise<CatalogInstallResult>;
  list(workspaceId:string,query?:string):Promise<LibraryPage>;
@@ -28,6 +29,7 @@ export function createLibraryClient(http:Http=api):LibraryClient{
  const pending=new Map<string,string>();
  const mutation=async<T>(key:string,send:(requestId:string)=>Promise<{data:T}>)=>{const requestId=pending.get(key)??crypto.randomUUID();pending.set(key,requestId);try{const response=await send(requestId);pending.delete(key);return response.data}catch(error){if(definitive(error))pending.delete(key);throw error}};
  return {
+  async sceneSequence(workspaceId,sceneId){return (await http.get<{sequence:string}>(`/workspaces/${encodeURIComponent(workspaceId)}/scenes/${encodeURIComponent(sceneId)}/library-sequence`,{headers:headers(workspaceId)})).data.sequence},
   async catalog(workspaceId,offset=0,limit=50){return (await http.get<LibraryCatalog>(catalogRoot(workspaceId),{headers:headers(workspaceId),params:{offset,limit}})).data},
   async installCatalog(workspaceId,catalogId,nativeItemId){return mutation<CatalogInstallResult>(JSON.stringify(['catalog-install',workspaceId,catalogId,nativeItemId]),requestId=>http.post(`${catalogRoot(workspaceId)}/install`,{catalogId,nativeItemId,requestId},{headers:headers(workspaceId)}))},
   async list(workspaceId,query=''){return (await http.get<LibraryPage>(root(workspaceId),{headers:headers(workspaceId),params:{limit:50,...(query?{q:query}:{})}})).data},

@@ -3,6 +3,7 @@ package postgres
 import (
 	"devtool/internal/domain"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,18 @@ import (
 type LibraryRepository struct{ db *gorm.DB }
 
 func NewLibraryRepository(db *gorm.DB) *LibraryRepository { return &LibraryRepository{db: db} }
+
+func (r *LibraryRepository) SceneSequence(ctx domain.Context, ref domain.SceneRef) (string, error) {
+	var row struct{ Sequence int64 }
+	err := accessDB(ctx, r.db).Table("collab_documents").Select("sequence").Where("workspace_id=? AND scene_id=?", ref.WorkspaceID, ref.SceneID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "0", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(row.Sequence, 10), nil
+}
 
 type libraryItemRow struct {
 	ID              uuid.UUID

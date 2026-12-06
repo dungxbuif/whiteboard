@@ -49,6 +49,10 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid invitation request")
 	case errors.Is(e, domain.ErrInvalidCollection):
 		writeSharingError(w, r, 400, "INVALID_INPUT", "Invalid collection request")
+	case errors.Is(e, domain.ErrInvalidLibrary):
+		writeSharingError(w, r, 400, "INVALID_LIBRARY", "Invalid or unsupported library item")
+	case errors.Is(e, domain.ErrLibraryNameConflict):
+		writeSharingError(w, r, 409, "LIBRARY_NAME_CONFLICT", "Library name already exists")
 	case errors.Is(e, domain.ErrRevisionConflict):
 		writeSharingError(w, r, 409, "REVISION_CONFLICT", "Resource changed; reload and retry")
 	case errors.Is(e, domain.ErrCollectionNameConflict):
@@ -193,6 +197,7 @@ func (h *AgentHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(agentCorrelation, h.Authenticate)
 	h.registerCollectionRoutes(r)
+	h.registerOfficialCatalogRoutes(r)
 	h.registerInvitationRoutes(r)
 	h.registerScenePermissionRoutes(r)
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/share-links", func(w http.ResponseWriter, r *http.Request) {

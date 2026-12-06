@@ -29,6 +29,9 @@ fetch a URL supplied by the caller or update automatically when the upstream
 library changes. Use a new request ID for a different item; retry the same
 request ID only for the exact same install.
 
-The dashboard catalog browser, agent library tools and production release are
-still in progress. The current UI continues to support local `.excalidrawlib`
-imports and insertion of existing workspace items.
+The feature-branch **Libraries** panel now shows the five catalog entries,
+source author and revision. An owner can install a supported item there;
+editors can browse the catalog and insert installed items. Dashboard insertion
+reads the current durable scene sequence just before writing. If another edit
+lands first, retry after the explicit conflict. Agent library tools and
+production release are still in progress.

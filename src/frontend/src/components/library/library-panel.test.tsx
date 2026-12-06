@@ -10,7 +10,7 @@ const catalog={catalogId:'network',author:'samu_x86',sourceRevision:'297a349eaff
  {name:'Firewall',nativeItemId:'firewall',compatible:true,reason:null},
  {name:'Router',nativeItemId:'router',compatible:true,reason:null},
 ]};
-function client(){return {list:vi.fn().mockResolvedValue({items:[item]}),catalog:vi.fn().mockResolvedValue(catalog),installCatalog:vi.fn().mockResolvedValue({item}),insert:vi.fn().mockResolvedValue({requestId:'r',sequence:'8',stateVector:'v',elementIds:['e']}),import:vi.fn(),publish:vi.fn(),revision:vi.fn(),export:vi.fn(),cancelPending:vi.fn()}}
+function client(){return {list:vi.fn().mockResolvedValue({items:[item]}),catalog:vi.fn().mockResolvedValue(catalog),installCatalog:vi.fn().mockResolvedValue({item}),sceneSequence:vi.fn().mockResolvedValue('9'),insert:vi.fn().mockResolvedValue({requestId:'r',sequence:'8',stateVector:'v',elementIds:['e']}),import:vi.fn(),publish:vi.fn(),revision:vi.fn(),export:vi.fn(),cancelPending:vi.fn()}}
 function panel(api=client(),canImport=true){return render(<LibraryPanel api={api} canImport={canImport} currentSequence="7" onInserted={vi.fn()} sceneId="scene" workspaceId="workspace"/>)}
 afterEach(cleanup);
 
@@ -18,6 +18,14 @@ it('searches workspace items and inserts a selected immutable revision',async()=
  const api=client();const inserted=vi.fn();render(<LibraryPanel api={api} canImport currentSequence="7" onInserted={inserted} sceneId="scene" workspaceId="workspace"/>);
  expect(await screen.findByText('Flow')).toBeInTheDocument();fireEvent.change(screen.getByLabelText('Search workspace libraries'),{target:{value:'flo'}});fireEvent.click(screen.getByRole('button',{name:'Insert Flow'}));
  await waitFor(()=>expect(api.insert).toHaveBeenCalledWith('workspace','scene','one',2,'7'));expect(inserted).toHaveBeenCalled();
+});
+it('reads the current durable sequence before dashboard insertion and reports a concurrent edit',async()=>{
+ const api=client();api.insert.mockRejectedValueOnce({response:{status:409}});
+ render(<LibraryPanel api={api} canImport onInserted={vi.fn()} sceneId="scene" workspaceId="workspace"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Insert Flow'}));
+ await waitFor(()=>expect(api.sceneSequence).toHaveBeenCalledWith('workspace','scene'));
+ expect(api.insert).toHaveBeenCalledWith('workspace','scene','one',2,'9');
+ expect(await screen.findByRole('alert')).toHaveTextContent(/Scene changed/);
 });
 it('shows source attribution and all five compatibility entries with reasons',async()=>{
  const api=client();panel(api);expect(await screen.findByText('samu_x86')).toBeInTheDocument();expect(screen.getByText(catalog.sourceRevision)).toBeInTheDocument();

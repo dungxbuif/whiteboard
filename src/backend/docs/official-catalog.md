@@ -30,6 +30,12 @@ against a disposable loopback PostgreSQL. No push, deploy or release tags.
 
 ## Scope and reconciliation
 
+### Agent catalog routes (feature branch)
+
+The authenticated agent router exposes `GET /api/v1/agent/workspaces/{workspaceId}/library-catalog?offset=0&limit=50`, `GET /api/v1/agent/workspaces/{workspaceId}/libraries?q=&limit=50`, and `POST /api/v1/agent/workspaces/{workspaceId}/library-catalog/install`. The POST body is exactly `{catalogId,nativeItemId,requestId}`. Both reads require independent workspace-wide `library:read`; install requires workspace-wide `library:manage`. Scene-targeted keys are rejected when created and again at use, and neither scope implies scene write or asset bytes. Current key, owner membership and enabled-library policy are checked inside the workspace transaction before receipt lookup. The install stores the actual `agent:<key-id>` principal, while the legacy library owner field retains the key creator user ID. Go operation audit runs in the same transaction as successful installation; failed operations get a separate bounded failure audit. Migration 66 extends the allowed audit tool names, and its down migration refuses rows written by these tools.
+
+`list_catalog_library_items`, `install_catalog_library_item` and `list_workspace_libraries` are the corresponding MCP tool names. The Go routes and scope checks passed disposable PostgreSQL tests including read/write separation, targeted-key denial, exact retry, changed request, revocation, disabled policy, no element-byte disclosure and guarded down. MCP adapter and external agent acceptance are tracked separately.
+
 Focused `TestCatalog` PostgreSQL integration passed after correcting the revision-content assertion to use the public service. Full `go test ./... -count=1` against disposable loopback PostgreSQL passed for all packages, and `go vet ./...` passed. HTTP browser acceptance and agent-specific routes remain Tasks 3–5. No production migration or deploy ran.
 
 This backend note is the human and machine-readable API/operations reference for

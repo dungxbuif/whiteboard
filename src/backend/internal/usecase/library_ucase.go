@@ -348,6 +348,26 @@ func (s *LibraryService) Export(ctx domain.Context, p domain.Principal, w, id uu
 	value, err := s.GetRevision(ctx, p, w, id, revision)
 	return value.Content, err
 }
+func (s *LibraryService) SceneSequence(ctx domain.Context, p domain.Principal, ref domain.SceneRef) (string, error) {
+	if ref.WorkspaceID == uuid.Nil || ref.SceneID == uuid.Nil {
+		return "", domain.ErrInvalidLibrary
+	}
+	if _, _, err := s.authorize(ctx, p, ref.WorkspaceID, false); err != nil {
+		return "", err
+	}
+	decision, err := s.access.Resolve(ctx, p, ref)
+	if err != nil {
+		return "", err
+	}
+	if decision.Access != domain.AccessEdit && decision.Access != domain.AccessManage {
+		return "", domain.ErrAccessDenied
+	}
+	repo, ok := s.repo.(domain.LibrarySequenceRepository)
+	if !ok {
+		return "", domain.ErrAccessDenied
+	}
+	return repo.SceneSequence(ctx, ref)
+}
 func (s *LibraryService) Insert(ctx domain.Context, p domain.Principal, ref domain.SceneRef, in domain.LibraryInsertInput) (domain.LibraryInsertResult, error) {
 	if in.LibraryItemID == uuid.Nil || in.Revision < 1 || in.RequestID == uuid.Nil || !validLibrarySequence(in.ExpectedSequence) || s.caps == nil || s.remote == nil {
 		return domain.LibraryInsertResult{}, domain.ErrInvalidLibrary

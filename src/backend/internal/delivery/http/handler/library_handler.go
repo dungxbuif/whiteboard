@@ -33,6 +33,9 @@ func NewLibraryHandler(libraries domain.LibraryUsecase, access libraryHandlerAcc
 func (h *LibraryHandler) Register(router chi.Router, auth func(http.Handler) http.Handler) {
 	router.Group(func(r chi.Router) {
 		r.Use(auth)
+		if sequence, ok := h.libraries.(domain.LibrarySequenceUsecase); ok {
+			r.Get("/workspaces/{id}/scenes/{sceneId}/library-sequence", h.SceneSequence(sequence))
+		}
 		if catalog, ok := h.libraries.(domain.CatalogUsecase); ok {
 			r.Get("/workspaces/{id}/library-catalog", h.catalogList(catalog))
 			r.Post("/workspaces/{id}/library-catalog/install", h.catalogInstall(catalog))
@@ -44,6 +47,27 @@ func (h *LibraryHandler) Register(router chi.Router, auth func(http.Handler) htt
 		r.Get("/workspaces/{id}/libraries/{libraryId}/revisions/{revision}/export", h.Export)
 		r.Post("/workspaces/{id}/scenes/{sceneId}/library-insertions", h.Insert)
 	})
+}
+func (h *LibraryHandler) SceneSequence(sequence domain.LibrarySequenceUsecase) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, workspace, err := h.identity(r)
+		if err != nil {
+			writeLibraryError(w, r, err)
+			return
+		}
+		scene, err := h.access.ResolveSceneID(r.Context(), workspace, chi.URLParam(r, "sceneId"))
+		if err != nil || scene == uuid.Nil {
+			writeLibraryError(w, r, domain.ErrInvalidLibrary)
+			return
+		}
+		current, err := sequence.SceneSequence(r.Context(), p, domain.SceneRef{WorkspaceID: workspace, SceneID: scene})
+		if err != nil {
+			writeLibraryError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONResponse(w, http.StatusOK, map[string]string{"sequence": current})
+	}
 }
 func decodeLibraryRequest(w http.ResponseWriter, r *http.Request, value any) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, libraryRequestMaxBytes))

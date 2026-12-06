@@ -11,6 +11,8 @@ const scopeOptions = [
   ['workspace:invites:manage', 'Manage invitations'],
   ['collection:read', 'Read shared collections'],
   ['collection:manage', 'Manage shared collections'],
+  ['library:read', 'Read workspace libraries and catalog'],
+  ['library:manage', 'Install reviewed catalog items'],
   ['folder:manage', 'Manage folders'],
   ['scene:read', 'Read scenes'],
   ['version:read', 'Read scene version history'],
@@ -27,7 +29,7 @@ const scopeOptions = [
   ['scene:share', 'Manage share links'],
   ['scene:permissions:manage', 'Manage scene permissions'],
 ] as const;
-const workspaceWideScopes = new Set(['workspace:settings:manage','workspace:members:manage','workspace:invites:manage','collection:read','collection:manage','folder:manage','scene:create']);
+const workspaceWideScopes = new Set(['workspace:settings:manage','workspace:members:manage','workspace:invites:manage','collection:read','collection:manage','library:read','library:manage','folder:manage','scene:create']);
 type KeyMetadata = { id: string; scopes: string[]; sceneIds: string[]; createdAt: string; revokedAt: string | null };
 type Props = { workspaceId: string; isOwner: boolean; scenes?: { id: string; title: string }[] };
 

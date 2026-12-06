@@ -45,6 +45,10 @@ returned. The source is bundled and hash pinned; arbitrary URLs and image
 backed items are not accepted. Edge reports `INVALID_BINDING`; Load Balancer
 reports `DANGLING_REFERENCE`. Switch, Firewall and Router are supported.
 
-This API is a local feature-branch candidate. Catalog UI, agent MCP library
-tools and production release remain in progress. The existing agent catalog
-has no library tools yet.
+The feature-branch Libraries panel shows catalog metadata to members and an
+Install button only to owners. Dashboard insertion first calls
+`GET /api/v1/workspaces/{workspace}/scenes/{scene}/library-sequence`, returning
+`{"sequence":"7"}` under current scene edit authority. It then supplies that
+decimal sequence to the existing insertion endpoint. A concurrent edit causes
+an explicit conflict. Agent MCP library tools and production release remain
+in progress.

@@ -36,5 +36,15 @@ test('owner alone sees workspace library Import in dashboard and canvas while ed
   await expect(owner.getByTitle('Import native library')).toBeVisible();
   await expect(editor.getByTitle('Import native library')).toHaveCount(0);
   await expect(editor.getByRole('button',{name:'Insert Flow'})).toBeVisible();
+  await expect(owner.getByText('samu_x86',{exact:true})).toBeVisible();
+  await expect(owner.getByRole('button',{name:'Install Edge'})).toBeDisabled();
+  await expect(editor.getByRole('button',{name:/Install /})).toHaveCount(0);
+  await owner.getByRole('button',{name:'Install Router'}).click();
+  await expect(owner.getByRole('status')).toHaveText('Installed Router.');
+  const current=await stack.json(`/workspaces/${stack.owner.workspaceId}/scenes/${scene.id}/library-sequence`,stack.editor.token,stack.owner.workspaceId);
+  expect(current.sequence).toBe('1');
+  await editor.reload();
+  await editor.getByRole('button',{name:'Insert Router'}).click();
+  await expect.poll(async()=>String((await stack.pool.query('SELECT sequence FROM collab_documents WHERE scene_id=$1',[scene.id])).rows[0]?.sequence)).toBe('2');
  }finally{await Promise.all([ownerContext.close(),editorContext.close()]);}
 });
