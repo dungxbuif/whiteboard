@@ -32,8 +32,10 @@ request ID only for the exact same install.
 The feature-branch **Libraries** panel now shows the five catalog entries,
 source author and revision. An owner can install a supported item there;
 editors can browse the catalog and insert installed items. Dashboard insertion
-reads the current durable scene sequence just before writing. If another edit
-lands first, retry after the explicit conflict. Scoped agents can list catalog
+reads the current durable scene sequence just before writing. If the response
+is lost after insertion, clicking the same item again reuses the original
+request ID and sequence, so the receipt is replayed without making a second
+copy. If another edit lands first, retry after the explicit conflict. Scoped agents can list catalog
 metadata, install a reviewed item, and list workspace library metadata through
 MCP; see the [agent guide](./agents.md#pinned-library-catalog-local-candidate).
 Agents with independent `library:insert` can also insert an existing item into

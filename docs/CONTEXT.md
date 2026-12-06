@@ -10,7 +10,7 @@ updated: 2026-11-19
 
 ## Current Focus
 
-- **Integrated library catalog and insertion candidate (2026-12-06):** 82 local MCP tools now include reviewed catalog list/install, workspace metadata read and scoped scene insertion. Owner/editor browser insertion, two-key MCP catalog authority and an MCP→Go→Node agent insertion receipt/replay/revocation case passed on disposable infrastructure. [Design and remaining acceptance](work/tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md). Router PNG export and fresh editor reload passed; image-backed negatives and production acceptance remain.
+- **Integrated library catalog and insertion candidate (2026-12-06):** 82 local MCP tools now include reviewed catalog list/install, workspace metadata read and scoped scene insertion. Owner/editor browser insertion, two-key MCP catalog authority and an MCP→Go→Node agent insertion receipt/replay/revocation case passed on disposable infrastructure. [Design and remaining acceptance](work/tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md). Router PNG export, fresh editor reload and a human/agent write overlap passed. The dashboard now keeps the original request ID and sequence when retrying after a lost response; a real browser response-loss probe verified one durable insertion. Image-backed catalog acceptance and production remain open.
 
 - **MCP catalog adapter slice (2026-12-06):** three bounded tools forward catalog list/install and workspace library metadata to agent-only routes with library read/manage audit scopes. Adapter proof and integration limits are recorded in the [slice note](work/verification/2026-12-06-mcp-catalog-slice.md). This records the earlier adapter-only stage; the integrated status is above.
 

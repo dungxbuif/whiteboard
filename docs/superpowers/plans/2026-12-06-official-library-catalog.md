@@ -77,6 +77,7 @@ Files: `internal/usecase/library_ucase.go`, `capability_ucase.go`, agent handler
 Files: `library-panel.tsx`, `library-api.ts`, catalog UI tests and real-stack browser spec; public Markdown and `llms.txt`.
 
 - [x] Add owner catalog browse/install UI showing author, source revision and compatibility reason; editors retain insertion only. Use the existing managed panel and selected native item ID.
-- [ ] Fix dashboard insertion to acquire and pass the current scene sequence; run insertion after an existing edit and assert a concurrent edit produces an explicit conflict. Run the three spec fixtures through owner/editor/viewer, two agents, fresh reload and JSON/PNG export. Assert element/group/binding IDs and zero partial writes for image/malformed cases.
+- [x] Fix dashboard insertion to acquire and pass the current scene sequence; run insertion after an existing edit and assert a concurrent edit produces an explicit conflict. Human/agent overlap, two-agent conflict, fresh reload and JSON/PNG Router export pass locally. A lost dashboard response replays the original request ID and sequence with one receipt.
+- [ ] Finish the project-authored image-backed and malformed negative fixture acceptance at every applicable catalog boundary, including zero partial writes. Image/malformed adapter rejection and unsupported catalog ID Go atomicity pass; no installable image-backed catalog item exists in the pinned manifest.
 - [ ] Run full frontend build/tests, Go/collab/MCP suites and browser case. Reconcile validation matrix, backlog, context, changelog and proof note; perform whole-branch review.
 - [ ] Push the reviewed feature branch to GitLab and GitHub. Production release remains separate under the frozen owner-tag/ops contract.

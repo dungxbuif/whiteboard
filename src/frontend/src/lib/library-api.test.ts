@@ -9,10 +9,22 @@ describe('workspace library API',()=>{
   expect(get).toHaveBeenCalledWith('/workspaces/work%2Fspace/scenes/scene%2Fone/library-sequence',{headers:{'X-Workspace-ID':'work/space'}});
  });
  it('keeps one request id while an insertion outcome is uncertain',async()=>{
-  const post=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({data:{requestId:'ignored',sequence:'8',stateVector:'v',elementIds:['e']}});const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
+  const post=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({data:{requestId:'ignored',sequence:'8',stateVector:'v',elementIds:['e']}});const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
   await expect(client.insert('workspace','scene','item',1,'7')).rejects.toThrow('offline');
-  await client.insert('workspace','scene','item',1,'7');
+  await client.insert('workspace','scene','item',1,'8');
   expect(post.mock.calls[0][1].requestId).toBe(post.mock.calls[1][1].requestId);
+  expect(post.mock.calls[1][1].expectedSequence).toBe('7');
+  await client.insert('workspace','scene','item',1,'8');
+  expect(post.mock.calls[2][1].requestId).not.toBe(post.mock.calls[0][1].requestId);
+  expect(post.mock.calls[2][1].expectedSequence).toBe('8');
+ });
+ it('starts a new insertion after a definitive sequence conflict',async()=>{
+  const post=vi.fn().mockRejectedValueOnce({response:{status:409}}).mockResolvedValueOnce({data:{requestId:'new',sequence:'9',stateVector:'v',elementIds:['e']}});
+  const client=createLibraryClient({get:vi.fn(),post,put:vi.fn()});
+  await expect(client.insert('workspace','scene','item',1,'7')).rejects.toEqual({response:{status:409}});
+  await client.insert('workspace','scene','item',1,'8');
+  expect(post.mock.calls[1][1].requestId).not.toBe(post.mock.calls[0][1].requestId);
+  expect(post.mock.calls[1][1].expectedSequence).toBe('8');
  });
  it('uses the canonical workspace route',()=>{expect(libraryPath('team')).toBe('/w/team/libraries')});
 });

@@ -17,8 +17,8 @@
 Library reads never grant scene access. Insertion requires current target edit
 access and remaps all element, group, file, frame, container and binding IDs.
 The UI shows Import only to workspace owners; editors may browse, export and
-insert existing items into scenes they can edit. Agent keys have no library
-tools in the current MCP catalog.
+insert existing items into scenes they can edit. The feature branch exposes
+four scoped library tools through MCP, described below.
 Personal browser libraries are not uploaded automatically.
 
 ## Reviewed official catalog (feature-branch API and MCP)
@@ -61,6 +61,8 @@ The feature-branch Libraries panel shows catalog metadata to members and an
 Install button only to owners. Dashboard insertion first calls
 `GET /api/v1/workspaces/{workspace}/scenes/{scene}/library-sequence`, returning
 `{"sequence":"7"}` under current scene edit authority. It then supplies that
-decimal sequence to the existing insertion endpoint. A concurrent edit causes
-an explicit conflict. Agent MCP library tools and production release remain
-in progress.
+decimal sequence to the existing insertion endpoint. If a response is lost,
+the dashboard retries with the original request ID and sequence; an exact
+receipt replay does not insert another copy. A concurrent edit causes an
+explicit conflict, after which a new attempt reads a fresh sequence. Production
+release remains in progress.

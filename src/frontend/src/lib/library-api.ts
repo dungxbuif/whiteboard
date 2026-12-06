@@ -27,6 +27,7 @@ const definitive=(error:unknown)=>typeof error==='object'&&error!==null&&'respon
 export const libraryPath=(workspaceSlug:string)=>`/w/${encodeURIComponent(workspaceSlug)}/libraries`;
 export function createLibraryClient(http:Http=api):LibraryClient{
  const pending=new Map<string,string>();
+ const pendingInserts=new Map<string,{requestId:string;expectedSequence:string}>();
  const mutation=async<T>(key:string,send:(requestId:string)=>Promise<{data:T}>)=>{const requestId=pending.get(key)??crypto.randomUUID();pending.set(key,requestId);try{const response=await send(requestId);pending.delete(key);return response.data}catch(error){if(definitive(error))pending.delete(key);throw error}};
  return {
   async sceneSequence(workspaceId,sceneId){return (await http.get<{sequence:string}>(`/workspaces/${encodeURIComponent(workspaceId)}/scenes/${encodeURIComponent(sceneId)}/library-sequence`,{headers:headers(workspaceId)})).data.sequence},
@@ -37,8 +38,16 @@ export function createLibraryClient(http:Http=api):LibraryClient{
   async publish(workspaceId,itemId,expectedRevision,name,content){return mutation(JSON.stringify(['publish',workspaceId,itemId,expectedRevision,name,content]),requestId=>http.put(`${root(workspaceId)}/${encodeURIComponent(itemId)}`,{requestId,expectedRevision,name,content},{headers:headers(workspaceId)}))},
   async revision(workspaceId,itemId,revision){return (await http.get<LibraryRevision>(`${root(workspaceId)}/${encodeURIComponent(itemId)}/revisions/${revision}`,{headers:headers(workspaceId)})).data},
   async export(workspaceId,itemId,revision){return (await http.get<unknown>(`${root(workspaceId)}/${encodeURIComponent(itemId)}/revisions/${revision}/export`,{headers:headers(workspaceId)})).data},
-  async insert(workspaceId,sceneId,itemId,revision,expectedSequence,nativeItemId){const key=JSON.stringify(['insert',workspaceId,sceneId,itemId,revision,expectedSequence,nativeItemId]);return mutation(key,requestId=>http.post(`/workspaces/${encodeURIComponent(workspaceId)}/scenes/${encodeURIComponent(sceneId)}/library-insertions`,{requestId,libraryItemId:itemId,revision,expectedSequence,...(nativeItemId?{nativeItemId}:{})},{headers:headers(workspaceId)}))},
-  cancelPending(){pending.clear()},
+  async insert(workspaceId,sceneId,itemId,revision,expectedSequence,nativeItemId){
+   const key=JSON.stringify([workspaceId,sceneId,itemId,revision,nativeItemId]);
+   const attempt=pendingInserts.get(key)??{requestId:crypto.randomUUID(),expectedSequence};
+   pendingInserts.set(key,attempt);
+   try{
+    const response=await http.post<LibraryInsertResult>(`/workspaces/${encodeURIComponent(workspaceId)}/scenes/${encodeURIComponent(sceneId)}/library-insertions`,{requestId:attempt.requestId,libraryItemId:itemId,revision,expectedSequence:attempt.expectedSequence,...(nativeItemId?{nativeItemId}:{})},{headers:headers(workspaceId)});
+    pendingInserts.delete(key);return response.data;
+   }catch(error){if(definitive(error))pendingInserts.delete(key);throw error;}
+  },
+  cancelPending(){pending.clear();pendingInserts.clear()},
  };
 }
 export const libraryClient=createLibraryClient();

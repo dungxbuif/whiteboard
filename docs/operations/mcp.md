@@ -150,20 +150,26 @@ Migration `000048_agent_share_links` adds the `agent_share_link_create_receipts`
 
 ## Library catalog adapter candidate
 
-The MCP candidate adds `list_catalog_library_items`, `install_catalog_library_item`
-and `list_workspace_libraries` (81 total tools on this base). Both lists use
-`library:read`; install uses independent `library:manage`. Go must enforce current
-owner, workspace-wide key target, enabled library policy, bounded metadata-only
-lists and durable replay before promotion. The adapter forwards only GET
+The local candidate exposes 82 tools, including
+`list_catalog_library_items`, `install_catalog_library_item`,
+`list_workspace_libraries` and `insert_workspace_library_item`. Both lists use
+`library:read`; install uses independent `library:manage`; insertion uses
+scene-targetable `library:insert` and an exact decimal scene sequence. Go
+enforces the current owner, target, enabled policy, bounded metadata-only lists
+and durable replay. The adapter forwards GET
 `/api/v1/agent/workspaces/{workspaceId}/library-catalog?offset&limit`, POST
 `/api/v1/agent/workspaces/{workspaceId}/library-catalog/install` with
 `{catalogId,nativeItemId,requestId}`, and GET
-`/api/v1/agent/workspaces/{workspaceId}/libraries?limit&q`.
+`/api/v1/agent/workspaces/{workspaceId}/libraries?limit&q`, plus POST
+`/api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/library-insertions`
+for insertion. Node rechecks current policy, key, owner and target under the
+durable writer transaction. A sequence conflict requires a fresh request;
+an uncertain retry must keep both request ID and original sequence.
 
 See [agent usage and schema bounds](../user/agents.md#pinned-library-catalog-local-candidate)
 and [slice verification](../work/verification/2026-12-06-mcp-catalog-slice.md).
 Adapter audit records tool/scope/workspace and normal correlation without source
 content or native item bytes. Go remains the authoritative operation audit.
-Matching Go routes, scope issuance, real two-key authority/replay tests and the
-served frontend Markdown/llms surfaces must be integrated separately. No new
-runtime variables or deployment steps are introduced by this slice.
+Go routes, scope issuance, two-key authority/replay tests and served frontend
+Markdown/llms surfaces are integrated on this feature branch. Protected
+production release remains separate. No new runtime variables are introduced.

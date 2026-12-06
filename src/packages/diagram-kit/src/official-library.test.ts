@@ -43,12 +43,21 @@ describe('pinned official library adapter',()=>{
   expect(()=>normalizeOfficialLibraryItem(source,byName(name).nativeItemId)).toThrowError(OfficialLibraryError);
   try{normalizeOfficialLibraryItem(source,byName(name).nativeItemId);}catch(error){expect((error as OfficialLibraryError).code).toBe(code);}
  });
- it('rejects image-backed, malformed, version-one and oversized source',()=>{
+ it('rejects an image-backed wrapper and a malformed selected item without changing valid siblings',()=>{
   const id=byName('Router').nativeItemId;
-  const changed=structuredClone(source);changed.libraryItems[4].elements[0].type='image';
-  expect(()=>normalizeOfficialLibraryItem(changed,id)).toThrowError(OfficialLibraryError);
-  changed.libraryItems[4].elements[0].type='ellipse';changed.libraryItems[4].elements[0].surprise=true;
-  expect(()=>normalizeOfficialLibraryItem(changed,id)).toThrowError(OfficialLibraryError);
+  const image=structuredClone(source);
+  image.libraryItems[4].elements[0].type='image';
+  image.libraryItems[4].elements[0].fileId='fixture-preview';
+  image.libraryItems[4].files={'fixture-preview':{mimeType:'image/png',dataURL:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9wTQ0WQAAAABJRU5ErkJggg=='}};
+  expect(()=>normalizeOfficialLibraryItem(image,id)).toThrowError(expect.objectContaining({code:'UNSUPPORTED_ASSET',itemId:id}));
+  expect(validateLibrary(normalizeOfficialLibraryItem(image,byName('Switch').nativeItemId))).toBeDefined();
+  const malformed=structuredClone(source);
+  malformed.libraryItems[4].elements[0].surprise=true;
+  expect(()=>normalizeOfficialLibraryItem(malformed,id)).toThrowError(expect.objectContaining({code:'INVALID_ITEM',itemId:id}));
+  expect(validateLibrary(normalizeOfficialLibraryItem(malformed,byName('Switch').nativeItemId))).toBeDefined();
+ });
+ it('rejects version-one and oversized source',()=>{
+  const id=byName('Router').nativeItemId;
   expect(()=>normalizeOfficialLibraryItem({...source,version:1},id)).toThrowError(OfficialLibraryError);
   expect(()=>normalizeOfficialLibraryItem({...source,libraryItems:Array(501).fill(source.libraryItems[0])},id)).toThrowError(OfficialLibraryError);
  });
