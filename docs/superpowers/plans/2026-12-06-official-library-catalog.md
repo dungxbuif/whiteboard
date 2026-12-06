@@ -35,7 +35,7 @@ Files: `src/packages/diagram-kit/src/official-library.ts` and `official-library.
 - [x] Add failing tests for pinned source hash, `Router`/`Switch`/`Firewall` normalization, `Edge`/`Load Balancer` denial, image and malformed item denial. Assert group/binding identity and strict `validateLibrary` output.
 - [x] Run focused Vitest and confirm failure (missing adapter module).
 - [x] Implement `normalizeOfficialLibraryItem(source: unknown, nativeItemId: string): NativeLibrary` with typed errors, exact legacy field mapping and strict post-validation. Catalog metadata and hashes are exported constants.
-- [x] Run diagram-kit full suite (128/128) and `catalog:check` against generated normalized bytes and manifest. Shared scene validator unchanged.
+- [x] Run diagram-kit full suite (129/129 after independent review) and `catalog:check` against generated normalized bytes and manifest. Shared scene validator unchanged.
 - [x] Record adapter results and unsupported reasons in the ticket; commit the adapter with its fixture attribution.
 
 ### 2. Catalog provenance and install core

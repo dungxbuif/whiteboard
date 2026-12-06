@@ -46,7 +46,7 @@ export function normalizeOfficialLibraryItem(source:unknown,nativeItemId:string)
  const converted=elements.map((element:Record<string,any>)=>{
   const {strokeSharpness,boundElementIds,...native}=element;
   if(strokeSharpness!==undefined&&strokeSharpness!=='sharp'&&strokeSharpness!=='round')return fail('INVALID_ITEM',nativeItemId,element.id);
-  if(native.roundness===undefined)native.roundness=strokeSharpness==='round'?(element.type==='line'||element.type==='arrow'?{type:2}:{type:3}):null;
+  if(native.roundness===undefined)native.roundness=strokeSharpness==='round'?(element.type==='line'||element.type==='arrow'?{type:2}:{type:1}):null;
   for(const field of ['index','frameId','link'])if(native[field]===undefined)native[field]=null;
   if(native.locked===undefined)native.locked=false;
   if(boundElementIds!==undefined&&native.boundElements!==undefined)return fail('INVALID_ITEM',nativeItemId,element.id);
@@ -68,6 +68,18 @@ export function normalizeOfficialLibraryItem(source:unknown,nativeItemId:string)
   }
   return native;
  });
+ const convertedById=new Map(converted.map(element=>[element.id,element]));
+ for(const element of converted){
+  for(const side of ['startBinding','endBinding']){
+   const targetId=element[side]?.elementId;if(!targetId)continue;
+   const target=convertedById.get(targetId);
+   if(!target?.boundElements?.some((bound:any)=>bound.id===element.id&&bound.type===element.type))return fail('INVALID_BINDING',nativeItemId,element.id);
+  }
+  if(element.type==='text'&&element.containerId){
+   const target=convertedById.get(element.containerId);
+   if(!target?.boundElements?.some((bound:any)=>bound.id===element.id&&bound.type==='text'))return fail('INVALID_BINDING',nativeItemId,element.id);
+  }
+ }
  const candidate={type:'excalidrawlib',version:2,...(source.source===undefined?{}:{source:source.source}),libraryItems:[{...selected,elements:converted,files:{}}]};
  try{return validateLibrary(candidate);}catch{return fail('INVALID_ITEM',nativeItemId);}
 }

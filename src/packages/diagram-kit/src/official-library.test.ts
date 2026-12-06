@@ -22,7 +22,7 @@ describe('pinned official library adapter',()=>{
   for(let i=0;i<original.elements.length;i++){
    const before=original.elements[i],after=result.libraryItems[0].elements[i] as any;
    expect([after.x,after.y,after.width,after.height,after.angle,after.groupIds]).toEqual([before.x,before.y,before.width,before.height,before.angle,before.groupIds]);
-   expect(after.roundness).toEqual(before.strokeSharpness==='round'?(before.type==='line'||before.type==='arrow'?{type:2}:{type:3}):null);
+   expect(after.roundness).toEqual(before.strokeSharpness==='round'?(before.type==='line'||before.type==='arrow'?{type:2}:{type:1}):null);
   }
  });
  it('keeps Router binding reciprocal',()=>{
@@ -31,6 +31,13 @@ describe('pinned official library adapter',()=>{
   const arrow=elements.find(element=>element.id==='yTs6ddIVGKJjZyTeXa8bA');
   expect(ellipse.boundElements).toEqual([{id:arrow.id,type:'arrow'}]);
   expect(arrow.startBinding.elementId).toBe(ellipse.id);
+ });
+ it('rejects an arrow binding whose target omits the reverse reference',()=>{
+  const changed=structuredClone(source);
+  const ellipse=changed.libraryItems[4].elements.find((element:any)=>element.id==='UW2qKgb7WOiQOUX5bYnKP');
+  ellipse.boundElementIds=null;
+  try{normalizeOfficialLibraryItem(changed,byName('Router').nativeItemId);throw new Error('expected rejection');}
+  catch(error){expect((error as OfficialLibraryError).code).toBe('INVALID_BINDING');}
  });
  it.each([['Edge','INVALID_BINDING'],['Load Balancer','DANGLING_REFERENCE']])('rejects %s with stable reason', (name,code)=>{
   expect(()=>normalizeOfficialLibraryItem(source,byName(name).nativeItemId)).toThrowError(OfficialLibraryError);
