@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import {assertSerializable,validateElementPatch,type NativeElement,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
+import {assertSerializable,sceneAppStateSchema,validateElementPatch,type NativeElement,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
 import {CollabError,requestID,revision} from './auth.js';
 import {materializeScene} from './document.js';
 import {generatedFingerprint} from './generated-fingerprint.js';
@@ -9,7 +9,7 @@ import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
   const mutation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assertSerializable(mutation);
-  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order')&&mutation.commands.length!==1)throw new Error();
+  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order'||command.op==='canvas-settings')&&mutation.commands.length!==1)throw new Error();
   requestID(mutation.requestId);return mutation;
  }catch{throw new CollabError('INVALID_UPDATE','Invalid command envelope',400);}
 }
@@ -31,6 +31,11 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
    if(command.op==='add'){
     if(Object.keys(command).some(k=>!['op','elements'].includes(k))||!Array.isArray(command.elements))throw new Error();
     for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');if(element.type==='frame')seedFrameOrder();const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame')doc.getArray('presentationOrder').push([element.id]);}
+   }else if(command.op==='canvas-settings'){
+    if(Object.keys(command).some(key=>!['op','settings'].includes(key))||!command.settings||typeof command.settings!=='object'||Array.isArray(command.settings)||Object.keys(command.settings).length===0)throw new Error('Invalid canvas settings');
+    const parsed=sceneAppStateSchema.safeParse(command.settings);if(!parsed.success)throw new Error('Invalid canvas settings');
+    const appState=doc.getMap('appState');
+    for(const [key,value] of Object.entries(parsed.data))appState.set(key,value);
    }else if(command.op==='presentation-order'){
     if(Object.keys(command).some(k=>!['op','frameIds'].includes(k))||!Array.isArray(command.frameIds)||command.frameIds.length>1000||command.frameIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id)))throw new Error('Invalid presentation order');
     const live=original.elements.filter(element=>element.type==='frame'&&!element.isDeleted).map(element=>element.id),requested=new Set(command.frameIds);

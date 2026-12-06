@@ -100,6 +100,76 @@ func TestAgentSceneContentSearchBridgeChecksScopeAndAudits(t *testing.T) {
 	}
 }
 
+func TestAgentCanvasSettingsBridgeBindsToolAndWriteScope(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	migration, err := os.ReadFile("../../../migrations/000060_agent_canvas_settings.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(migration))
+	ctx := context.Background()
+	rooms, _ := usecase.NewRoomService(NewShareLinkRepository(r.db), access, []byte(strings.Repeat("r", 32)))
+	caps, _ := usecase.NewCapabilityService(access, nil, nil, []byte(strings.Repeat("g", 32)))
+	remote := &recordingAgentCollab{}
+	bridge := usecase.NewAgentBridge(agents, rooms, caps, remote)
+	principal := func(scope string) domain.Principal {
+		key, err := agents.CreateAgentKey(ctx, owner, []string{scope}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := agents.AuthenticateAgent(ctx, key.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write, read := principal(domain.ScopeSceneWrite), principal(domain.ScopeSceneRead)
+	command := func(op string) usecase.AgentCommandInput {
+		payload, _ := json.Marshal(map[string]any{
+			"workspaceId": ref.WorkspaceID.String(), "sceneId": ref.SceneID.String(), "requestId": uuid.NewString(), "expectedSequence": "0",
+			"commands": []map[string]any{{"op": op, "settings": map[string]any{"theme": "dark"}}},
+		})
+		return usecase.AgentCommandInput{Tool: "set_canvas_settings", MutationBase64: base64.StdEncoding.EncodeToString(payload)}
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("patch")); !errors.Is(err, domain.ErrAgentInput) || remote.calls != 0 {
+		t.Fatalf("mismatched operation reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.Commands(ctx, read, ref, command("canvas-settings")); err == nil || remote.calls != 0 {
+		t.Fatalf("read key reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	other := uuid.New()
+	mustExec(t, r.db, "INSERT INTO scenes(id,workspace_id,title) VALUES (?,?,?)", other, ref.WorkspaceID, "Other scene")
+	targetKey, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeSceneWrite}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targeted, err := agents.AuthenticateAgent(ctx, targetKey.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.Commands(ctx, targeted, ref, command("canvas-settings")); err == nil || remote.calls != 0 {
+		t.Fatalf("foreign-scene target reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	if _, err := bridge.Commands(ctx, write, ref, command("canvas-settings")); err != nil || remote.calls != 1 || remote.operation != "commands" {
+		t.Fatalf("write key: calls=%d operation=%s err=%v", remote.calls, remote.operation, err)
+	}
+	mustExec(t, r.db, "UPDATE agent_keys SET revoked_at=now() WHERE id=?", strings.TrimPrefix(write.ID, "agent:"))
+	if _, err := bridge.Commands(ctx, write, ref, command("canvas-settings")); err == nil || remote.calls != 1 {
+		t.Fatalf("revoked key reached writer: calls=%d err=%v", remote.calls, err)
+	}
+	var count int64
+	if err := r.db.Table("agent_operation_audit").Where("tool='set_canvas_settings' AND scope=? AND outcome='success'", domain.ScopeSceneWrite).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("audit count=%d err=%v", count, err)
+	}
+	down, err := os.ReadFile("../../../migrations/000060_agent_canvas_settings.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.db.Exec(string(down)).Error; err == nil {
+		t.Fatal("down migration discarded canvas-settings audit")
+	}
+}
+
 func TestAgentAddElementsBridgeRejectsWrongOpAndReadOnlyKey(t *testing.T) {
 	r, agents, access, owner, ref := agentFixture(t)
 	ctx := context.Background()

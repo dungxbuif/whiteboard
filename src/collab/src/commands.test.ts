@@ -70,3 +70,26 @@ describe('native add command for a frame slide',()=>{
   }finally{source.destroy();}
  });
 });
+
+describe('durable canvas settings command',()=>{
+ it('patches only requested app-state keys while preserving elements',async()=>{
+  const source=createSceneDoc({elements:[rectangle('shape')],appState:{viewBackgroundColor:'#ffffff',gridSize:20,theme:'light'},files:{}});
+  try{
+   const requested={...mutation([]),commands:[{op:'canvas-settings',settings:{viewBackgroundColor:'#112233',gridModeEnabled:true}}]} as SceneMutation;
+   const accepted=await validateCandidate(source,commandUpdate(source,requested));
+   expect(accepted.content.appState).toEqual({viewBackgroundColor:'#112233',gridSize:20,theme:'light',gridModeEnabled:true});
+   expect(accepted.content.elements.map(element=>element.id)).toEqual(['shape']);
+   expect(materializeScene(source).appState.viewBackgroundColor).toBe('#ffffff');
+  }finally{source.destroy();}
+ });
+ it('rejects empty or unknown settings without changing the source',()=>{
+  const source=createSceneDoc({elements:[],appState:{theme:'light'},files:{}});
+  try{
+   for(const settings of [{},{cameraZoom:3}]){
+    const requested={...mutation([]),commands:[{op:'canvas-settings',settings}]} as unknown as SceneMutation;
+    expect(()=>commandUpdate(source,requested)).toThrow('Invalid canvas settings');
+   }
+   expect(materializeScene(source).appState).toEqual({theme:'light'});
+  }finally{source.destroy();}
+ });
+});

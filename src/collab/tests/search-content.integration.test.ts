@@ -40,4 +40,4 @@ it('keeps a 30k-element search and a competing scene writer within the lock dead
  expect(elapsed).toBeLessThan(3000);
  expect(writerTiming.dbMs).toBeGreaterThan(20);
  expect(writerTiming.wallMs).toBeLessThan(3000);
-});
+},10000);

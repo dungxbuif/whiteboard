@@ -615,6 +615,59 @@ test('two agents save slide order and two fresh browsers present the same deck',
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
 });
 
+test('two agents change durable canvas settings seen by live owner and editor browsers', async ({ browser, stack }) => {
+  const scene = await stack.scene('Agent canvas settings');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,
+    stack.owner.token, sceneRef.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = keys.map((_, index) => new Client({ name: `canvas-settings-${index}`, version: '1' }));
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  const canvasColors = async (page: import('@playwright/test').Page) => page.locator('canvas.excalidraw__canvas.static').evaluate(canvas => {
+    const rendered = canvas as HTMLCanvasElement;
+    const context = rendered.getContext('2d');
+    if (!context) throw new Error('Static canvas context unavailable');
+    const { data } = context.getImageData(Math.floor(rendered.width / 2), Math.floor(rendered.height / 2), 96, 96);
+    const colors = new Map<string, number>();
+    for (let index = 0; index < data.length; index += 4) {
+      const color = `#${Array.from(data.subarray(index, index + 3), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+      colors.set(color, (colors.get(color) ?? 0) + 1);
+    }
+    return [...colors].sort((left, right) => right[1] - left[1]);
+  });
+  try {
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(pages[0], stack, scene), openScene(pages[1], stack, scene, stack.editor)]);
+    for (const page of pages) {
+      await expect.poll(async () => (await canvasColors(page))[0]?.[0]).toBe('#ffffff');
+      expect((await canvasColors(page)).length).toBe(1);
+    }
+    const before = await call(clients[0], 'get_scene', sceneRef);
+    const first = await call(clients[0], 'set_canvas_settings', {
+      sceneRef, requestId: 'canvas-background', expectedSequence: before.sequence,
+      settings: { viewBackgroundColor: '#123456', theme: 'dark' },
+    });
+    await call(clients[1], 'set_canvas_settings', {
+      sceneRef, requestId: 'canvas-grid', expectedSequence: first.receipt.sequence,
+      settings: { gridSize: 24, gridModeEnabled: true },
+    });
+    for (const page of pages) {
+      await expect(page.locator('.excalidraw.theme--dark')).toBeVisible();
+      await expect.poll(async () => (await canvasColors(page))[0]?.[0]).toBe('#123456');
+      await expect.poll(async () => (await canvasColors(page)).length).toBeGreaterThan(1);
+      await page.reload();
+      await expect(page.locator('.excalidraw.theme--dark')).toBeVisible();
+      await expect.poll(async () => (await canvasColors(page))[0]?.[0]).toBe('#123456');
+      await expect.poll(async () => (await canvasColors(page)).length).toBeGreaterThan(1);
+    }
+    const saved = await call(clients[0], 'get_scene', sceneRef);
+    expect(saved.content.appState).toMatchObject({ viewBackgroundColor: '#123456', theme: 'dark', gridSize: 24, gridModeEnabled: true });
+    expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool='set_canvas_settings' AND outcome='success'")).rows[0].count).toBe('2');
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
+
 test('concurrent agent writes from one revision commit once each after refresh and retry', async ({ browser, stack }) => {
   const scene = await stack.scene('Concurrent agent submissions');
   const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
