@@ -29,6 +29,7 @@ const scopes: Record<string, string> = {
   get_scene_version: 'version:read',
   create_scene_version: 'version:manage',
   update_scene_version: 'version:manage',
+  restore_scene_version: 'version:restore',
   get_scene_version_asset: 'version:read',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
   read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
