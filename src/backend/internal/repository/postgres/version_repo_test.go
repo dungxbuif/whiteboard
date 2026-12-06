@@ -15,7 +15,7 @@ import (
 )
 
 func TestVersionRepositoryReadsContentAndGuardsMetadataRevision(t *testing.T) {
-	db := accessTestDB(t, 18)
+	db := accessTestDB(t, 56)
 	owner, _, workspace := accessFixture(t, db)
 	scene, document, version := uuid.New(), uuid.New(), uuid.New()
 	mustExec(t, db, "INSERT INTO scenes(id,workspace_id,title,content) VALUES (?,?,'Scene','{}')", scene, workspace)
@@ -58,7 +58,7 @@ func TestVersionRepositoryReadsContentAndGuardsMetadataRevision(t *testing.T) {
 }
 
 func TestVersionRepositoryPinnedAsset(t *testing.T) {
-	db := accessTestDB(t, 18)
+	db := accessTestDB(t, 56)
 	owner, _, workspace := accessFixture(t, db)
 	_, _, foreignWorkspace := accessFixture(t, db)
 	repo := NewVersionRepository(db)

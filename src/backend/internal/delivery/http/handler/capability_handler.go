@@ -234,6 +234,30 @@ func (h *CapabilityHandler) PublicUpload(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSONResponse(w, http.StatusOK, result)
 }
+
+func (h *CapabilityHandler) PublicFinalizeUpload(w http.ResponseWriter, r *http.Request) {
+	identity, err := h.identity(r)
+	if err != nil {
+		capabilityError(w, r, err)
+		return
+	}
+	var request domain.AssetFinalizeRequest
+	if !decodeCapability(w, r, &request) {
+		return
+	}
+	finalizer, ok := h.capabilities.(domain.AssetCapabilityFinalizer)
+	if !ok {
+		capabilityError(w, r, domain.ErrAccessDenied)
+		return
+	}
+	result, err := finalizer.FinalizeAssetCapability(r.Context(), identity.Principal, identity.SceneRef, request)
+	if err != nil {
+		capabilityError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSONResponse(w, http.StatusOK, result)
+}
 func decodeCapability(w http.ResponseWriter, r *http.Request, in any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	d.DisallowUnknownFields()

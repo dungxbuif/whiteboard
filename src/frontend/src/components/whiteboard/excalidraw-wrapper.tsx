@@ -7,7 +7,7 @@ import { CollabProvider, useCollab } from '@/collab/provider';
 import { bindNativePresence } from '@/collab/native-presence';
 import { CollaborationToolbar } from './collaboration-toolbar';
 import { offlineStore, scopeKey, type PendingBlob, type ImageDraft } from '@/collab/offline-store';
-import { uploadBlob, type UploadGrant } from '@/collab/assets';
+import { uploadBlob, type UploadGrant, type UploadReceipt, type UploadRetry } from '@/collab/assets';
 import { advanceLocalBaseline, mergeSceneChanges } from '@/collab/scene-diff';
 import { Button } from '@/components/ui/button';
 import { navigate } from '@/lib/router';
@@ -69,6 +69,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
   const files = useRef<Record<string, CanvasFile>>({});
   const refs = useRef<Record<string, AssetReference>>({});
   const pending = useRef<ImageDraft | null>(null);
+  const uploadRetries = useRef(new Map<string, UploadRetry>());
   const preparing = useRef(new WeakMap<ImageDraft, Promise<void>>());
   const appliedImage = useRef<{ scope: string; owner: number; transport: typeof transport; base: SceneContent; durable: Promise<void> } | null>(null);
   const lastNative = useRef<SceneContent | null>(null);
@@ -156,7 +157,10 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
       for (const item of rows) {
         if (!allowed()) return;
         const guest = current.principal.current.kind !== 'user';
-        const reference = await uploadBlob(item, assets => current.post<{ urls: Record<string, UploadGrant> }>(guest ? `/public/scenes/${sceneRef.sceneId}/assets/presign-upload` : '/assets/presign-upload', guest ? { assets } : { sceneId: sceneRef.sceneId, assets }), fetch, allowed);
+        const retryKey = JSON.stringify([scopeKey(scope), item.id]);
+        const retry = uploadRetries.current.get(retryKey) ?? {};
+        uploadRetries.current.set(retryKey, retry);
+        const reference = await uploadBlob(item, assets => current.post<{ urls: Record<string, UploadGrant> }>(guest ? `/public/scenes/${sceneRef.sceneId}/assets/presign-upload` : '/assets/presign-upload', guest ? { assets } : { sceneId: sceneRef.sceneId, assets }), request => current.post<UploadReceipt>(guest ? `/public/scenes/${sceneRef.sceneId}/assets/finalize-upload` : '/assets/finalize-upload', guest ? request : { sceneId: sceneRef.sceneId, ...request }), fetch, allowed, retry);
         if (!await currentDraft()) return;
         refs.current[item.id] = reference;
       }
@@ -176,6 +180,9 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
           const durable = current.transport.whenDurable(); void durable.catch(() => undefined);
           appliedImage.current = { scope: scopeKey(scope), owner, transport: current.transport, base: advanceLocalBaseline(draft.base, desired, before), durable };
           await current.transport.flush();
+          if (!await currentDraft()) return;
+          // flush only sends: retain image recovery until the writer ACK drains the queue.
+          if (current.transport.state.pending > 0) return;
         }
         if (!allowed()) return;
         if (pending.current !== draft) { repeat = true; return; }
@@ -184,6 +191,7 @@ function CollaborativeCanvasContent({ title, onBack, displayName, onRejoin, init
         if (pending.current !== draft) { repeat = true; return; }
         if (!completed) throw conflict();
         pending.current = null; appliedImage.current = null;
+        for (const item of rows) uploadRetries.current.delete(JSON.stringify([scopeKey(scope), item.id]));
       }
       setUploads(0); setUploadError('');
     } catch (error) { if (allowed()) setUploadError(error instanceof Error ? error.message : 'Upload failed. Bytes retained.'); }

@@ -18,6 +18,34 @@ type mockAssetUsecase struct {
 	domain.AssetUsecase
 }
 
+type finalizeCapabilityStub struct {
+	domain.CapabilityService
+	principal domain.Principal
+	ref       domain.SceneRef
+	request   domain.AssetFinalizeRequest
+}
+
+func (s *finalizeCapabilityStub) FinalizeAssetCapability(_ domain.Context, p domain.Principal, ref domain.SceneRef, request domain.AssetFinalizeRequest) (domain.AssetFinalizeResponse, error) {
+	s.principal, s.ref, s.request = p, ref, request
+	return domain.AssetFinalizeResponse{AssetID: request.AssetID, SHA256: "verified"}, nil
+}
+
+func TestAssetHandler_FinalizeUploadBindsMemberScene(t *testing.T) {
+	workspace, scene, user, asset, attempt := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	stub := &finalizeCapabilityStub{}
+	handler := NewAssetHandler(&mockAssetUsecase{})
+	handler.SetCapabilityService(stub)
+	body, _ := json.Marshal(map[string]string{"sceneId": scene.String(), "fileId": "file", "assetId": asset.String(), "attemptId": attempt.String()})
+	req := httptest.NewRequest(http.MethodPost, "/assets/finalize-upload", bytes.NewReader(body))
+	req.Header.Set("X-Workspace-ID", workspace.String())
+	req = req.WithContext(context.WithValue(req.Context(), domain.ContextKeyUserID, user))
+	response := httptest.NewRecorder()
+	handler.FinalizeUpload(response, req)
+	if response.Code != http.StatusOK || stub.principal.ID != user.String() || stub.ref.WorkspaceID != workspace || stub.ref.SceneID != scene || stub.request.AssetID != asset || stub.request.AttemptID != attempt || stub.request.FileID != "file" {
+		t.Fatalf("member finalize was not scoped: code=%d body=%s stub=%+v", response.Code, response.Body.String(), stub)
+	}
+}
+
 func (m *mockAssetUsecase) PresignUpload(ctx domain.Context, workspaceID, userID, sceneID uuid.UUID, assets []domain.AssetUploadRequest) (map[string]domain.AssetUploadResponse, error) {
 	result := make(map[string]domain.AssetUploadResponse)
 	for _, a := range assets {

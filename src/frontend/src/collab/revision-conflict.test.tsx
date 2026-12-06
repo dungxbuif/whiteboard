@@ -35,7 +35,7 @@ it.each(['during-put', 'during-flush'])('collab active same-scope conflict stops
     const adapter = new ExcalidrawAdapter();
     const transport = { scope, state: { status: 'synced', canEdit: true, pending: 0, recovery: false }, isActive: () => !first || firstActive, flush: async () => { if (first) { reachedFlush.resolve(); await flush.promise; } }, whenDurable: async () => {}, sendAwareness: () => {}, retry: () => {} };
     const applyLocalScene = vi.fn((content: SceneContent) => adapter.applyLocalScene(content));
-    mock.controller = { adapter, transport, state: transport.state, content: adapter.content(), legacy: null, sceneRef: scope, undo: createLocalUndo(adapter.doc), principal: { current: { kind: 'user', id: scope.principalId } }, applyLocalScene, post: async () => ({ urls: { file: { assetId: 'stored', uploadUrl: `https://assets.test/${first ? 'first' : 'second'}`, headers: { 'Content-Type': 'image/png' } } } }) };
+    mock.controller = { adapter, transport, state: transport.state, content: adapter.content(), legacy: null, sceneRef: scope, undo: createLocalUndo(adapter.doc), principal: { current: { kind: 'user', id: scope.principalId } }, applyLocalScene, post: async (path: string) => path.endsWith('/finalize-upload') ? { assetId: 'stored', sha256: '2d0186aa298403c0138bfcb0c009efe43a8255d6d2c610a2a65a2dc61d96222b' } : ({ urls: { file: { assetId: 'stored', attemptId: 'attempt', uploadUrl: `https://assets.test/${first ? 'first' : 'second'}`, headers: { 'Content-Type': 'image/png' } } } }) };
     return { adapter, applyLocalScene };
   }
   async function change(name: string, x: number) {
@@ -67,5 +67,5 @@ it.each(['during-put', 'during-flush'])('collab active same-scope conflict stops
   // The conflict does not disable the canvas: a deliberate newer local edit can commit.
   await act(async () => { await change('first', 270); });
   await waitFor(async () => { expect(first.adapter.content().elements.find(element => element.id === 'next-local-edit')?.x).toBe(270); expect(await offlineStore.blobs(scope)).toHaveLength(0); });
-  expect(attempts).toBe(2);
+  expect(attempts).toBe(1);
 });

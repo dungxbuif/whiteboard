@@ -43,6 +43,42 @@ export class Persistence extends EventEmitter {
   }catch(error){failure=true;try{await client.query('ROLLBACK');}catch{}throw error;}finally{if(!failure)client.off('error',connectionError);client.release(failure);}
  }
  private fresh(decision:Decision):void {if(Date.now()>=decision.exp*1000)throw new CollabError('STALE_AUTHORITY','Decision expired; obtain a fresh decision',409,true);}
+ private async checkChangedFileReferences(client:PoolClient,ref:SceneRef,before:SceneContent,after:SceneContent):Promise<void>{
+  // Legacy geometry and retrieval metadata remain editable without rebinding image bytes.
+  const changed=new Set<string>();
+  for(const [id,file] of Object.entries(after.files)){
+   const previous=before.files[id];
+   if(!previous||previous.assetId!==file.assetId||previous.id!==file.id||previous.mimeType!==file.mimeType)changed.add(id);
+  }
+  const previousElements=new Map(before.elements.map(element=>[element.id,element]));
+  for(const element of after.elements){
+   if(element.type!=='image'||!element.fileId)continue;
+   const previous=previousElements.get(element.id);
+   if(previous?.type!=='image'||previous.fileId!==element.fileId)changed.add(element.fileId);
+  }
+  if(!changed.size)return;
+  const files=[...changed].map(id=>after.files[id]);
+  if(files.some(file=>!file))throw new CollabError('INVALID_UPDATE','Image element has no file reference',400);
+  const assetIDs=[...new Set(files.map(file=>file.assetId))].sort();
+  if(assetIDs.some(id=>!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))throw new CollabError('INVALID_UPDATE','Invalid image asset ID',400);
+  const assets=await client.query(`SELECT id,file_id,mime_type FROM scene_assets WHERE workspace_id=$1 AND scene_id=$2
+   AND id=ANY($3::uuid[]) AND asset_kind='excalidraw_file' AND deleted_at IS NULL AND object_state='ready' ORDER BY id FOR SHARE`,[ref.workspaceId,ref.sceneId,assetIDs]);
+  const byID=new Map(assets.rows.map(asset=>[asset.id,asset]));
+  for(const id of changed){
+   const file=after.files[id],asset=byID.get(file.assetId);
+   if(!asset||file.id!==id||asset.file_id!==id||asset.mime_type!==file.mimeType)throw new CollabError('INVALID_UPDATE','A new or changed image reference requires an active ready asset for this scene and file',400);
+  }
+ }
+ private async checkVersionAssets(client:PoolClient,ref:SceneRef,content:SceneContent):Promise<string[]>{
+  const entries=Object.entries(content.files??{}),assetIDs=referencedAssetIDs(content);
+  if(!entries.length)return assetIDs;
+  if(entries.some(([id,file])=>file.id!==id||typeof file.assetId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.assetId)||typeof file.mimeType!=='string'))throw new CollabError('VERSION_ASSET_UNAVAILABLE','A referenced image has invalid identity',409);
+  const assets=await client.query("SELECT id,file_id,mime_type FROM scene_assets WHERE workspace_id=$1 AND scene_id=$2 AND id=ANY($3::uuid[]) AND asset_kind='excalidraw_file' AND deleted_at IS NULL AND object_state='ready' FOR SHARE",[ref.workspaceId,ref.sceneId,assetIDs]);
+  if(assets.rowCount!==assetIDs.length)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A referenced image is unavailable',409);
+  const byID=new Map(assets.rows.map(asset=>[asset.id,asset]));
+  for(const [id,file] of entries){const asset=byID.get(file.assetId);if(!asset||asset.file_id!==id||asset.mime_type!==file.mimeType)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A referenced image does not match its immutable asset',409);}
+  return assetIDs;
+ }
  private async load(client:PoolClient,ref:SceneRef,allowOverLimit=false):Promise<{row:Row;doc:Y.Doc}>{
   let row=(await client.query<Row>('SELECT * FROM collab_documents WHERE scene_id=$1 FOR UPDATE',[ref.sceneId])).rows[0];
   if(!row){
@@ -139,11 +175,7 @@ export class Persistence extends EventEmitter {
     if(row.sequence!==input.expectedSequence)throw new CollabError('CONFLICT','Expected sequence differs from current sequence',409);
     const content=materializeScene(doc),contentBytes=canonicalSceneBytes(content);
     if(contentBytes.byteLength>MAX_VERSION_BYTES)throw new CollabError('VERSION_TOO_LARGE','Version exceeds 25 MiB',413);
-    const assetIDs=referencedAssetIDs(content);
-    if(assetIDs.length){
-     const assets=await client.query('SELECT id FROM scene_assets WHERE workspace_id=$1 AND scene_id=$2 AND id=ANY($3::uuid[]) AND deleted_at IS NULL FOR SHARE',[ref.workspaceId,ref.sceneId,assetIDs]);
-     if(assets.rowCount!==assetIDs.length)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A referenced image is unavailable',409);
-    }
+    const assetIDs=await this.checkVersionAssets(client,ref,content);
     const id=randomUUID(),created=(await client.query(`INSERT INTO scene_versions(id,workspace_id,scene_id,document_id,source_sequence,content,content_bytes,content_hash,byte_size,label,pinned,kind,creator_kind,creator_id,request_id,payload_hash)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'manual',$12,$13,$14,$15)
      RETURNING id,document_id,source_sequence::text,content_hash,label,pinned,kind,creator_kind,creator_id,metadata_revision::text,created_at,updated_at`,[id,ref.workspaceId,ref.sceneId,row.document_id,row.sequence,JSON.stringify(content),Buffer.from(contentBytes),hash(contentBytes),contentBytes.byteLength,input.label??null,input.pinned,decision.principalType,decision.principalId,input.requestId,payloadHash])).rows[0];
@@ -163,11 +195,7 @@ export class Persistence extends EventEmitter {
     if(previous&&(previous.source_sequence===row.sequence||new Date(previous.created_at).getTime()>(this.options.now?.()??Date.now())-60_000))return undefined;
     const content=materializeScene(doc),contentBytes=canonicalSceneBytes(content);
     if(contentBytes.byteLength>MAX_VERSION_BYTES)throw new CollabError('VERSION_TOO_LARGE','Version exceeds 25 MiB',413);
-    const assetIDs=referencedAssetIDs(content);
-    if(assetIDs.length){
-     const assets=await client.query('SELECT id FROM scene_assets WHERE workspace_id=$1 AND scene_id=$2 AND id=ANY($3::uuid[]) AND deleted_at IS NULL FOR SHARE',[ref.workspaceId,ref.sceneId,assetIDs]);
-     if(assets.rowCount!==assetIDs.length)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A referenced image is unavailable',409);
-    }
+    const assetIDs=await this.checkVersionAssets(client,ref,content);
     const id=randomUUID(),requestId='automatic:'+randomUUID(),payloadHash=hash(new TextEncoder().encode(JSON.stringify({requestId,sequence:row.sequence})));
     const created=(await client.query(`INSERT INTO scene_versions(id,workspace_id,scene_id,document_id,source_sequence,content,content_bytes,content_hash,byte_size,pinned,kind,creator_kind,creator_id,request_id,payload_hash)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,'automatic','system','collab-checkpointer',$10,$11)
@@ -205,13 +233,13 @@ export class Persistence extends EventEmitter {
     let target:SceneContent;try{target=validateSceneContent(targetRow.content);}catch{throw new CollabError('VERSION_INCOMPATIBLE','Version content is incompatible',409);}
     const targetAssets=referencedAssetIDs(target);
     if(targetAssets.length){
-     const pins=await client.query(`SELECT va.asset_id FROM version_assets va JOIN scene_assets a ON a.id=va.asset_id AND a.workspace_id=va.workspace_id AND a.scene_id=va.scene_id AND a.deleted_at IS NULL
+     const pins=await client.query(`SELECT va.asset_id FROM version_assets va JOIN scene_assets a ON a.id=va.asset_id AND a.workspace_id=va.workspace_id AND a.scene_id=va.scene_id AND a.deleted_at IS NULL AND a.object_state='ready'
       WHERE va.version_id=$1 AND va.workspace_id=$2 AND va.scene_id=$3 AND va.asset_id=ANY($4::uuid[]) FOR SHARE OF a`,[input.versionId,ref.workspaceId,ref.sceneId,targetAssets]);
      if(pins.rowCount!==targetAssets.length)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A version image is unavailable',409);
     }
     const current=materializeScene(doc),currentBytes=canonicalSceneBytes(current),currentAssets=referencedAssetIDs(current);
     if(currentBytes.byteLength>MAX_VERSION_BYTES)throw new CollabError('VERSION_TOO_LARGE','Recovery version exceeds 25 MiB',413);
-    if(currentAssets.length){const assets=await client.query('SELECT id FROM scene_assets WHERE workspace_id=$1 AND scene_id=$2 AND id=ANY($3::uuid[]) AND deleted_at IS NULL FOR SHARE',[ref.workspaceId,ref.sceneId,currentAssets]);if(assets.rowCount!==currentAssets.length)throw new CollabError('VERSION_ASSET_UNAVAILABLE','A recovery image is unavailable',409);}
+    if(currentAssets.length)await this.checkVersionAssets(client,ref,current);
     let validated;try{validated=await validateRestoreCandidate(doc,restoreUpdate(doc,target));}catch(error){if(error instanceof SnapshotHistoryLimitError)throw error;throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid restore',400);}
     Y.applyUpdate(doc,validated.update);if(Y.encodeStateAsUpdate(doc).length>MAX_SNAPSHOT_BYTES)throw new SnapshotHistoryLimitError();
     const preRestoreVersionId=randomUUID();
@@ -263,6 +291,7 @@ export class Persistence extends EventEmitter {
     let validated;
     try{validated=await validateCandidate(doc,makeUpdate(doc));}catch(error){if(error instanceof SnapshotHistoryLimitError||error instanceof CollabError)throw error;throw new CollabError('INVALID_UPDATE',error instanceof Error?error.message:'Invalid update',400);}
     if(decision.action==='scene:update'&&(doc.share.has('generatedObjects')||validated.content.generatedObjects)&&JSON.stringify(materializeScene(doc).generatedObjects??{})!==JSON.stringify(validated.content.generatedObjects??{}))throw new CollabError('INVALID_UPDATE','Generated source is writer-owned',400);
+    await this.checkChangedFileReferences(client,ref,materializeScene(doc),validated.content);
     // Check the resulting retained history too; never acknowledge a state the service cannot reload.
     Y.applyUpdate(doc,validated.update);if(Y.encodeStateAsUpdate(doc).length>MAX_SNAPSHOT_BYTES)throw new SnapshotHistoryLimitError();
     this.fresh(decision);const sequence=(BigInt(row.sequence)+1n).toString(),stateVector=Buffer.from(validated.stateVector).toString('base64');

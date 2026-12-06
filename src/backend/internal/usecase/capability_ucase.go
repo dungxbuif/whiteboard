@@ -181,6 +181,51 @@ func (s *CapabilityService) CreateAssetCapability(ctx domain.Context, p domain.P
 	return result, nil
 }
 
+func (s *CapabilityService) FinalizeAssetCapability(ctx domain.Context, p domain.Principal, ref domain.SceneRef, request domain.AssetFinalizeRequest) (domain.AssetFinalizeResponse, error) {
+	var result domain.AssetFinalizeResponse
+	promoter, ok := s.assets.(principalAssetPromoter)
+	if !ok {
+		return result, domain.ErrAccessDenied
+	}
+	actor := uuid.Nil
+	if p.UserID != nil {
+		actor = *p.UserID
+	}
+	authorize := func(locked domain.Context) error {
+		if _, err := s.expiry(locked, p, time.Second); err != nil {
+			return err
+		}
+		decision, err := s.access.Resolve(locked, p, ref)
+		if err != nil {
+			return err
+		}
+		if decision.Access != domain.AccessEdit {
+			return domain.ErrAccessDenied
+		}
+		return nil
+	}
+	if err := s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, actor, authorize); err != nil {
+		return result, err
+	}
+	prepared, err := promoter.PreparePrincipalUpload(ctx, p, ref, request)
+	if err != nil {
+		return result, err
+	}
+	err = s.access.WithWorkspaceLock(ctx, ref.WorkspaceID, actor, func(locked domain.Context) error {
+		if err := authorize(locked); err != nil {
+			return err
+		}
+		var err error
+		result, err = promoter.PublishPreparedUpload(locked, prepared)
+		return err
+	})
+	if err != nil {
+		promoter.MarkPreparedUploadRepair(ctx, prepared)
+		return domain.AssetFinalizeResponse{}, err
+	}
+	return result, nil
+}
+
 func (s *CapabilityService) AuthorizeScene(ctx domain.Context, p domain.Principal, ref domain.SceneRef, ttl time.Duration) (time.Time, error) {
 	if p.Kind == domain.PrincipalAgent {
 		return time.Time{}, domain.ErrAccessDenied

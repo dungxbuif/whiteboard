@@ -109,6 +109,9 @@ type SceneAsset struct {
 	MimeType              string
 	ByteSize              int64
 	SHA256                *string
+	ObjectState           string `gorm:"default:legacy"`
+	ObjectSHA256          *string
+	VerifiedAt            *time.Time
 	Width                 *int
 	Height                *int
 	PresignedURL          *string
@@ -116,6 +119,46 @@ type SceneAsset struct {
 	DeletedAt             *time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+}
+
+const (
+	SceneAssetLegacy  = "legacy"
+	SceneAssetStaging = "staging"
+	SceneAssetReady   = "ready"
+	SceneAssetRepair  = "repair"
+)
+
+type SceneAssetUploadAttempt struct {
+	ID               uuid.UUID
+	WorkspaceID      uuid.UUID
+	SceneID          uuid.UUID
+	AssetID          uuid.UUID
+	FileID           string
+	PrincipalType    string
+	PrincipalID      string
+	StagingBucket    string
+	StagingKey       string
+	ExpectedMimeType string
+	ExpectedByteSize int64
+	ExpectedSHA256   *string
+	GrantExpiresAt   time.Time
+	Status           string
+	ObjectSHA256     *string
+	VerifiedAt       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type SceneAssetUploadRepository interface {
+	CreateUploadAttempt(Context, SceneAsset, SceneAssetUploadAttempt) error
+	FindUploadAttempt(Context, SceneRef, Principal, uuid.UUID) (SceneAssetUploadAttempt, SceneAsset, error)
+	PublishUploadAttempt(Context, SceneAssetUploadAttempt, string, string, int, int, time.Time) (SceneAsset, error)
+	MarkUploadAttemptRepair(Context, uuid.UUID) error
+}
+
+type ImmutableAssetObjectRepository interface {
+	ExportObjectReader
+	CopyObject(Context, string, string, string, string) error
 }
 
 type SceneAssetRepository interface {
@@ -146,10 +189,23 @@ type AssetUploadRequest struct {
 
 type AssetUploadResponse struct {
 	AssetID    uuid.UUID         `json:"assetId"`
+	AttemptID  *uuid.UUID        `json:"attemptId,omitempty"`
+	Ready      bool              `json:"ready,omitempty"`
 	UploadUrl  string            `json:"uploadUrl"`
 	StorageKey string            `json:"storageKey"`
 	ExpiresAt  time.Time         `json:"expiresAt"`
 	Headers    map[string]string `json:"headers,omitempty"`
+}
+
+type AssetFinalizeRequest struct {
+	FileID    string    `json:"fileId" validate:"required,max=128"`
+	AssetID   uuid.UUID `json:"assetId" validate:"required"`
+	AttemptID uuid.UUID `json:"attemptId" validate:"required"`
+}
+
+type AssetFinalizeResponse struct {
+	AssetID uuid.UUID `json:"assetId"`
+	SHA256  string    `json:"sha256"`
 }
 
 type AssetViewResponse struct {

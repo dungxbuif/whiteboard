@@ -47,14 +47,20 @@ type capabilityStorage struct {
 
 func ensureSceneAssetCapabilityMigration(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if db.Migrator().HasColumn("scene_assets", "uploaded_principal_id") {
-		return
+	for _, step := range []struct{ column, file string }{
+		{"uploaded_principal_id", "000012_scene_asset_capabilities.up.sql"},
+		{"", "000018_scene_versions.up.sql"},
+		{"object_state", "000056_immutable_scene_assets.up.sql"},
+	} {
+		if step.column == "" && db.Migrator().HasTable("version_assets") || step.column != "" && db.Migrator().HasColumn("scene_assets", step.column) {
+			continue
+		}
+		migration, err := os.ReadFile("../../../migrations/" + step.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, string(migration))
 	}
-	migration, err := os.ReadFile("../../../migrations/000012_scene_asset_capabilities.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, db, string(migration))
 }
 
 func (s capabilityStorage) PresignUploadConstrained(_ domain.Context, b, k, m string, n int64, deadline time.Time) (string, map[string]string, error) {
@@ -346,8 +352,8 @@ func TestPublicUploadCapabilityRenewal(t *testing.T) {
 	if !second.URLs["renew"].ExpiresAt.After(first.URLs["renew"].ExpiresAt) {
 		t.Fatal("renewed parent credential did not refresh asset deadline")
 	}
-	if first.URLs["renew"].AssetID != second.URLs["renew"].AssetID || first.URLs["renew"].StorageKey != second.URLs["renew"].StorageKey {
-		t.Fatal("renewal replaced existing asset identity")
+	if first.URLs["renew"].AssetID != second.URLs["renew"].AssetID || first.URLs["renew"].StorageKey == second.URLs["renew"].StorageKey {
+		t.Fatal("renewal must retain asset identity and mint a new staging key")
 	}
 	for _, field := range []string{"mime", "size", "hash", "width", "height"} {
 		bad := req[0]

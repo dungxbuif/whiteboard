@@ -195,6 +195,7 @@ func newRouter(
 			cap := assetHandler.Capabilities
 			r.With(deliverymiddleware.InvitationBodyMiddleware).Method(http.MethodPost, "/scenes/{id}/assets/upload-capability", cap.UploadHandler(authMiddleware))
 			r.With(deliverymiddleware.InvitationBodyMiddleware).Post("/public/scenes/{id}/assets/presign-upload", cap.PublicUpload)
+			r.With(deliverymiddleware.InvitationBodyMiddleware).Post("/public/scenes/{id}/assets/finalize-upload", cap.PublicFinalizeUpload)
 			r.With(deliverymiddleware.InvitationBodyMiddleware).Post("/public/scenes/{id}/assets/presign-view", cap.PublicView)
 			r.Get("/realtime/config", cap.RealtimeConfig)
 		}
@@ -313,6 +314,7 @@ func newRouter(
 					r.Use(workspaceAccessMiddleware)
 				}
 				r.Post("/presign-upload", assetHandler.PresignUpload)
+				r.Post("/finalize-upload", assetHandler.FinalizeUpload)
 				r.Post("/presign-view", assetHandler.PresignView)
 			})
 		})

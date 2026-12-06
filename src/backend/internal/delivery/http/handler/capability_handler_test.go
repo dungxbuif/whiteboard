@@ -55,6 +55,25 @@ func (v validRoom) ParseSceneSession(string) (domain.SceneSessionIdentity, error
 	return v.identity, nil
 }
 
+func TestPublicFinalizeUploadBindsGuestScene(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	guest := domain.Principal{Kind: domain.PrincipalPublic, ID: "guest:test", CredentialExpiresAt: time.Now().Add(time.Minute)}
+	stub := &finalizeCapabilityStub{}
+	h, err := NewCapabilityHandler(stub, validRoom{domain.SceneSessionIdentity{Principal: guest, SceneRef: ref}}, nil, nil, []byte(strings.Repeat("s", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, attempt := uuid.New(), uuid.New()
+	body, _ := json.Marshal(map[string]string{"fileId": "guest-image", "assetId": asset.String(), "attemptId": attempt.String()})
+	req := httptest.NewRequest(http.MethodPost, "/public/scenes/scene/assets/finalize-upload", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer scene-session")
+	response := httptest.NewRecorder()
+	h.PublicFinalizeUpload(response, req)
+	if response.Code != http.StatusOK || stub.principal.ID != guest.ID || stub.ref != ref || stub.request.AssetID != asset || stub.request.AttemptID != attempt || stub.request.FileID != "guest-image" {
+		t.Fatalf("guest finalize was not scoped: code=%d body=%s stub=%+v", response.Code, response.Body.String(), stub)
+	}
+}
+
 type screenFeatureAuthority struct {
 	domain.FeatureService
 	err       error

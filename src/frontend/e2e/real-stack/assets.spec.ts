@@ -3,7 +3,7 @@ import { openScene, elements } from './browser';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { randomUUID } from 'node:crypto';
-const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTRsAAAAASUVORK5CYII=';
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEElEQVR4nGL6z8AACAAA//8DCQECWLbVUAAAAABJRU5ErkJggg==';
 test('native image clipboard uploads actual Blob bytes; second browser reload fetches scoped S3 object',async({browser,stack},info)=>{
   const scene=await stack.scene();const a=await browser.newContext(),b=await browser.newContext();
   try {
@@ -30,11 +30,31 @@ test('real failed signed PUT retains local Blob; fresh compatible capability kee
     await offlineStore.putBlob(item);
     let oldID='';let failed='';
     const capability=async(assets:any[])=>{const {data}=await api.post('/assets/presign-upload',{sceneId,assets},{headers:{'X-Workspace-ID':workspaceId}});return data;};
-    try{await uploadBlob(item,async(assets:any[])=>{const grant=await capability(assets);oldID=grant.urls[item.id].assetId;const url=new URL(grant.urls[item.id].uploadUrl);url.searchParams.set('X-Amz-Date','20000101T000000Z');grant.urls[item.id].uploadUrl=url.href;return grant;});}catch(e){failed=String(e);}
-    const retained=(await offlineStore.blobs(scope)).find((b:any)=>b.id===item.id);const ref=await uploadBlob(retained,capability);return {failed,retainedBytes:retained.blob.size,oldID,ref};
+    const finalize=async(request:any)=>{try{const {data}=await api.post('/assets/finalize-upload',{sceneId,...request},{headers:{'X-Workspace-ID':workspaceId}});return data;}catch(error:any){throw new Error('Finalize '+error.response?.status+' '+JSON.stringify(error.response?.data));}};
+    try{await uploadBlob(item,async(assets:any[])=>{const grant=await capability(assets);oldID=grant.urls[item.id].assetId;const url=new URL(grant.urls[item.id].uploadUrl);url.searchParams.set('X-Amz-Date','20000101T000000Z');grant.urls[item.id].uploadUrl=url.href;return grant;},finalize);}catch(e){failed=String(e);}
+    const retained=(await offlineStore.blobs(scope)).find((b:any)=>b.id===item.id);const ref=await uploadBlob(retained,capability,finalize);return {failed,retainedBytes:retained.blob.size,oldID,ref};
   },{base64:png,sceneId:scene.id,workspaceId:stack.owner.workspaceId,principalId:stack.owner.id});
   expect(result.failed).toContain('Asset upload failed');expect(result.retainedBytes).toBe(Buffer.from(png,'base64').length);expect(result.ref.assetId).toBe(result.oldID);
   const view=await stack.json('/assets/presign-view',stack.owner.token,stack.owner.workspaceId,'POST',{sceneId:scene.id,fileIds:[result.ref.id]});expect(Buffer.from(await(await fetch(view.urls[result.ref.id].viewUrl)).arrayBuffer())).toEqual(Buffer.from(png,'base64'));
+});
+
+test('public editor finalizes an immutable image and owner reloads it',async({browser,stack})=>{
+  const scene=await stack.scene('Guest immutable image');
+  const link=await stack.json('/scenes/'+scene.id+'/share-links',stack.owner.token,stack.owner.workspaceId,'POST',{access:'edit'});
+  const guestContext=await browser.newContext(),ownerContext=await browser.newContext();
+  try{
+    const guest=await guestContext.newPage();await guest.goto(stack.baseURL+'/p/'+link.token);
+    await guest.getByLabel('Display name').fill('Image guest');await guest.getByRole('button',{name:'Open shared scene'}).click();
+    await expect(guest.getByRole('status')).toHaveText('Saved');
+    const box=await guest.locator('canvas').first().boundingBox();await guest.mouse.click(box!.x+300,box!.y+200);
+    await guest.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),'image/png'));const transfer=new DataTransfer();transfer.items.add(new File([blob],'guest.png',{type:'image/png'}));document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true}));});
+    await expect.poll(async()=>Number((await stack.pool.query("SELECT count(*) AS count FROM scene_assets WHERE scene_id=$1 AND asset_kind='excalidraw_file' AND object_state='ready'",[scene.id])).rows[0].count)).toBe(1);
+    await expect(guest.getByRole('status')).toHaveText('Saved',{timeout:20000});
+    const rows=(await stack.pool.query("SELECT file_id,object_state,object_sha256,uploaded_principal_type FROM scene_assets WHERE scene_id=$1 AND asset_kind='excalidraw_file'",[scene.id])).rows;
+    expect(rows).toHaveLength(1);expect(rows[0].object_state).toBe('ready');expect(rows[0].object_sha256).toMatch(/^[0-9a-f]{64}$/);expect(rows[0].uploaded_principal_type).toBe('public');
+    const owner=await ownerContext.newPage();await openScene(owner,stack,scene);await expect.poll(async()=>(await elements(owner)).filter((item:any)=>item.type==='image'&&!item.isDeleted).length).toBe(1);
+    await owner.reload();await expect(owner.getByRole('status')).toHaveText('Saved');await expect.poll(async()=>(await elements(owner)).filter((item:any)=>item.type==='image'&&!item.isDeleted).length).toBe(1);
+  }finally{await Promise.all([guestContext.close(),ownerContext.close()]);}
 });
 
 async function assertNativeImage(page:import('@playwright/test').Page){

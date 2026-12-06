@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"github.com/go-playground/validator/v10"
 	"strings"
@@ -59,14 +61,20 @@ func assetDeadlineValid(deadline time.Time) error {
 	}
 	return nil
 }
-func equalAssetValue[T comparable](a, b *T) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
+func assertedAssetValueMatches[T comparable](stored, asserted *T) bool {
+	return asserted == nil || stored == nil || *stored == *asserted
+}
+func equalAssetValue[T comparable](stored, asserted *T) bool {
+	return stored == nil && asserted == nil || stored != nil && asserted != nil && *stored == *asserted
 }
 func assetIntentMatches(asset domain.SceneAsset, request domain.AssetUploadRequest) bool {
-	return asset.AssetKind == domain.SceneAssetKindExcalidrawFile && asset.MimeType == request.MimeType && asset.ByteSize == request.ByteSize && equalAssetValue(asset.SHA256, request.SHA256) && equalAssetValue(asset.Width, request.Width) && equalAssetValue(asset.Height, request.Height)
+	if asset.AssetKind != domain.SceneAssetKindExcalidrawFile || asset.MimeType != request.MimeType || asset.ByteSize != request.ByteSize {
+		return false
+	}
+	if asset.ObjectState == domain.SceneAssetStaging {
+		return equalAssetValue(asset.SHA256, request.SHA256) && equalAssetValue(asset.Width, request.Width) && equalAssetValue(asset.Height, request.Height)
+	}
+	return assertedAssetValueMatches(asset.SHA256, request.SHA256) && assertedAssetValueMatches(asset.Width, request.Width) && assertedAssetValueMatches(asset.Height, request.Height)
 }
 func (u *assetUsecase) PresignPrincipalUpload(ctx domain.Context, p domain.Principal, ref domain.SceneRef, requests []domain.AssetUploadRequest, parent time.Time) (map[string]domain.AssetUploadResponse, error) {
 	if e := validateAssets(requests); e != nil {
@@ -79,6 +87,10 @@ func (u *assetUsecase) PresignPrincipalUpload(ctx domain.Context, p domain.Princ
 	constrained, ok := u.s3Repo.(domain.ScopedUploadRepository)
 	if !ok {
 		return nil, fmt.Errorf("object storage cannot enforce upload constraints")
+	}
+	attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository)
+	if !ok {
+		return nil, fmt.Errorf("asset repository cannot persist immutable upload attempts")
 	}
 	var user *uuid.UUID
 	switch p.Kind {
@@ -124,29 +136,165 @@ func (u *assetUsecase) PresignPrincipalUpload(ctx domain.Context, p domain.Princ
 			return nil, e
 		}
 		row, found := existing[r.FileID]
+		if found && row.ObjectState == domain.SceneAssetReady {
+			if r.SHA256 == nil || row.ObjectSHA256 == nil || *r.SHA256 != *row.ObjectSHA256 {
+				return nil, domain.ErrAssetConflict
+			}
+			result[r.FileID] = domain.AssetUploadResponse{AssetID: row.ID, Ready: true, ExpiresAt: deadline}
+			continue
+		}
+		if found && row.ObjectState != domain.SceneAssetLegacy && row.ObjectState != domain.SceneAssetStaging {
+			return nil, domain.ErrAssetConflict
+		}
 		if !found {
 			id := uuid.New()
 			file := r.FileID
-			row = domain.SceneAsset{ID: id, WorkspaceID: ref.WorkspaceID, SceneID: &ref.SceneID, UploadedBy: user, UploadedPrincipalID: p.ID, UploadedPrincipalType: string(p.Kind), AssetKind: domain.SceneAssetKindExcalidrawFile, FileID: &file, StorageBucket: u.bucket, StorageKey: fmt.Sprintf("workspaces/%s/scenes/%s/assets/%s", ref.WorkspaceID, ref.SceneID, id), MimeType: r.MimeType, ByteSize: r.ByteSize, SHA256: r.SHA256, Width: r.Width, Height: r.Height}
+			row = domain.SceneAsset{ID: id, WorkspaceID: ref.WorkspaceID, SceneID: &ref.SceneID, UploadedBy: user, UploadedPrincipalID: p.ID, UploadedPrincipalType: string(p.Kind), AssetKind: domain.SceneAssetKindExcalidrawFile, FileID: &file, StorageBucket: u.bucket, StorageKey: fmt.Sprintf("workspaces/%s/scenes/%s/assets/reserved/%s", ref.WorkspaceID, ref.SceneID, id), MimeType: r.MimeType, ByteSize: r.ByteSize, SHA256: r.SHA256, Width: r.Width, Height: r.Height, ObjectState: domain.SceneAssetStaging}
 		}
-		upload, headers, e := constrained.PresignUploadConstrained(ctx, row.StorageBucket, row.StorageKey, r.MimeType, r.ByteSize, deadline)
+		attemptID := uuid.New()
+		stagingKey := fmt.Sprintf("workspaces/%s/scenes/%s/assets/staging/%s", ref.WorkspaceID, ref.SceneID, attemptID)
+		upload, headers, e := constrained.PresignUploadConstrained(ctx, row.StorageBucket, stagingKey, r.MimeType, r.ByteSize, deadline)
 		if e != nil {
 			return nil, e
 		}
 		if e = assetDeadlineValid(deadline); e != nil {
 			return nil, e
 		}
-		if !found {
-			if e = u.assetRepo.Create(ctx, &row); e != nil {
-				return nil, e
-			}
+		attempt := domain.SceneAssetUploadAttempt{ID: attemptID, WorkspaceID: ref.WorkspaceID, SceneID: ref.SceneID, AssetID: row.ID, FileID: r.FileID, PrincipalType: string(p.Kind), PrincipalID: p.ID, StagingBucket: row.StorageBucket, StagingKey: stagingKey, ExpectedMimeType: r.MimeType, ExpectedByteSize: r.ByteSize, ExpectedSHA256: r.SHA256, GrantExpiresAt: deadline, Status: domain.SceneAssetStaging}
+		if e = attempts.CreateUploadAttempt(ctx, row, attempt); e != nil {
+			return nil, e
 		}
-		result[r.FileID] = domain.AssetUploadResponse{AssetID: row.ID, StorageKey: row.StorageKey, UploadUrl: upload, Headers: headers, ExpiresAt: deadline}
+		result[r.FileID] = domain.AssetUploadResponse{AssetID: row.ID, AttemptID: &attemptID, StorageKey: stagingKey, UploadUrl: upload, Headers: headers, ExpiresAt: deadline}
 	}
 	if e = assetDeadlineValid(deadline); e != nil {
 		return nil, e
 	}
 	return result, nil
+}
+
+type preparedAssetUpload struct {
+	Attempt domain.SceneAssetUploadAttempt
+	Asset domain.SceneAsset
+	FinalKey string
+	Verified verifiedRaster
+	Ready bool
+}
+
+type principalAssetPromoter interface {
+	PreparePrincipalUpload(domain.Context, domain.Principal, domain.SceneRef, domain.AssetFinalizeRequest) (preparedAssetUpload, error)
+	PublishPreparedUpload(domain.Context, preparedAssetUpload) (domain.AssetFinalizeResponse, error)
+	MarkPreparedUploadRepair(domain.Context, preparedAssetUpload)
+}
+
+func (u *assetUsecase) FinalizePrincipalUpload(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, request domain.AssetFinalizeRequest) (domain.AssetFinalizeResponse, error) {
+	prepared, err := u.PreparePrincipalUpload(ctx, principal, ref, request)
+	if err != nil {
+		return domain.AssetFinalizeResponse{}, err
+	}
+	result, err := u.PublishPreparedUpload(ctx, prepared)
+	if err != nil {
+		u.MarkPreparedUploadRepair(ctx, prepared)
+	}
+	return result, err
+}
+
+func (u *assetUsecase) PreparePrincipalUpload(ctx domain.Context, principal domain.Principal, ref domain.SceneRef, request domain.AssetFinalizeRequest) (preparedAssetUpload, error) {
+	var empty preparedAssetUpload
+	if request.AssetID == uuid.Nil || request.AttemptID == uuid.Nil || request.FileID == "" || len(request.FileID) > 128 {
+		return empty, domain.ErrInvalidCapability
+	}
+	if principal.Kind != domain.PrincipalUser && principal.Kind != domain.PrincipalPublic {
+		return empty, domain.ErrAccessDenied
+	}
+	attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository)
+	if !ok {
+		return empty, fmt.Errorf("asset repository cannot finalize immutable upload")
+	}
+	objects, ok := u.s3Repo.(domain.ImmutableAssetObjectRepository)
+	if !ok {
+		return empty, fmt.Errorf("object storage cannot verify immutable upload")
+	}
+	if _, err := u.sceneRepo.FindByID(ctx, ref.WorkspaceID, ref.SceneID); err != nil {
+		return empty, err
+	}
+	attempt, asset, err := attempts.FindUploadAttempt(ctx, ref, principal, request.AttemptID)
+	if err != nil {
+		return empty, err
+	}
+	if attempt.AssetID != request.AssetID || attempt.FileID != request.FileID || asset.ID != request.AssetID || asset.AssetKind != domain.SceneAssetKindExcalidrawFile {
+		return empty, domain.ErrInaccessible
+	}
+	prepared := preparedAssetUpload{Attempt: attempt, Asset: asset}
+	if attempt.Status == domain.SceneAssetReady {
+		if asset.ObjectState != domain.SceneAssetReady || asset.ObjectSHA256 == nil || attempt.ObjectSHA256 == nil || *asset.ObjectSHA256 != *attempt.ObjectSHA256 {
+			return empty, domain.ErrAssetConflict
+		}
+		prepared.Ready = true
+		return prepared, nil
+	}
+	if attempt.Status != domain.SceneAssetStaging && attempt.Status != domain.SceneAssetRepair {
+		return empty, domain.ErrAssetConflict
+	}
+	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	staged, err := objects.ReadExportObject(bounded, attempt.StagingBucket, attempt.StagingKey, domain.MaxAssetBytes)
+	if err != nil {
+		return empty, err
+	}
+	verified, err := verifyRasterUpload(staged, domain.AssetUploadRequest{FileID: attempt.FileID, MimeType: attempt.ExpectedMimeType, ByteSize: attempt.ExpectedByteSize, SHA256: attempt.ExpectedSHA256, Width: asset.Width, Height: asset.Height})
+	if err != nil {
+		return empty, err
+	}
+	// A fresh private key per invocation prevents concurrent retries of one
+	// attempt from copying different bytes over an already published object.
+	finalKey := fmt.Sprintf("workspaces/%s/scenes/%s/assets/final/%s", ref.WorkspaceID, ref.SceneID, uuid.New())
+	if err = objects.CopyObject(bounded, attempt.StagingBucket, attempt.StagingKey, asset.StorageBucket, finalKey); err != nil {
+		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
+		return empty, err
+	}
+	finalBytes, err := objects.ReadExportObject(bounded, asset.StorageBucket, finalKey, domain.MaxAssetBytes)
+	if err != nil {
+		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
+		return empty, err
+	}
+	if !bytes.Equal(staged, finalBytes) {
+		_ = attempts.MarkUploadAttemptRepair(ctx, attempt.ID)
+		return empty, domain.ErrAssetConflict
+	}
+	prepared.FinalKey = finalKey
+	prepared.Verified = verified
+	return prepared, nil
+}
+
+func (u *assetUsecase) PublishPreparedUpload(ctx domain.Context, prepared preparedAssetUpload) (domain.AssetFinalizeResponse, error) {
+	var empty domain.AssetFinalizeResponse
+	if prepared.Ready {
+		if prepared.Asset.ObjectSHA256 == nil {
+			return empty, domain.ErrAssetConflict
+		}
+		return domain.AssetFinalizeResponse{AssetID: prepared.Asset.ID, SHA256: *prepared.Asset.ObjectSHA256}, nil
+	}
+	attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository)
+	if !ok {
+		return empty, fmt.Errorf("asset repository cannot publish immutable upload")
+	}
+	published, err := attempts.PublishUploadAttempt(ctx, prepared.Attempt, prepared.FinalKey, prepared.Verified.SHA256, prepared.Verified.Width, prepared.Verified.Height, time.Now().UTC())
+	if err != nil {
+		return empty, err
+	}
+	if published.ObjectSHA256 == nil || published.ObjectState != domain.SceneAssetReady {
+		return empty, domain.ErrAssetConflict
+	}
+	return domain.AssetFinalizeResponse{AssetID: published.ID, SHA256: *published.ObjectSHA256}, nil
+}
+
+func (u *assetUsecase) MarkPreparedUploadRepair(ctx domain.Context, prepared preparedAssetUpload) {
+	if prepared.Ready || prepared.Attempt.ID == uuid.Nil {
+		return
+	}
+	if attempts, ok := u.assetRepo.(domain.SceneAssetUploadRepository); ok {
+		_ = attempts.MarkUploadAttemptRepair(ctx, prepared.Attempt.ID)
+	}
 }
 func (u *assetUsecase) PresignView(ctx domain.Context, w, scene uuid.UUID, files []string) (map[string]domain.AssetViewResponse, error) {
 	return u.PresignScopedView(ctx, domain.SceneRef{WorkspaceID: w, SceneID: scene}, files, time.Now().Add(u.urlExpiry))
@@ -172,7 +320,7 @@ func (u *assetUsecase) PresignScopedView(ctx domain.Context, ref domain.SceneRef
 		if e = assetDeadlineValid(deadline); e != nil {
 			return nil, e
 		}
-		if row.FileID == nil || row.SceneID == nil || *row.SceneID != ref.SceneID || row.WorkspaceID != ref.WorkspaceID || row.DeletedAt != nil {
+		if row.FileID == nil || row.SceneID == nil || *row.SceneID != ref.SceneID || row.WorkspaceID != ref.WorkspaceID || row.DeletedAt != nil || row.ObjectState != domain.SceneAssetReady && row.ObjectState != domain.SceneAssetLegacy && row.ObjectState != "" {
 			continue
 		}
 		expires := deadline

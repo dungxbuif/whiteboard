@@ -88,6 +88,44 @@ func (h *AssetHandler) PresignUpload(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"urls": resp})
 }
 
+func (h *AssetHandler) FinalizeUpload(w http.ResponseWriter, r *http.Request) {
+	workspaceID, err := uuid.Parse(r.Header.Get("X-Workspace-ID"))
+	if err != nil {
+		capabilityError(w, r, domain.ErrInvalidCapability)
+		return
+	}
+	principal, ok := middleware.UserPrincipalFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	var req struct {
+		SceneID string `json:"sceneId" validate:"required,uuid"`
+		domain.AssetFinalizeRequest
+	}
+	if !decodeCapability(w, r, &req) {
+		return
+	}
+	sceneID, err := uuid.Parse(req.SceneID)
+	if err != nil || h.capabilities == nil {
+		capabilityError(w, r, domain.ErrInvalidCapability)
+		return
+	}
+	finalizer, ok := h.capabilities.(domain.AssetCapabilityFinalizer)
+	if !ok {
+		capabilityError(w, r, domain.ErrAccessDenied)
+		return
+	}
+	result, err := finalizer.FinalizeAssetCapability(r.Context(), principal, domain.SceneRef{WorkspaceID: workspaceID, SceneID: sceneID}, req.AssetFinalizeRequest)
+	if err != nil {
+		capabilityError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
 func (h *AssetHandler) PresignView(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	workspaceIDStr := r.Header.Get("X-Workspace-ID")

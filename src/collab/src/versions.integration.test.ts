@@ -19,6 +19,7 @@ async function setup(options: { now?: () => number; versionsEnabled?: boolean } 
   await f.pool.query(await readFile(new URL('../../backend/migrations/000014_enterprise_feature_policy.up.sql', import.meta.url), 'utf8'));
   await f.pool.query(await readFile(new URL('../../backend/migrations/000015_workspace_events.up.sql', import.meta.url), 'utf8'));
   await f.pool.query(await readFile(new URL('../../backend/migrations/000018_scene_versions.up.sql', import.meta.url), 'utf8'));
+  await f.pool.query(await readFile(new URL('../../backend/migrations/000056_immutable_scene_assets.up.sql', import.meta.url), 'utf8'));
   if (options.versionsEnabled ?? true) await f.pool.query('UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=$1', [f.ref.workspaceId]);
   const store = new Persistence(f.pool, f.authority, { promoteV2: true, now: options.now });
   const state = await store.read(f.ref, f.principal);
@@ -79,7 +80,7 @@ it('checkpointRetryIsImmutable', async () => {
 it('checkpointPinsImageBeforeRetention', async () => {
   const f = await setup();
   const assetId = randomUUID();
-  await f.pool.query("INSERT INTO scene_assets(id,workspace_id,scene_id,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size) VALUES($1,$2,$3,'excalidraw_file','file','bucket','versions/file','image/png',10)", [assetId, f.ref.workspaceId, f.ref.sceneId]);
+  await f.pool.query("INSERT INTO scene_assets(id,workspace_id,scene_id,asset_kind,file_id,storage_bucket,storage_key,mime_type,byte_size,object_state,object_sha256,verified_at) VALUES($1,$2,$3,'excalidraw_file','file','bucket','versions/file','image/png',10,'ready',$4,clock_timestamp())", [assetId, f.ref.workspaceId, f.ref.sceneId, 'a'.repeat(64)]);
   const image = { ...rectangle('image'), type: 'image', fileId: 'file', status: 'saved', scale: [1, 1], crop: null };
   const legacy = { elements: [image], appState: {}, files: { file: { id: 'file', mimeType: 'image/png', created: 1, assetId } }, presentationOrder: [] };
   await f.pool.query('DELETE FROM collab_documents WHERE scene_id=$1', [f.ref.sceneId]);

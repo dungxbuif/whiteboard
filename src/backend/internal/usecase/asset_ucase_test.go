@@ -14,8 +14,51 @@ import (
 type mockSceneAssetRepo struct {
 	domain.SceneAssetRepository
 	assets         map[uuid.UUID]*domain.SceneAsset
+	attempts       map[uuid.UUID]domain.SceneAssetUploadAttempt
 	updatedURL     string
 	updatedExpires *time.Time
+}
+
+func (m *mockSceneAssetRepo) CreateUploadAttempt(_ domain.Context, asset domain.SceneAsset, attempt domain.SceneAssetUploadAttempt) error {
+	if m.assets == nil {
+		m.assets = map[uuid.UUID]*domain.SceneAsset{}
+	}
+	if m.attempts == nil {
+		m.attempts = map[uuid.UUID]domain.SceneAssetUploadAttempt{}
+	}
+	if _, ok := m.assets[asset.ID]; !ok {
+		copy := asset
+		m.assets[asset.ID] = &copy
+	}
+	m.attempts[attempt.ID] = attempt
+	return nil
+}
+
+func (m *mockSceneAssetRepo) FindUploadAttempt(_ domain.Context, ref domain.SceneRef, p domain.Principal, id uuid.UUID) (domain.SceneAssetUploadAttempt, domain.SceneAsset, error) {
+	attempt, ok := m.attempts[id]
+	if !ok || attempt.WorkspaceID != ref.WorkspaceID || attempt.SceneID != ref.SceneID || attempt.PrincipalType != string(p.Kind) || attempt.PrincipalID != p.ID {
+		return attempt, domain.SceneAsset{}, domain.ErrInaccessible
+	}
+	return attempt, *m.assets[attempt.AssetID], nil
+}
+
+func (m *mockSceneAssetRepo) PublishUploadAttempt(_ domain.Context, attempt domain.SceneAssetUploadAttempt, finalKey, digest string, width, height int, verifiedAt time.Time) (domain.SceneAsset, error) {
+	row := m.assets[attempt.AssetID]
+	if row.ObjectState == domain.SceneAssetReady {
+		return domain.SceneAsset{}, domain.ErrAssetConflict
+	}
+	row.StorageKey, row.ObjectState, row.ObjectSHA256, row.VerifiedAt = finalKey, domain.SceneAssetReady, &digest, &verifiedAt
+	row.Width, row.Height = &width, &height
+	attempt.Status, attempt.ObjectSHA256, attempt.VerifiedAt = domain.SceneAssetReady, &digest, &verifiedAt
+	m.attempts[attempt.ID] = attempt
+	return *row, nil
+}
+
+func (m *mockSceneAssetRepo) MarkUploadAttemptRepair(_ domain.Context, id uuid.UUID) error {
+	attempt := m.attempts[id]
+	attempt.Status = domain.SceneAssetRepair
+	m.attempts[id] = attempt
+	return nil
 }
 
 func (m *mockSceneAssetRepo) Create(_ domain.Context, asset *domain.SceneAsset) error {

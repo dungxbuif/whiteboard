@@ -59,6 +59,10 @@ type CapabilityService interface {
 	AuthorizeCommand(Context, Principal, SceneMutation) (SignedGrant, error)
 	CreateAssetCapability(Context, Principal, SceneRef, []AssetUploadRequest) (AssetGrant, error)
 }
+
+type AssetCapabilityFinalizer interface {
+	FinalizeAssetCapability(Context, Principal, SceneRef, AssetFinalizeRequest) (AssetFinalizeResponse, error)
+}
 type ScopedUploadRepository interface {
 	PresignUploadConstrained(Context, string, string, string, int64, time.Time) (string, map[string]string, error)
 }
