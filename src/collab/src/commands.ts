@@ -9,7 +9,7 @@ import type {Persistence} from './persistence.js';
 export function parseMutation(bytes:Uint8Array):SceneMutation {
  try{
   const mutation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));assertSerializable(mutation);
-  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order'||command.op==='canvas-settings')&&mutation.commands.length!==1)throw new Error();
+  if(!mutation||Object.keys(mutation).some(key=>!['workspaceId','sceneId','requestId','expectedSequence','commands'].includes(key))||!Array.isArray(mutation.commands)||mutation.commands.length<1||mutation.commands.length>1000||!revision(mutation.expectedSequence)||mutation.commands.some((command:{op?:string})=>command.op==='generated'||command.op==='presentation-order'||command.op==='element-order'||command.op==='canvas-settings')&&mutation.commands.length!==1)throw new Error();
   requestID(mutation.requestId);return mutation;
  }catch{throw new CollabError('INVALID_UPDATE','Invalid command envelope',400);}
 }
@@ -36,6 +36,20 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
     const parsed=sceneAppStateSchema.safeParse(command.settings);if(!parsed.success)throw new Error('Invalid canvas settings');
     const appState=doc.getMap('appState');
     for(const [key,value] of Object.entries(parsed.data))appState.set(key,value);
+   }else if(command.op==='element-order'){
+    if(Object.keys(command).some(key=>!['op','elementIds'].includes(key))||!Array.isArray(command.elementIds)||command.elementIds.length===0||command.elementIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id)))throw new Error('Invalid element order');
+    const expected=new Set(original.elements.map(element=>element.id));
+    if(command.elementIds.length!==expected.size||new Set(command.elementIds).size!==expected.size||command.elementIds.some(id=>!expected.has(id)))throw new Error('Element order must contain every existing ID exactly once');
+    const positions=new Map(command.elementIds.map((id,index)=>[id,index]));
+    for(const element of original.elements)if(element.type==='text'&&element.containerId&&positions.has(element.containerId)){
+     const containerPosition=positions.get(element.containerId)!,textPosition=positions.get(element.id)!;
+     if(containerPosition>textPosition)throw new Error('Bound text must follow its container');
+     if(textPosition>containerPosition+1){
+      const preceding=originalById.get(command.elementIds[textPosition-1]);
+      if(preceding?.type!=='text'||preceding.containerId!==element.containerId)throw new Error('Bound text must remain adjacent to its container');
+     }
+    }
+    const order=doc.getArray<string>('order');if(order.length)order.delete(0,order.length);if(command.elementIds.length)order.push(command.elementIds);
    }else if(command.op==='presentation-order'){
     if(Object.keys(command).some(k=>!['op','frameIds'].includes(k))||!Array.isArray(command.frameIds)||command.frameIds.length>1000||command.frameIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id)))throw new Error('Invalid presentation order');
     const live=original.elements.filter(element=>element.type==='frame'&&!element.isDeleted).map(element=>element.id),requested=new Set(command.frameIds);

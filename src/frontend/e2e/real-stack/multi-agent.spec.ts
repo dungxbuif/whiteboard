@@ -668,6 +668,53 @@ test('two agents change durable canvas settings seen by live owner and editor br
   } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
 });
 
+test('two agents reorder native draw layers across live owner and editor browsers', async ({ browser, stack }) => {
+  const scene = await stack.scene('Agent element order');
+  const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };
+  const keys = await Promise.all([0, 1].map(() => stack.json(`/workspaces/${sceneRef.workspaceId}/agent-keys`,
+    stack.owner.token, sceneRef.workspaceId, 'POST', { scopes: ['scene:read', 'scene:write'] })));
+  const clients = keys.map((_, index) => new Client({ name: `layer-agent-${index}`, version: '1' }));
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  const pixel = (page: import('@playwright/test').Page) => page.locator('canvas.excalidraw__canvas.static').evaluate(canvas => {
+    const image = canvas as HTMLCanvasElement;
+    const bounds = image.getBoundingClientRect();
+    const pixels = image.getContext('2d')?.getImageData(Math.round(350 * image.width / bounds.width), Math.round(195 * image.height / bounds.height), 1, 1).data;
+    return pixels ? `#${Array.from(pixels.subarray(0, 3), byte => byte.toString(16).padStart(2, '0')).join('')}` : '';
+  });
+  try {
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all([openScene(pages[0], stack, scene), openScene(pages[1], stack, scene, stack.editor)]);
+    await Promise.all(clients.map((client, index) => client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL + '/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${keys[index].key}` } },
+    }))));
+    const base = { type: 'rectangle', x: 300, y: 150, width: 100, height: 90, angle: 0, fillStyle: 'solid', strokeWidth: 1,
+      strokeStyle: 'solid', roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,
+      version: 1, versionNonce: 1, index: null, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false };
+    const shapes = [{ ...base, id: 'layer-red', strokeColor: '#ff0000', backgroundColor: '#ff0000' },
+      { ...base, id: 'layer-blue', strokeColor: '#0000ff', backgroundColor: '#0000ff' }];
+    const before = await call(clients[0], 'get_scene', sceneRef);
+    const added = await call(clients[0], 'add_elements', {
+      sceneRef, requestId: 'layer-add', expectedSequence: before.sequence, elements: shapes,
+    });
+    for (const page of pages) {
+      await expect.poll(async () => (await elements(page)).map((item: any) => item.id)).toEqual(['layer-red', 'layer-blue']);
+      await expect.poll(() => pixel(page)).toBe('#0000ff');
+    }
+    const reordered = await call(clients[1], 'reorder_elements', {
+      sceneRef, requestId: 'layer-reorder', expectedSequence: added.receipt.sequence, elementIds: ['layer-blue', 'layer-red'],
+    });
+    expect(reordered.receipt.sequence).toBe(String(BigInt(added.receipt.sequence) + 1n));
+    for (const page of pages) {
+      await expect.poll(async () => (await elements(page)).map((item: any) => item.id)).toEqual(['layer-blue', 'layer-red']);
+      await expect.poll(() => pixel(page)).toBe('#ff0000');
+      await page.reload();
+      await expect.poll(() => pixel(page)).toBe('#ff0000');
+    }
+    expect((await call(clients[0], 'get_scene', sceneRef)).content.elements.map((item: any) => item.id)).toEqual(['layer-blue', 'layer-red']);
+    expect((await stack.pool.query("SELECT count(DISTINCT principal_id) count FROM agent_operation_audit WHERE tool IN ('add_elements','reorder_elements') AND outcome='success'")).rows[0].count).toBe('2');
+  } finally { await Promise.allSettled([...clients.map(client => client.close()), ...contexts.map(context => context.close())]); }
+});
+
 test('concurrent agent writes from one revision commit once each after refresh and retry', async ({ browser, stack }) => {
   const scene = await stack.scene('Concurrent agent submissions');
   const sceneRef = { workspaceId: stack.owner.workspaceId, sceneId: scene.id };

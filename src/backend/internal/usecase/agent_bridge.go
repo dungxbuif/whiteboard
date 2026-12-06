@@ -47,7 +47,7 @@ func (b *AgentBridge) grant(ctx domain.Context, p domain.Principal, ref domain.S
 
 type AgentCommandInput struct {
 	MutationBase64 string `json:"mutationBase64" validate:"required"`
-	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements create_chart create_table reorder_presentation set_canvas_settings"`
+	Tool           string `json:"tool" validate:"required,oneof=generate_diagram add_elements patch_elements delete_elements create_chart create_table reorder_presentation set_canvas_settings reorder_elements"`
 }
 
 func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domain.SceneRef, in AgentCommandInput) (json.RawMessage, error) {
@@ -74,6 +74,7 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 				Source          json.RawMessage `json:"source,omitempty"`
 				FrameID         *string         `json:"frameId,omitempty"`
 				ReplaceModified *bool           `json:"replaceModified,omitempty"`
+				ElementIDs      json.RawMessage `json:"elementIds,omitempty"`
 				FrameIDs        json.RawMessage `json:"frameIds,omitempty"`
 				Settings        json.RawMessage `json:"settings,omitempty"`
 			} `json:"commands"`
@@ -83,7 +84,7 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 		if decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF || command.WorkspaceID != ref.WorkspaceID.String() || command.SceneID != ref.SceneID.String() || len(command.Commands) != 1 || command.ExpectedSequence == "" {
 			return nil, domain.ErrAgentInput
 		}
-		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated", "reorder_presentation": "presentation-order", "set_canvas_settings": "canvas-settings"}[in.Tool]
+		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated", "reorder_presentation": "presentation-order", "set_canvas_settings": "canvas-settings", "reorder_elements": "element-order"}[in.Tool]
 		if command.Commands[0].Op != op {
 			return nil, domain.ErrAgentInput
 		}

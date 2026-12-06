@@ -20,7 +20,7 @@ const scopes: Record<string, string> = {
   move_scene: 'scene:move',
   rename_scene: 'scene:manage', set_scene_star: 'scene:manage',
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
- create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', reorder_presentation:'scene:write', set_canvas_settings:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
+ create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', reorder_presentation:'scene:write', reorder_elements:'scene:write', set_canvas_settings:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', screenshot_frame: 'scene:export', check_layout: 'scene:export',
   list_scene_versions: 'version:read',
   diff_scene_version: 'version:read',

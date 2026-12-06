@@ -93,3 +93,36 @@ describe('durable canvas settings command',()=>{
   }finally{source.destroy();}
  });
 });
+
+describe('durable native element order command',()=>{
+ const elementOrder=(elementIds:string[]):SceneMutation=>({...mutation([]),commands:[{op:'element-order',elementIds}]} as unknown as SceneMutation);
+ it('changes only draw order and preserves frame references, app state and saved slide order',async()=>{
+  const frame={...rectangle('frame'),type:'frame',name:'Slide'} as NativeElement;
+  const child={...rectangle('child'),frameId:'frame'};
+  const source=createSceneDoc({elements:[rectangle('back'),frame,child,rectangle('front')],appState:{theme:'dark'},files:{},presentationOrder:['frame']});
+  try{
+   const accepted=await validateCandidate(source,commandUpdate(source,elementOrder(['front','frame','child','back'])));
+   expect(accepted.content.elements.map(element=>element.id)).toEqual(['front','frame','child','back']);
+   expect(accepted.content.elements.find(element=>element.id==='child')?.frameId).toBe('frame');
+   expect(accepted.content.appState).toEqual({theme:'dark'});
+   expect(accepted.content.presentationOrder).toEqual(['frame']);
+   expect(materializeScene(source).elements.map(element=>element.id)).toEqual(['back','frame','child','front']);
+  }finally{source.destroy();}
+ });
+ it.each([['back','front','front'],['back'],['back','front','foreign'],[]])('rejects incomplete or invalid order %j',(...elementIds)=>{
+  const source=createSceneDoc({elements:[rectangle('back'),rectangle('front')],appState:{},files:{}});
+  try{expect(()=>commandUpdate(source,elementOrder(elementIds))).toThrow();expect(materializeScene(source).elements.map(element=>element.id)).toEqual(['back','front']);}finally{source.destroy();}
+ });
+ it('rejects a bound text before its container',()=>{
+  const container={...rectangle('container'),boundElements:[{id:'label',type:'text' as const}]};
+  const label={...rectangle('label'),type:'text',containerId:'container',fontSize:20,fontFamily:1,text:'Label',textAlign:'center',verticalAlign:'middle',originalText:'Label',autoResize:true,lineHeight:1.25} as NativeElement;
+  const source=createSceneDoc({elements:[container,label],appState:{},files:{}});
+  try{expect(()=>commandUpdate(source,elementOrder(['label','container']))).toThrow('Bound text must follow its container');}finally{source.destroy();}
+ });
+ it('rejects an unrelated element inserted between a container and its bound text',()=>{
+  const container={...rectangle('container'),boundElements:[{id:'label',type:'text' as const}]};
+  const label={...rectangle('label'),type:'text',containerId:'container',fontSize:20,fontFamily:1,text:'Label',textAlign:'center',verticalAlign:'middle',originalText:'Label',autoResize:true,lineHeight:1.25} as NativeElement;
+  const source=createSceneDoc({elements:[container,label,rectangle('cover')],appState:{},files:{}});
+  try{expect(()=>commandUpdate(source,elementOrder(['container','cover','label']))).toThrow('Bound text must remain adjacent to its container');}finally{source.destroy();}
+ });
+});
