@@ -20,6 +20,11 @@ updated: 2026-12-05
 
 # Backlog
 
+Catalog MCP adapter slice: local implementation and contract proof in the
+[slice note](verification/2026-12-06-mcp-catalog-slice.md). Integration owner retains
+Go routes/scopes, served docs, scene insertion and full catalog acceptance;
+this slice does not close the parent catalog work item.
+
 ## Field Ownership
 
 - Human owns priority overrides, rank changes, and blocker decisions.

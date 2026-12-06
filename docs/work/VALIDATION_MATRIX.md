@@ -18,6 +18,10 @@ updated: 2026-12-05
 
 # Validation Matrix
 
+Catalog MCP adapter: see [local slice evidence](verification/2026-12-06-mcp-catalog-slice.md)
+for discovery, strict schema, HTTP request and audit-scope checks. New catalog
+Go authority/two-key receipt replay and browser UAT remain pending integration.
+
 Dashboard management parity (2026-10-21): workspace/folder/scene controls,
 Collections policy state and the durable authenticated projection have local
 Go/frontend/browser proof. Production checks remain pending; see

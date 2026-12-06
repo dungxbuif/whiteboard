@@ -50,3 +50,11 @@ The main risks are library schema drift, missing binding targets, file/asset ref
 Three fixtures: (1) the pinned native `Router` item with group and binding, owner install → editor insert → two independent agents/observers → fresh browser reload → JSON/PNG export, verifying new IDs, group and reciprocal binding; (2) a project-authored image-backed wrapper referencing the pinned preview, rejected with no library/asset/scene write until asset ingestion is designed; (3) a malformed valid-plus-unsupported item, rejected atomically. Also test `Edge` and `Load Balancer` report unsupported reasons. Negative authority: editor install, viewer insert, foreign workspace, scene-target key, revoked/demoted key, disabled policy, changed-payload retry, stale sequence and concurrent install. Check Go and MCP audit, stored provenance/hash and exact retry. Run full Go, diagram-kit, collab, MCP and frontend tests plus two fresh-browser proof. Production canary and owner-supplied external agent remain separate.
 
 Update human catalog/agent docs, served Markdown and `llms.txt`, architecture, operations, backlog, validation matrix, changelog and context after implementation. Public docs must distinguish compatible native catalog items, image limitations, and local candidate versus production release. Release only through owner-created `prod-<semver>` on app main and the protected homelab-ops pipeline.
+
+### MCP-only adapter checkpoint (2026-12-06)
+
+The isolated adapter slice adds catalog list/install and workspace library list
+through agent-only routes, with strict bounded inputs and library scope audit
+labels. [Implementation, verification and integration limits](../../verification/2026-12-06-mcp-catalog-slice.md).
+This checkpoint does not establish new Go route authority, real catalog replay,
+UI/served docs parity, scene insertion or production acceptance.

@@ -49,6 +49,11 @@ Files: new Go catalog service/repository/handler, `internal/domain/library.go`, 
 
 ### 3. MCP catalog and agent import
 
+MCP-only adapter checkpoint: `library-tools.ts` implements the three specified
+agent routes, strict schemas and scope audit labels. Discovery/request/build
+evidence and remaining integration gates: [slice note](../../work/verification/2026-12-06-mcp-catalog-slice.md).
+The combined task stays open until Go authority and real catalog acceptance pass.
+
 Files: `src/mcp/src/library-api.ts`, `server.ts`, `server.test.ts`, `audit.ts`; Go agent routes and key-scope UI/docs.
 
 - [ ] Add RED discovery/schema tests for `list_catalog_library_items`, `install_catalog_library_item` and `list_workspace_libraries`; assert bounded response, required scopes and no content/asset bytes in list.

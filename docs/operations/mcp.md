@@ -131,3 +131,23 @@ The owner-only Agent keys page displays the Go scopes, including collection read
 ## Scene share-link agent candidate
 
 Migration `000048_agent_share_links` adds the `agent_share_link_create_receipts` table and three Go operation-audit tool names. The down migration refuses rollback if share receipts or share-tool audit rows exist. Include this table in backups before a protected release. Issue `scene:share` to an owner-created key, optionally restricted to one scene. The Go service rechecks key, target, live scene and current owner role on every list/create/revoke, including exact receipt replay. `create_share_link` stores only a SHA-256 link-token digest, a bcrypt password digest if requested, and a keyed input digest in its receipt. The raw link token is returned to the caller only by create/retry while active; do not log it. `list_share_links` returns bounded metadata. `revoke_share_link` invalidates existing public sessions through share-link state/version checks. Both Go operation audit and the adapter journal record the tool/scope/outcome without token or password. Local PostgreSQL tests cover password exchange, guest revocation, replay, role/key/target denial and two-key concurrency. Two-agent/two-browser live revocation and existing offline recovery passed locally; protected production acceptance remains pending.
+
+## Library catalog adapter candidate
+
+The MCP candidate adds `list_catalog_library_items`, `install_catalog_library_item`
+and `list_workspace_libraries` (81 total tools on this base). Both lists use
+`library:read`; install uses independent `library:manage`. Go must enforce current
+owner, workspace-wide key target, enabled library policy, bounded metadata-only
+lists and durable replay before promotion. The adapter forwards only GET
+`/api/v1/agent/workspaces/{workspaceId}/library-catalog?offset&limit`, POST
+`/api/v1/agent/workspaces/{workspaceId}/library-catalog/install` with
+`{catalogId,nativeItemId,requestId}`, and GET
+`/api/v1/agent/workspaces/{workspaceId}/libraries?limit&q`.
+
+See [agent usage and schema bounds](../user/agents.md#pinned-library-catalog-local-candidate)
+and [slice verification](../work/verification/2026-12-06-mcp-catalog-slice.md).
+Adapter audit records tool/scope/workspace and normal correlation without source
+content or native item bytes. Go remains the authoritative operation audit.
+Matching Go routes, scope issuance, real two-key authority/replay tests and the
+served frontend Markdown/llms surfaces must be integrated separately. No new
+runtime variables or deployment steps are introduced by this slice.

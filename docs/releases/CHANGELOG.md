@@ -18,6 +18,11 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Catalog MCP adapter candidate (2026-12-06): `list_catalog_library_items`,
+  `install_catalog_library_item` and `list_workspace_libraries` use strict bounded
+  inputs and independent library scopes. [Slice proof](../work/verification/2026-12-06-mcp-catalog-slice.md).
+  Matching Go agent routes and full catalog acceptance remain integration gates.
+
 - Agent checkpoint metadata candidate (2026-12-06): `update_scene_version` lets a scene-targeted `version:manage` agent relabel or pin a checkpoint at an exact metadata revision without changing scene content. Full Go/MCP and two-agent/two-browser tests pass locally; restore and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-metadata.md).
 
 - Agent checkpoint capture candidate (2026-12-06): `create_scene_version` saves an immutable manual checkpoint under independent, scene-targetable `version:manage`, exact sequence and agent attribution. Migration `000063` guards audit and agent-created rows on rollback. Local two-agent MCP→Go→Node/PostgreSQL and owner/editor History/reload pass; metadata edits, restore and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-create.md).

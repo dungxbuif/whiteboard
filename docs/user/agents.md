@@ -35,7 +35,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **74 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+MCP discovery exposes **81 tools in this local release candidate**. This table is an agent-readable inventory. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -52,6 +52,9 @@ This table is the agent-readable inventory of the **74 tools in this local relea
 | `revoke_invite` | `workspace:invites:manage` | Revoke a pending invitation by ID; a second revoke reports not found. |
 | `list_scene_overrides` | `scene:permissions:manage` | Page at most 50 explicit member scene overrides by UUID and role; inherited roles and emails are omitted. |
 | `set_scene_override` | `scene:permissions:manage` | Set one current member's scene role to `editor` or `viewer`, or clear it with `null` to inherit; owner is protected. |
+| `list_catalog_library_items` | `library:read` | Page pinned catalog metadata, compatibility and provenance with offset/limit. Workspace-wide key, current owner and enabled libraries required. |
+| `install_catalog_library_item` | `library:manage` | Install one reviewed item by catalog/native item IDs and durable UUID requestId; no caller URL/content. Same authority as catalog list. |
+| `list_workspace_libraries` | `library:read` | List metadata only with optional literal q and limit; same workspace authority. |
 | `list_collections` | `collection:read` | Page at most 50 workspace-visible collections by UUID. Private collections are excluded. Requires a workspace-wide key, enabled collections and the key creator's current owner role. |
 | `get_collection` | `collection:read` | Read one workspace-visible collection and at most 100 active scenes. Larger collections return `PROJECTION_TOO_LARGE`; private collections are unavailable. |
 | `create_collection` | `collection:manage` | Create a shared collection with UUID `requestId` and a trimmed name of 1–100 characters. The key creator remains owner; the agent is the recorded actor. |
@@ -248,3 +251,29 @@ Stdio forwards exports to authenticated `POST /mcp/exports` at `WHITEBOARD_PUBLI
 Rendering is bounded to 10 seconds, 50,000 input characters, 500 nodes/1,000 edges, 4,096 pixels per axis and 20 MiB per artifact. PNG/JPEG/GIF/WebP assets are embedded after authorization; unsupported legacy SVG/AVIF, missing images or excessive dimensions fail explicitly. Shrink the scene or split a large diagram before retrying a limit error. `RENDER_BUSY` means the single renderer is occupied **before this diagram write was submitted**: wait briefly, then retry the same request ID and exact arguments. If the retry returns `CONFLICT`, refresh the scene sequence and deliberately submit a new request. Generated elements always remain native; raster output is only the explicitly requested PNG export.
 
 Render timeouts terminate the job's browser and worker. The adapter removes temporary browser files before admitting another job. If cleanup itself fails, that renderer remains unavailable until the service operator restarts it; do not keep retrying a cleanup failure.
+
+## Pinned library catalog (local candidate)
+
+Use `list_catalog_library_items({"workspaceId":"<UUID>","offset":0,"limit":50})`
+to discover IDs and compatibility before installing. Offset accepts integers
+0–10000; all library list limits accept 1–50, default 50. Catalog offset defaults
+to 0. These three tools require a workspace-wide key whose creator remains owner
+and enabled libraries. `library:manage` does not imply `library:read`.
+
+Call `install_catalog_library_item` with `workspaceId`, the discovered `catalogId`
+and `nativeItemId`, and a new UUID `requestId`. Keep all values unchanged when
+retrying an uncertain response. Go owns durable replay and authority checks;
+changed request contents conflict. Unsupported items cannot install.
+Then call `list_workspace_libraries({"workspaceId":"<UUID>","q":"Router","limit":50})`.
+Search is optional and at most 100 characters; catalog/item IDs are nonempty,
+at most 128 characters and contain no control characters. Schemas reject unknown
+fields. There is no arbitrary URL, native JSON, image upload or scene insertion
+in this adapter slice. Lists return metadata, not native revision or asset bytes;
+the adapter caps each Go JSON response at 256 KiB.
+
+The reviewed Network elements catalog pins upstream revision
+`297a349eaff859e678f78d4dbc8e68df5fce42e5`. Router, Switch and Firewall are the
+supported items; Edge and Load Balancer stay visible with unsupported reasons.
+Catalog expansion requires review rather than runtime fetching. MCP adapter
+checks are local; matching Go route authority and full-stack acceptance remain
+integration gates. This is not a production availability claim.
