@@ -2,7 +2,7 @@
 
 2026-12-06 addendum: the active local MCP branch has a 70th tool, `list_scene_versions`, for metadata-only history under independent `version:read`; the 69-tool count below is the preceding snapshot. Historical content, diff, checkpoint creation and restore remain gaps, as do production and owner-agent acceptance.
 
-Later 2026-12-06 addendum: the branch now has 71 tools. `get_scene_version` adds an authenticated, short-lived historical JSON artifact grant with current authority/hash checks. Historical image bytes, diff, checkpoint creation/restore, live cross-service artifact and production acceptance are still gaps. This updates the historical 69/70-tool snapshots above, not their original test evidence.
+Later 2026-12-06 addendum: the branch now has 71 tools. `get_scene_version` adds an authenticated, short-lived historical JSON artifact grant with current authority/hash checks. A disposable two-key MCP→Go→PostgreSQL artifact/download/revocation case passes; burst capacity and HTTP/stdio error codes are tested. Historical image bytes, diff, checkpoint creation/restore and production acceptance are still gaps. A separate four-preset embedded-agent browser/provider-stub test passes Plan → Apply → native canvas → second editor → reload 4/4; live-model quality remains untested. This updates the historical 69/70-tool snapshots below, not their original test evidence.
 
 Owner request: check current paid Excalidraw features and build functional equivalents in Whiteboard. This is a product behavior comparison, not reuse of Excalidraw+ proprietary source, assets, branding, service, or claims. The embedded open-source editor remains pinned to the project's current version until compatibility is verified.
 

@@ -2,7 +2,7 @@
 
 Owner request: find Excalidraw integrations/plugins and bring useful capabilities into Whiteboard. This inventory covers the official integrations listed by [Excalidraw](https://github.com/excalidraw/excalidraw) plus representative community MCP/vault integrations. A repository search cannot prove every plugin on the internet exists or is current. Integration means a Whiteboard-compatible feature through its existing Go authority and durable writer, not attaching an unrelated canvas or its credentials to production scenes.
 
-Refresh on 2026-12-06: checked the [official organization repository list](https://github.com/orgs/excalidraw/repositories), [public library catalog source](https://github.com/excalidraw/excalidraw-libraries) and [encrypted share store](https://github.com/excalidraw/excalidraw-store). Added the last two below. The current feature branch has 69 MCP tools, including native chart/table creation, saved slide ordering and scoped frame screenshots; this inventory does not claim exhaustive coverage of community plugins or production release.
+Refresh on 2026-12-06: checked the [official organization repository list](https://github.com/orgs/excalidraw/repositories), [public library catalog source](https://github.com/excalidraw/excalidraw-libraries) and [encrypted share store](https://github.com/excalidraw/excalidraw-store). Added the last two below. The current feature branch has 71 MCP tools, including native chart/table creation, saved slide ordering, scoped frame screenshots and historical version JSON reads; this inventory does not claim exhaustive coverage of community plugins or production release.
 
 | Integration | Verified capability | Whiteboard decision |
 | --- | --- | --- |
