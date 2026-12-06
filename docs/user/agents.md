@@ -35,7 +35,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-MCP discovery exposes **83 tools in this local release candidate**. This table is an agent-readable inventory. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+MCP discovery exposes **85 tools in this local release candidate**. This table is an agent-readable inventory. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -117,6 +117,8 @@ MCP discovery exposes **83 tools in this local release candidate**. This table i
 | `move_element` | `scene:write` | Move one live element or frame block within its parent draw layer without supplying every ID. Requires `requestId` and `expectedSequence`. |
 | `set_canvas_settings` | `scene:write` | Patch durable background, grid size/step/visibility or shared light/dark theme. Omitted keys stay unchanged. Requires `requestId` and `expectedSequence`. |
 | `add_elements` | `scene:write` | Add 1–100 complete native elements in one durable mutation, including frames and children. |
+| `request_image_upload` | `scene:write` | Request one constrained short-lived raster upload URL for a scene/file ID, MIME, exact byte count and SHA-256. Returns the asset/attempt IDs and required PUT headers, or `ready:true` for identical verified bytes. |
+| `finalize_image_upload` | `scene:write` | Verify and publish bytes from the same agent's upload attempt. Returns the ready asset ID and SHA-256. The key must still have scene edit access. |
 | `patch_elements` | `scene:write` | Update named fields of existing element IDs. |
 | `delete_elements` | `scene:write` | Tombstone existing element IDs. |
 | `get_scene_activity` | `scene:read` | Page bounded, redacted committed activity. |
@@ -142,6 +144,8 @@ For example, search `{"sceneRef":{"workspaceId":"…","sceneId":"…"},"query":"
 Check `get_scene.content.elements` before using `patch_elements` to bind existing text. The target container must precede that text in durable element order. If the text precedes the container, the writer rejects the patch atomically with `INVALID_UPDATE`; the sequence and content remain unchanged. For newly added bound text, `add_elements` places it after the container automatically.
 
 To draw a slide, call `get_scene` with a read-scoped key to obtain its `sequence`. Read `whiteboard://elements/frame`, `whiteboard://elements/rectangle` and `whiteboard://elements/frame-child-example` for complete element schemas and an example. Submit `add_elements` with `sceneRef`, a stable `requestId`, `expectedSequence` and `elements`. IDs must be unique and unused; a child may reference a frame created in the same batch. New bound text is saved after its containing shape regardless of request order. A native element with `type: "frame"` becomes a slide; `magicframe` remains an element but does not appear in the slide navigator. Before appending a new frame, the writer saves the existing visible frame order if an older scene had no or only partial saved order. The command is limited to 1 MiB; an image needs an existing authorized asset reference. A write-only key needs the sequence supplied separately. On `CONFLICT`, refresh the scene and use a new request ID; on an uncertain result, retry the identical request.
+
+To add a new raster image, create a unique `fileId` and compute the exact byte count and lowercase SHA-256 of a PNG, JPEG, GIF or WebP file (maximum 10 MiB). Call `request_image_upload({sceneRef,fileId,mimeType,byteSize,sha256})` with a scene-targeted `scene:write` key. PUT the bytes to the returned `uploadUrl` with its `headers` before `expiresAt`, then call `finalize_image_upload({sceneRef,fileId,assetId,attemptId})` using the same key. If the grant says `ready:true`, the identical file is already published. Call `add_elements` with an `image` element whose `fileId` matches and an optional `files` map entry `{[fileId]:{id:fileId,assetId,mimeType,created}}` in the same exact-sequence mutation. The writer accepts at most 10 new files and verifies every new image reference against a ready asset in that scene. Upload alone does not put an image on the canvas. A rejected scene mutation leaves the uploaded asset available for a deliberate retry; reuse the original request ID and body only when the previous mutation outcome is uncertain. This is a local feature-branch candidate, awaiting production and owner-agent acceptance.
 
 Use Streamable HTTP `/mcp` with `Authorization: Bearer <key>` in clients that support explicit headers. For stdio clients, run the remote adapter with `WHITEBOARD_API_URL`, `WHITEBOARD_PUBLIC_URL` and `WHITEBOARD_AGENT_KEY` in protected client environment/configuration. It does not start a database. Keep credentials out of arguments, URLs, logs, and source control. This is PAT-compatible access; OAuth discovery and PKCE are a separate extension, not implemented OAuth compliance.
 

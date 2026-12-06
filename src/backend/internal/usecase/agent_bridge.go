@@ -67,6 +67,7 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 			Commands         []struct {
 				Op              string          `json:"op"`
 				Elements        json.RawMessage `json:"elements,omitempty"`
+				Files           json.RawMessage `json:"files,omitempty"`
 				Patches         json.RawMessage `json:"patches,omitempty"`
 				IDs             json.RawMessage `json:"ids,omitempty"`
 				ObjectID        string          `json:"objectId,omitempty"`
@@ -90,6 +91,12 @@ func (b *AgentBridge) Commands(ctx domain.Context, p domain.Principal, ref domai
 		op := map[string]string{"generate_diagram": "add", "add_elements": "add", "patch_elements": "patch", "delete_elements": "delete", "create_chart": "generated", "create_table": "generated", "reorder_presentation": "presentation-order", "set_canvas_settings": "canvas-settings", "reorder_elements": "element-order", "move_element": "element-move"}[in.Tool]
 		if command.Commands[0].Op != op {
 			return nil, domain.ErrAgentInput
+		}
+		if len(command.Commands[0].Files) != 0 {
+			var files map[string]json.RawMessage
+			if in.Tool != "add_elements" || json.Unmarshal(command.Commands[0].Files, &files) != nil || len(files) == 0 || len(files) > 10 {
+				return nil, domain.ErrAgentInput
+			}
 		}
 		if (in.Tool == "create_chart" || in.Tool == "create_table") && (command.Commands[0].Kind != strings.TrimPrefix(in.Tool, "create_") || command.Commands[0].ObjectID == "" || len(command.Commands[0].Source) == 0 || len(command.Commands[0].Elements) == 0 || command.Commands[0].ReplaceModified == nil) {
 			return nil, domain.ErrAgentInput

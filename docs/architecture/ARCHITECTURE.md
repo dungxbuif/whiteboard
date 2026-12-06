@@ -25,6 +25,8 @@ The tenant is a workspace. There is no separate organization hierarchy. Dashboar
 
 ## Services and trust boundaries
 
+Agent raster import candidate: the MCP adapter validates bounded metadata and obtains a 60-second signed PUT through Go. The agent uploads directly to object storage, then Go finalizes verified bytes under current key and scene authority. The durable Node writer atomically registers ready asset references with native image elements; Go's command bridge accepts bounded `files` only for `add_elements`. This is locally verified and awaits protected production promotion.
+
 | Component | Responsibility | Authority and storage |
 | --- | --- | --- |
 | React/Vite frontend | Workspace management, native canvas, recovery UI | No database/service keys; short-lived scoped room credentials |

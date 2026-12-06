@@ -17,6 +17,8 @@ shared_fields: [status, trace]
 
 ## API Surface
 
+Agent image upload is a local candidate: `POST /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/image-uploads` accepts `{fileId,mimeType,byteSize,sha256,width?,height?}` and returns a short-lived signed PUT grant or `ready:true`; `POST .../image-uploads/finalize` accepts `{fileId,assetId,attemptId}` and verifies the exact bytes. Both require a current scene-targeted `scene:write` key and live scene edit authority. MCP exposes `request_image_upload` and `finalize_image_upload`, then `add_elements` accepts at most ten ready `files` references with new native image elements in one exact-sequence command. See [agent instructions](../user/agents.md) and [local proof](../work/verification/2026-12-06-agent-image-upload.md).
+
 This index records the implemented contract. Collaboration v2 endpoints are
 deployed on VM100; the release checklist distinguishes completed public checks
 from the remaining operational canaries.

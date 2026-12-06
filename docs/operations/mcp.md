@@ -150,9 +150,14 @@ The owner-only Agent keys page displays the Go scopes, including collection read
 
 Migration `000048_agent_share_links` adds the `agent_share_link_create_receipts` table and three Go operation-audit tool names. The down migration refuses rollback if share receipts or share-tool audit rows exist. Include this table in backups before a protected release. Issue `scene:share` to an owner-created key, optionally restricted to one scene. The Go service rechecks key, target, live scene and current owner role on every list/create/revoke, including exact receipt replay. `create_share_link` stores only a SHA-256 link-token digest, a bcrypt password digest if requested, and a keyed input digest in its receipt. The raw link token is returned to the caller only by create/retry while active; do not log it. `list_share_links` returns bounded metadata. `revoke_share_link` invalidates existing public sessions through share-link state/version checks. Both Go operation audit and the adapter journal record the tool/scope/outcome without token or password. Local PostgreSQL tests cover password exchange, guest revocation, replay, role/key/target denial and two-key concurrency. Two-agent/two-browser live revocation and existing offline recovery passed locally; protected production acceptance remains pending.
 
+## Agent image upload candidate
+
+Migration `000069` extends agent operation audit and scene asset upload provenance. Back up the asset rows before protected promotion; the down migration refuses rollback while upload audit or agent-owned attempts remain. Give an agent key only `scene:write` and its intended scene target. `request_image_upload` issues a 60-second signed PUT for bounded PNG/JPEG/GIF/WebP metadata; `finalize_image_upload` checks current authority and exact object bytes, including after PUT. `add_elements.files` can register at most ten ready references with new native images under one durable scene command. Monitor Go operation audit and the MCP adapter journal by correlation ID; neither contains raw bytes or the signed URL. If finalize reports a hash mismatch, inspect the staging object and metadata, then request a new attempt. If the command response is uncertain, retry the same request ID and body; a new sequence is needed only after a confirmed conflict. [Local proof](../work/verification/2026-12-06-agent-image-upload.md).
+
 ## Library catalog adapter candidate
 
-The local candidate exposes 83 tools, including
+
+The local candidate exposes 85 tools, including
 `list_catalog_library_items`, `install_catalog_library_item`,
 `list_workspace_libraries` and `insert_workspace_library_item`. Both lists use
 `library:read`; install uses independent `library:manage`; insertion uses

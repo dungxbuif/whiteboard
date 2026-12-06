@@ -58,8 +58,8 @@ and `POST .../image-uploads/finalize`. `AgentService` audits each operation as
 `request_image_upload` and `finalize_image_upload` with `scene:write`. The
 existing capability service rechecks current access under workspace lock at
 grant and before/after object copy; it accepts an agent's non-expiring key as
-the parent credential while capping the grant at its existing five-minute
-maximum. The asset attempt records `principal_type=agent` and the exact
+the parent credential while capping the upload grant at its existing 60-second
+lifetime. The asset attempt records `principal_type=agent` and the exact
 `agent:<key UUID>` principal ID. The object-store URL is a bearer capability
 until expiry, so revocation stops finalize/publication; staged bytes follow
 the existing abandoned-candidate cleanup path.
@@ -82,3 +82,7 @@ contains no signed URL or bytes. Run Go, MCP, collab and frontend relevant
 suites. Update architecture/API, operations, human agent guide, served MCP
 Markdown, `llms.txt`, backlog, validation matrix and changelog. This is a
 feature-branch candidate; production follows the owner-tag/ops contract.
+
+# Integration finding
+
+The agent command bridge decodes the one-command mutation with `DisallowUnknownFields`. It must accept a bounded `files` map for `add_elements` only, preserving the exact base64 mutation sent to the collab writer. Without this, image upload can finalize but native image insertion returns `INVALID_INPUT`.
