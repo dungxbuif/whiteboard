@@ -1,5 +1,21 @@
 # MCP rendering operations
 
+## Reviewed library catalog candidate
+
+Migrations `000065`–`000067` add pinned catalog provenance, install receipts and
+the agent library audit tool names. Keep the expanded schema with the matching
+Go, Node and MCP versions; down migration 67 refuses retained insertion audit
+rows. For a local canary, use separate workspace-wide `library:read` and
+`library:manage` keys, then a scene-targeted `library:insert` key. Verify
+catalog metadata contains unsupported reasons, install returns the same item
+on exact request retry, and insertion returns a Node receipt under the agent
+principal at the exact scene sequence. A second key with `scene:export` can
+download JSON and confirm new element IDs, one Router group and reciprocal
+binding. Inspect `agent_operation_audit` and `collab_receipts` after a denied
+scope, disabled policy, demoted owner or revoked key. The candidate has passed
+disposable local tests; production uses the protected source-tag and
+`homelab-ops` release path.
+
 ## Immutable image object lifecycle (local candidate)
 
 Migration `000058_scene_asset_candidate_lifecycle` records every private final copy key before object I/O. The API maintenance loop scans at most 20 candidates and 20 upload attempts per minute; candidate deletes have a 20-second group budget so slow object storage cannot indefinitely starve staging cleanup. An abandoned copy becomes unpublishable after ten minutes; its key is eligible for deletion after another grace period. Expired staging grants are retired before their staging keys are deleted. The worker logs scanned, deleted and failed counts without object keys. A failed object deletion remains in the database for retry. Published final keys are excluded and never swept by prefix. Inspect `scene_asset_copy_candidates` (`state`, `updated_at`, `deleted_at`) and `scene_asset_upload_attempts` (`status`, `active_candidate_id`, `staging_retired_at`, `staging_deleted_at`) when failed counts persist. Do not manually delete a `published` key or reissue a PUT to a retired staging key. Migration down refuses to discard candidate or retirement state. Local disposable PostgreSQL crash and delete-retry tests pass; production object-store conformance and release acceptance remain pending.

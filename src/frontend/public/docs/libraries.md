@@ -29,8 +29,11 @@ Scoped MCP agents can call `list_catalog_library_items` and
 must be workspace-wide, its creator must still be an owner, and libraries
 must remain enabled. List responses contain metadata only. Installation
 accepts only reviewed catalog and native item IDs plus a UUID request ID;
-an exact retry returns the original result. Agent insertion into a scene is
-not available in this candidate.
+an exact retry returns the original result. Agent insertion into a targeted
+editable scene uses `insert_workspace_library_item` with separate
+`library:insert`, `workspaceId`, `sceneId`, `libraryItemId`, `nativeItemId`,
+`revision`, exact decimal `expectedSequence` and UUID `requestId`. Keep these
+values unchanged on uncertain retry; a stale sequence conflicts.
 
 `GET /api/v1/workspaces/{workspace}/library-catalog?offset=0&limit=50` returns
 metadata for the pinned Network elements catalog. The response includes

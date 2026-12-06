@@ -36,4 +36,6 @@ reads the current durable scene sequence just before writing. If another edit
 lands first, retry after the explicit conflict. Scoped agents can list catalog
 metadata, install a reviewed item, and list workspace library metadata through
 MCP; see the [agent guide](./agents.md#pinned-library-catalog-local-candidate).
-Agent scene insertion and production release are still in progress.
+Agents with independent `library:insert` can also insert an existing item into
+a targeted editable scene with the exact current sequence. Production release
+is still in progress.

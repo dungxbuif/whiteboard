@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {expect,test} from './fixtures';
-import {openScene} from './browser';
+import {elements,openScene} from './browser';
 
 const rectangle=(id='source-shape')=>({id,type:'rectangle',x:0,y:0,width:100,height:100,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false});
 const callLibrary=async(client:Client,name:string,args:Record<string,unknown>)=>{
@@ -43,26 +43,73 @@ test('two MCP keys catalog install and read preserve replay, authority and audit
  }finally{await Promise.allSettled(clients.map(client=>client.close()));}
 });
 
-test('agent library insertion uses independent scene scope and durable collaboration receipt',async({stack})=>{
+test('agent library insertion uses independent scene scope and durable collaboration receipt',async({browser,stack})=>{
  const scene=await stack.scene('Agent library insertion'),workspaceId=stack.owner.workspaceId;
  await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true WHERE workspace_id=$1',[workspaceId]);
  const installed=await stack.json(`/workspaces/${workspaceId}/library-catalog/install`,stack.owner.token,workspaceId,'POST',{catalogId:'excalidraw-network-elements',nativeItemId:'73ztXLjcjqqvuzBxSEijT',requestId:randomUUID()});
  const keys=await Promise.all([
   stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['library:insert'],sceneIds:[scene.id]}),
-  stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['scene:write'],sceneIds:[scene.id]}),
+  stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['scene:write','scene:export'],sceneIds:[scene.id]}),
  ]);
  const input={libraryItemId:installed.item.id,nativeItemId:'73ztXLjcjqqvuzBxSEijT',revision:1,expectedSequence:'0',requestId:randomUUID()};
  const path=`/agent/workspaces/${workspaceId}/scenes/${scene.id}/library-insertions`;
  expect((await stack.request(path,keys[1].key,workspaceId,'POST',input)).status).toBe(403);
- const first=await stack.json(path,keys[0].key,workspaceId,'POST',input);
+ const client=new Client({name:'library-insert-agent',version:'1'}),exporter=new Client({name:'library-export-agent',version:'1'});
+ await client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[0].key}`}}}));
+ await exporter.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[1].key}`}}}));
+ try{
+ const argumentsWithScene={...input,workspaceId,sceneId:scene.id};
+ const first=await callLibrary(client,'insert_workspace_library_item',argumentsWithScene);
  expect(first.sequence).toBe('1');
  expect(first.elementIds.length).toBeGreaterThan(1);
- expect(await stack.json(path,keys[0].key,workspaceId,'POST',input)).toEqual(first);
+ expect(await callLibrary(client,'insert_workspace_library_item',argumentsWithScene)).toEqual(first);
+ const artifact=await callLibrary(exporter,'export_scene',{sceneRef:{workspaceId,sceneId:scene.id},format:'json'});
+ const downloaded=await fetch(artifact.url,{headers:{authorization:`Bearer ${keys[1].key}`}});
+ expect(downloaded.status).toBe(200);
+ const snapshot=await downloaded.json() as {elements:any[]};
+ const inserted=snapshot.elements.filter(element=>first.elementIds.includes(element.id));
+ expect(inserted).toHaveLength(5);
+ expect(new Set(inserted.flatMap(element=>element.groupIds))).toHaveProperty('size',1);
+ const ellipse=inserted.find(element=>element.type==='ellipse');
+ const boundArrow=inserted.find(element=>element.type==='arrow'&&element.startBinding?.elementId===ellipse?.id);
+ expect(boundArrow).toBeDefined();
+ expect(ellipse.boundElements).toEqual(expect.arrayContaining([expect.objectContaining({id:boundArrow.id,type:'arrow'})]));
+ const png=await callLibrary(exporter,'export_scene',{sceneRef:{workspaceId,sceneId:scene.id},format:'png'});
+ const image=await fetch(png.url,{headers:{authorization:`Bearer ${keys[1].key}`}});
+ expect(image.status).toBe(200);
+ expect(Buffer.from(await image.arrayBuffer()).subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+ const fresh=await browser.newContext();
+ try{
+  const page=await fresh.newPage();
+  await openScene(page,stack,scene,stack.editor);
+  await expect.poll(async()=>{const rows=await elements(page);return first.elementIds.every((id:string)=>rows.some((element:any)=>element.id===id&&!element.isDeleted));}).toBe(true);
+ }finally{await fresh.close();}
  expect((await stack.request(path,keys[0].key,workspaceId,'POST',{...input,requestId:randomUUID(),expectedSequence:'0'})).status).toBe(409);
  const receipt=(await stack.pool.query("SELECT principal_type,principal_id,action FROM collab_receipts WHERE scene_id=$1 AND request_id=$2",[scene.id,input.requestId])).rows[0];
  expect(receipt).toMatchObject({principal_type:'agent',principal_id:`agent:${keys[0].id}`,action:'library:insert'});
  await stack.json(`/workspaces/${workspaceId}/agent-keys/${keys[0].id}`,stack.owner.token,workspaceId,'DELETE');
  expect((await stack.request(path,keys[0].key,workspaceId,'POST',input)).status).toBeGreaterThanOrEqual(400);
+ }finally{await Promise.allSettled([client.close(),exporter.close()]);}
+});
+
+test('two library agents resolve a concurrent sequence conflict without losing either insert',async({stack})=>{
+ const scene=await stack.scene('Concurrent library agents'),workspaceId=stack.owner.workspaceId;
+ await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true WHERE workspace_id=$1',[workspaceId]);
+ const installed=await stack.json(`/workspaces/${workspaceId}/library-catalog/install`,stack.owner.token,workspaceId,'POST',{catalogId:'excalidraw-network-elements',nativeItemId:'73ztXLjcjqqvuzBxSEijT',requestId:randomUUID()});
+ const keys=await Promise.all([0,1].map(()=>stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['library:insert'],sceneIds:[scene.id]})));
+ const clients=keys.map((_,i)=>new Client({name:`concurrent-library-agent-${i}`,version:'1'}));
+ try{
+  await Promise.all(clients.map((client,i)=>client.connect(new StreamableHTTPClientTransport(new URL(stack.baseURL+'/mcp'),{requestInit:{headers:{authorization:`Bearer ${keys[i].key}`}}}))));
+  const base={workspaceId,sceneId:scene.id,libraryItemId:installed.item.id,nativeItemId:'73ztXLjcjqqvuzBxSEijT',revision:1,expectedSequence:'0'};
+  const attempts=await Promise.allSettled(clients.map(client=>callLibrary(client,'insert_workspace_library_item',{...base,requestId:randomUUID()})));
+  expect(attempts.filter(result=>result.status==='fulfilled')).toHaveLength(1);
+  expect(attempts.filter(result=>result.status==='rejected')).toHaveLength(1);
+  const loser=attempts.findIndex(result=>result.status==='rejected');
+  const retry=await callLibrary(clients[loser],'insert_workspace_library_item',{...base,expectedSequence:'1',requestId:randomUUID()});
+  expect(retry.sequence).toBe('2');
+  const receipts=(await stack.pool.query("SELECT principal_id,sequence::text FROM collab_receipts WHERE scene_id=$1 AND action='library:insert' ORDER BY sequence",[scene.id])).rows;
+  expect(receipts).toEqual([{principal_id:`agent:${keys[1-loser].id}`,sequence:'1'},{principal_id:`agent:${keys[loser].id}`,sequence:'2'}]);
+ }finally{await Promise.allSettled(clients.map(client=>client.close()));}
 });
 
 test('import, insert, reload-safe receipt, version and export preserve workspace authorization',async({stack})=>{

@@ -284,6 +284,14 @@ export class Persistence extends EventEmitter {
   const requestId=decision.requestId!,payloadHash=hash(original);if(payloadHash!==decision.payloadHash)throw new CollabError('FORBIDDEN');
   let accepted:Uint8Array|undefined;
   const receipt=await this.transaction(ref,decision,async client=>{
+   if(decision.action==='library:insert'&&decision.principalType==='agent'){
+    const policy=await client.query('SELECT libraries_enabled FROM workspace_feature_policies WHERE workspace_id=$1 FOR SHARE',[ref.workspaceId]);
+    if(policy.rowCount!==1||policy.rows[0].libraries_enabled!==true)throw new CollabError('FEATURE_DISABLED','Workspace libraries are disabled',403);
+    const key=await client.query(`SELECT k.id FROM agent_keys k JOIN workspace_members m ON m.workspace_id=k.workspace_id AND m.user_id=k.owner_id
+      WHERE k.id=$1::uuid AND k.workspace_id=$2::uuid AND k.revoked_at IS NULL AND k.scopes @> '["library:insert"]'::jsonb
+      AND (k.scene_ids='[]'::jsonb OR k.scene_ids ? $3) AND m.role='owner' FOR SHARE OF k,m`,[decision.grantId,ref.workspaceId,ref.sceneId]);
+    if(key.rowCount!==1)throw new CollabError('FORBIDDEN');
+   }
    const {row,doc}=await this.load(client,ref);
    try{
     const previous=(await client.query('SELECT * FROM collab_receipts WHERE scene_id=$1 AND request_id=$2',[ref.sceneId,requestId])).rows[0];

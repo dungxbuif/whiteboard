@@ -27,15 +27,15 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `version:read`, `version:manage`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, `scene:permissions:manage`, `library:read`, and `library:manage`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can read checkpoint metadata, JSON and verified ready image assets, or create and edit checkpoint metadata, only on its selected scenes when the corresponding scope was granted. It cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
+Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `version:read`, `version:manage`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, `scene:permissions:manage`, `library:read`, `library:manage`, and `library:insert`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can read checkpoint metadata, JSON and verified ready image assets, or create and edit checkpoint metadata, only on its selected scenes when the corresponding scope was granted. It cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
 
-In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage, workspace settings, member and invitation management, scene duplicate, and library read/manage. Selecting specific scenes disables workspace-wide settings/member/invitation/collection/folder/library scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
+In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage, workspace settings, member and invitation management, scene duplicate, and library read/manage/insert. Selecting specific scenes disables workspace-wide settings/member/invitation/collection/folder/library-read/library-manage scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
 
 MCP exposes workspace, shared collection, folder and scene discovery, owner-scoped folder create/rename/move/star/trash/restore, scene creation and placement, native drawing, activity, export and `check_layout` diagnostics. Lists return at most 50 results and a cursor, without global totals. `get_scene` projection returns at most 500 elements and 256 KiB. On larger scenes, use `search_scene_content` with a text, type or frame locator; it returns matched native elements without image bytes. The separately authorized layout projection accepts up to 5,000 elements/25 MiB and never returns full scene content to the agent. Oversized projections fail instead of being truncated.
 
 ### Current tool catalog
 
-MCP discovery exposes **81 tools in this local release candidate**. This table is an agent-readable inventory. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+MCP discovery exposes **82 tools in this local release candidate**. This table is an agent-readable inventory. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ MCP discovery exposes **81 tools in this local release candidate**. This table i
 | `list_catalog_library_items` | `library:read` | Page pinned catalog metadata, compatibility and provenance with offset/limit. Workspace-wide key, current owner and enabled libraries required. |
 | `install_catalog_library_item` | `library:manage` | Install one reviewed item by catalog/native item IDs and durable UUID requestId; no caller URL/content. Same authority as catalog list. |
 | `list_workspace_libraries` | `library:read` | List metadata only with optional literal q and limit; same workspace authority. |
+| `insert_workspace_library_item` | `library:insert` | Insert one existing library item into a targeted editable scene at its exact decimal sequence. Returns a durable collab receipt; no arbitrary content or placement override. |
 | `list_collections` | `collection:read` | Page at most 50 workspace-visible collections by UUID. Private collections are excluded. Requires a workspace-wide key, enabled collections and the key creator's current owner role. |
 | `get_collection` | `collection:read` | Read one workspace-visible collection and at most 100 active scenes. Larger collections return `PROJECTION_TOO_LARGE`; private collections are unavailable. |
 | `create_collection` | `collection:manage` | Create a shared collection with UUID `requestId` and a trimmed name of 1–100 characters. The key creator remains owner; the agent is the recorded actor. |
@@ -267,8 +268,14 @@ changed request contents conflict. Unsupported items cannot install.
 Then call `list_workspace_libraries({"workspaceId":"<UUID>","q":"Router","limit":50})`.
 Search is optional and at most 100 characters; catalog/item IDs are nonempty,
 at most 128 characters and contain no control characters. Schemas reject unknown
-fields. There is no arbitrary URL, native JSON, image upload or scene insertion
-in this adapter slice. Lists return metadata, not native revision or asset bytes;
+fields. There is no arbitrary URL, native JSON or image upload in this adapter
+slice. Use `insert_workspace_library_item` with `workspaceId`, `sceneId`,
+`libraryItemId`, `nativeItemId`, positive `revision`, exact decimal
+`expectedSequence` and UUID `requestId`. It requires independent
+`library:insert`, current owner and scene edit/target access, and enabled
+libraries. The item is inserted at its saved source coordinates. Keep all
+arguments unchanged on an uncertain retry; a stale sequence conflicts. Lists
+return metadata, not native revision or asset bytes;
 the adapter caps each Go JSON response at 256 KiB.
 
 The reviewed Network elements catalog pins upstream revision

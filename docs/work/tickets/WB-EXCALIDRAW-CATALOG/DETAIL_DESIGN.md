@@ -73,3 +73,39 @@ owner/editor browser fixture passed. The MCP suite passed 174/174, full Go
 suite passed, and the frontend unit suite/build passed. These are local
 feature-branch proofs. Agent scene insertion, group/binding export proof,
 negative asset fixtures, whole-branch review and production release remain.
+
+### Agent scene insertion checkpoint (2026-12-06)
+
+The feature branch now has a fourth library MCP tool,
+`insert_workspace_library_item`, with independent scene-targetable
+`library:insert`. Go checks the active key, its creator's current owner role,
+workspace library policy and scene edit/target access; `scene:write` alone does
+not grant insertion. Go signs a short-lived mutation decision and uses the
+existing library staging and Node collaboration writer. Node accepts agent
+decisions only for this named action and persists the agent principal in the
+receipt. A real-stack MCP→Go→Node→PostgreSQL case passed insert, exact replay,
+stale sequence conflict, revocation, and a wrong-scope denial. The first
+attempt exposed missing agent edit mapping and grant expiry; the stack test
+confirmed both fixes. This is local proof, not production acceptance. Image
+pin authority, two-agent concurrent insertion and group/binding export remain
+to be exercised in Task 5.
+
+Independent review found a grant-to-write gap: owner membership and the
+library policy can change after initial route authorization while asset staging
+runs. Grant issuance must recheck both under the workspace lock, and the Node
+writer must check enabled policy and current key/owner/target state inside its
+write transaction before reading a replay receipt. A denied write must leave
+scene sequence and receipt unchanged; test a policy toggle and owner demotion
+between authorization and write. The Go scope repository now checks current
+owner and policy within the capability's workspace lock, and Node checks
+library policy plus active key/owner/target inside the append transaction
+before any receipt lookup. A focused Node regression exercises disabled
+policy, demoted owner and revoked key after an otherwise valid signed grant.
+The real-stack insertion case now uses one MCP agent to insert Router and a
+second scoped agent to export JSON. It confirms five fresh IDs, one shared
+group, an arrow binding to the remapped ellipse, and the reciprocal bound
+element after the durable write. A PNG export from the second agent returned
+the PNG signature, and a fresh editor browser loaded all five element IDs.
+A separate two-agent MCP case starts both insertions at
+sequence 0: exactly one persists, the other conflicts, and a new request at
+sequence 1 persists as sequence 2 with two distinct agent principals.

@@ -1,13 +1,15 @@
 # MCP live scene tools
 
-The local feature candidate also exposes three scoped library tools:
+The local feature candidate also exposes four scoped library tools:
 `list_catalog_library_items` (`library:read`),
 `install_catalog_library_item` (`library:manage`), and
-`list_workspace_libraries` (`library:read`). They require a workspace-wide key
-whose creator remains an owner and an enabled library policy. See the
+`list_workspace_libraries` (`library:read`), and
+`insert_workspace_library_item` (`library:insert`). The first three require a
+workspace-wide key; insertion allows a scene-targeted key with edit access.
+The key creator must remain an owner and the library policy must stay enabled. See the
 [workspace library guide](libraries.md) for the pinned catalog, compatibility
-reasons and exact retry rules. Agent scene insertion is still in development;
-these local tools are not a production availability claim.
+reasons and exact retry rules. These local tools are not a production
+availability claim.
 
 Local candidate `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` pages checkpoint metadata with independent `version:read` scope. The default is 20 and maximum is 50; pass `nextCursor` to continue. The key may be limited to selected scenes. Its creator must still own the workspace; current history policy and scene access apply. This tool returns no historical scene content or image URLs. `version:read` alone cannot create or restore checkpoints.
 

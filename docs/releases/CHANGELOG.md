@@ -18,10 +18,12 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Integrated library catalog candidate (2026-12-06): owners can browse and install three reviewed Network elements from the Libraries panel; editors can insert them into an edited scene. Four scoped MCP tools cover catalog/metadata/install and agent scene insertion under independent `library:read`, `library:manage` and `library:insert`. Real-stack two-key catalog and agent collaboration receipt/replay/revocation cases passed locally. Migration `000067` adds insertion audit with guarded rollback. Router JSON binding, PNG export, fresh editor reload and two-agent sequence conflict passed; image-backed cases and production release remain open. [Design](../work/tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md).
+
 - Catalog MCP adapter candidate (2026-12-06): `list_catalog_library_items`,
   `install_catalog_library_item` and `list_workspace_libraries` use strict bounded
   inputs and independent library scopes. [Slice proof](../work/verification/2026-12-06-mcp-catalog-slice.md).
-  Matching Go agent routes and full catalog acceptance remain integration gates.
+  This records the earlier adapter-only checkpoint; the integrated status is above.
 
 - Agent checkpoint metadata candidate (2026-12-06): `update_scene_version` lets a scene-targeted `version:manage` agent relabel or pin a checkpoint at an exact metadata revision without changing scene content. Full Go/MCP and two-agent/two-browser tests pass locally; restore and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-metadata.md).
 

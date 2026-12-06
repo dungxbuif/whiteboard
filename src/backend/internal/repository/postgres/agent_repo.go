@@ -248,6 +248,19 @@ func (r *AccessRepository) RequireAgentScope(ctx domain.Context, p domain.Princi
 	if (scope == domain.ScopeVersionRead || scope == domain.ScopeVersionManage) && role != domain.WorkspaceRoleOwner {
 		return domain.ErrAccessDenied
 	}
+	if scope == domain.ScopeLibraryInsert {
+		if role != domain.WorkspaceRoleOwner {
+			return domain.ErrAccessDenied
+		}
+		var policy struct{ LibrariesEnabled bool }
+		q := accessDB(ctx, r.db).Raw("SELECT libraries_enabled FROM workspace_feature_policies WHERE workspace_id=?", ref.WorkspaceID).Scan(&policy)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected != 1 || !policy.LibrariesEnabled {
+			return domain.ErrFeatureDisabled
+		}
+	}
 	if scope == domain.ScopeSceneWrite || scope == domain.ScopeLibraryInsert || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneManage || scope == domain.ScopeSceneTrash || scope == domain.ScopeSceneDuplicate || scope == domain.ScopeCommentWrite {
 		if role != domain.WorkspaceRoleOwner && role != domain.WorkspaceRoleEditor {
 			return domain.ErrAccessDenied

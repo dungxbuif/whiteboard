@@ -58,7 +58,7 @@ func agentError(w http.ResponseWriter, r *http.Request, e error) {
 	case errors.Is(e, domain.ErrCollectionNameConflict):
 		writeSharingError(w, r, 409, "COLLECTION_NAME_CONFLICT", "Collection name already exists")
 	case errors.Is(e, domain.ErrFeatureDisabled):
-		writeSharingError(w, r, 403, "FEATURE_DISABLED", "Collections are disabled")
+		writeSharingError(w, r, 403, "FEATURE_DISABLED", "Workspace feature is disabled")
 	case errors.Is(e, domain.ErrRequestIDReused):
 		writeSharingError(w, r, 409, "REQUEST_ID_REUSED", "Request ID already used with different input")
 	case errors.Is(e, domain.ErrAgentProjection):

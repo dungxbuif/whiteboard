@@ -68,9 +68,9 @@ Files: `src/mcp/src/library-api.ts`, `server.ts`, `server.test.ts`, `audit.ts`; 
 
 Files: `internal/usecase/library_ucase.go`, `capability_ucase.go`, agent handler/service, `src/collab/src/auth.ts` and `persistence.ts`, MCP library tool and tests.
 
-- [ ] RED tests for independent `library:insert` scope, current scene target/edit, image pin authority, exact scene sequence, retry/revocation and audit.
-- [ ] Open only `library:insert` for an agent-signed decision; keep the existing staging and collab receipt. Add `insert_workspace_library_item` MCP with `sceneRef`, library/item/revision, request ID, expected sequence and placement.
-- [ ] Run full Go, collab and MCP suites, including two independent keys and a concurrent human edit; commit after review.
+- [x] Add strict MCP and real-stack tests for independent `library:insert`, exact sequence, durable replay, revocation and agent receipt attribution. Image pin authority and broader two-agent concurrency proof remain in Task 5.
+- [x] Open only `library:insert` for an agent-signed decision; keep the existing staging and collab receipt. Add `insert_workspace_library_item` MCP with workspace/scene/library/item/revision, request ID and expected sequence. The existing insertion writer uses saved source coordinates and has no placement override.
+- [x] Run full Go, collab and MCP suites, including two independent keys. A library-specific two-agent concurrent insert case passed with one sequence conflict and explicit refresh. An earlier owner/editor browser case covers a human edit before insertion; a simultaneous human-versus-agent edit remains in Task 5.
 
 ### 5. Browser catalog and end-to-end acceptance
 

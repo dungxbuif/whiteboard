@@ -1,12 +1,13 @@
 # Excalidraw+ feature parity intake — 2026-12-04
 
 2026-12-06 integrated local catalog checkpoint: this feature branch now has
-81 MCP tools, including three bounded, scoped library catalog/list operations.
+82 MCP tools, including four bounded, scoped library operations.
 Owners can browse/install the pinned Network elements entries from the
-Libraries panel; agents can list/install/read metadata through MCP. A two-key
-MCP→Go→PostgreSQL case and an edited-scene owner/editor browser case passed.
-Agent scene insertion, image-backed libraries, full presentation PDF/PPTX,
-wireframe-to-code, and production acceptance remain open. The historical
+Libraries panel; agents can list/install/read metadata and insert an item
+into an editable scene through MCP. A two-key catalog case, an agent insertion
+MCP→Go→Node case and an edited-scene owner/editor browser case passed.
+Image-backed libraries, full presentation PDF/PPTX, wireframe-to-code, and
+production acceptance remain open. The historical
 checkpoints below describe earlier stages of this branch.
 
 2026-12-06 catalog checkpoint: the feature branch now bundles a hash-pinned official Network elements library with deterministic normalization for Switch, Firewall and Router, and visible rejection reasons for Edge and Load Balancer. This is adapter support, not yet workspace catalog installation or agent library control. The [catalog design](../tickets/WB-EXCALIDRAW-CATALOG/DETAIL_DESIGN.md) tracks persistence, UI and multi-agent acceptance.
