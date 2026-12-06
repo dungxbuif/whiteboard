@@ -67,6 +67,40 @@ func (r *VersionRepository) VersionHash(ctx domain.Context, ref domain.SceneRef,
 	}
 	return row.ContentHash, nil
 }
+
+// PinnedAsset resolves checkpoint identity and its pin in one database snapshot.
+// It deliberately never falls back to the current asset with the same file ID.
+func (r *VersionRepository) PinnedAsset(ctx domain.Context, ref domain.SceneRef, versionID uuid.UUID, fileID string) (domain.SceneAsset, string, error) {
+	var row struct {
+		domain.SceneAsset `gorm:"embedded"`
+		ContentHash       string
+	}
+	result := accessDB(ctx, r.db).Raw(`
+		SELECT a.id,a.workspace_id,a.scene_id,a.asset_kind,a.file_id,
+		       a.storage_bucket,a.storage_key,a.mime_type,a.byte_size,a.sha256,
+		       a.width,a.height,v.content_hash
+		FROM scene_versions v
+		JOIN version_assets p ON p.version_id=v.id AND p.workspace_id=v.workspace_id AND p.scene_id=v.scene_id
+		JOIN scene_assets a ON a.id=p.asset_id AND a.workspace_id=p.workspace_id AND a.scene_id=p.scene_id
+		WHERE v.workspace_id=? AND v.scene_id=? AND v.id=?
+		  AND a.file_id=? AND a.asset_kind=? AND a.deleted_at IS NULL
+		  AND jsonb_typeof(v.content->'files'->a.file_id)='object'
+		  AND jsonb_typeof(v.content->'files'->a.file_id->'id')='string'
+		  AND jsonb_typeof(v.content->'files'->a.file_id->'assetId')='string'
+		  AND jsonb_typeof(v.content->'files'->a.file_id->'mimeType')='string'
+		  AND v.content->'files'->a.file_id->>'id'=a.file_id
+		  AND v.content->'files'->a.file_id->>'assetId'=a.id::text
+		  AND v.content->'files'->a.file_id->>'mimeType'=a.mime_type`,
+		ref.WorkspaceID, ref.SceneID, versionID, fileID, domain.SceneAssetKindExcalidrawFile).Scan(&row)
+	if result.Error != nil {
+		return domain.SceneAsset{}, "", result.Error
+	}
+	if result.RowsAffected != 1 {
+		return domain.SceneAsset{}, "", domain.ErrInaccessible
+	}
+	return row.SceneAsset, row.ContentHash, nil
+}
+
 func (r *VersionRepository) SetVersionMetadata(ctx domain.Context, ref domain.SceneRef, id uuid.UUID, expected int64, label *string, pinned *bool) (domain.SceneVersion, error) {
 	db, err := requireCommentTransaction(ctx, ref.WorkspaceID)
 	if err != nil {
