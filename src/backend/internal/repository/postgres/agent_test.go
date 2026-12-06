@@ -185,6 +185,11 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 		t.Fatal(e)
 	}
 	mustExec(t, db, string(workspaceSettingsMigration))
+	versionReadMigration, e := os.ReadFile("../../../migrations/000054_agent_version_read.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, db, string(versionReadMigration))
 	a, e := usecase.NewAccessService(NewAccessRepository(db))
 	if e != nil {
 		t.Fatal(e)
@@ -201,6 +206,83 @@ func agentFixture(t *testing.T) (*AgentRepository, *usecase.AgentService, *useca
 	s.SetShareLinks(NewShareLinkRepository(db))
 	s.SetInvitations(usecase.NewInvitationUsecase(NewInvitationRepository(db), a, "https://whiteboard.example.test"))
 	return r, s, a, owner, domain.SceneRef{WorkspaceID: w, SceneID: scene}
+}
+func TestAgentVersionReadIndependentScope(t *testing.T) {
+	r, agents, access, owner, ref := agentFixture(t)
+	ctx := context.Background()
+	features := usecase.NewFeatureService(NewFeatureRepository(r.db), access)
+	versionTables, err := os.ReadFile("../../../migrations/000018_scene_versions.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.db, string(versionTables))
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
+	versions := usecase.NewVersionService(NewVersionRepository(r.db), features, nil, nil)
+	agents.SetDuplicateService(versions)
+	mustExec(t, r.db, `INSERT INTO scene_versions(id,workspace_id,scene_id,document_id,source_sequence,content,content_bytes,content_hash,byte_size,kind,creator_kind,creator_id,request_id,payload_hash) VALUES (?,?,?,?,0,'{}'::jsonb,convert_to('{}','UTF8'),repeat('a',64),2,'manual','user','fixture','fixture-version',repeat('b',64))`, uuid.New(), ref.WorkspaceID, ref.SceneID, uuid.New())
+	mustExec(t, r.db, `INSERT INTO scene_versions(id,workspace_id,scene_id,document_id,source_sequence,content,content_bytes,content_hash,byte_size,kind,creator_kind,creator_id,request_id,payload_hash) VALUES (?,?,?,?,1,'{}'::jsonb,convert_to('{}','UTF8'),repeat('a',64),2,'manual','user','fixture','fixture-version-2',repeat('b',64))`, uuid.New(), ref.WorkspaceID, ref.SceneID, uuid.New())
+	key, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeVersionRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := agents.AuthenticateAgent(ctx, key.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = features.Require(ctx, p, ref, domain.FeatureVersionRead); err != nil {
+		t.Fatalf("version-only key should read history: %v", err)
+	}
+	decision, err := access.Resolve(ctx, p, ref)
+	if err != nil || decision.Access != domain.AccessView {
+		t.Fatalf("version-only key gained edit access: %+v %v", decision, err)
+	}
+	page, err := agents.ListSceneVersions(ctx, p, ref, "", 1)
+	if err != nil || len(page.Items) != 1 || page.NextCursor == "" || len(page.Items[0].Content) != 0 || len(page.Items[0].Assets) != 0 {
+		t.Fatalf("metadata-only history: %+v %v", page, err)
+	}
+	continued, err := agents.ListSceneVersions(ctx, p, ref, page.NextCursor, 1)
+	if err != nil || len(continued.Items) != 1 || continued.NextCursor != "" || continued.Items[0].ID == page.Items[0].ID {
+		t.Fatalf("history cursor: %+v %v", continued, err)
+	}
+	otherKey, err := agents.CreateAgentKey(ctx, owner, []string{domain.ScopeVersionRead}, domain.AgentTargets{WorkspaceID: ref.WorkspaceID, SceneIDs: []uuid.UUID{ref.SceneID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := agents.AuthenticateAgent(ctx, otherKey.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPage, err := agents.ListSceneVersions(ctx, other, ref, "", 1)
+	if err != nil || len(otherPage.Items) != 1 || otherPage.Items[0].ID != page.Items[0].ID {
+		t.Fatalf("second agent history: %+v %v", otherPage, err)
+	}
+	var auditCount int64
+	if err = r.db.Table("agent_operation_audit").Where("tool=? AND scope=?", "list_scene_versions", domain.ScopeVersionRead).Count(&auditCount).Error; err != nil || auditCount != 3 {
+		t.Fatalf("version read audit: %d %v", auditCount, err)
+	}
+	if err = access.RequireAgentScope(ctx, p, ref, domain.ScopeSceneRead); err != domain.ErrAccessDenied {
+		t.Fatalf("version scope granted scene content: %v", err)
+	}
+	if err = features.Require(ctx, p, domain.SceneRef{WorkspaceID: ref.WorkspaceID, SceneID: uuid.New()}, domain.FeatureVersionRead); err == nil {
+		t.Fatal("scene-targeted key read another scene")
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=false WHERE workspace_id=?", ref.WorkspaceID)
+	if err = features.Require(ctx, p, ref, domain.FeatureVersionRead); err != domain.ErrFeatureDisabled {
+		t.Fatalf("disabled history: %v", err)
+	}
+	if _, err = agents.ListSceneVersions(ctx, p, ref, "", 20); err != domain.ErrFeatureDisabled {
+		t.Fatalf("disabled history via agent route: %v", err)
+	}
+	mustExec(t, r.db, "UPDATE workspace_feature_policies SET versions_enabled=true WHERE workspace_id=?", ref.WorkspaceID)
+	if err = agents.RevokeKey(ctx, owner, ref.WorkspaceID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = features.Require(ctx, p, ref, domain.FeatureVersionRead); err == nil {
+		t.Fatal("revoked key read history")
+	}
+	if _, err = agents.ListSceneVersions(ctx, p, ref, "", 20); err == nil {
+		t.Fatal("revoked key listed history")
+	}
 }
 func TestAgentShareScopeCanTargetOneScene(t *testing.T) {
 	_, agents, _, owner, ref := agentFixture(t)

@@ -59,7 +59,7 @@ var featureActionRules = map[string][]domain.FeatureAction{
 		domain.FeatureVersionRead, domain.FeatureLibraryRead,
 	},
 	"public": {domain.FeatureCommentRead, domain.FeatureCommentWrite},
-	"agent":  {domain.FeatureCommentRead, domain.FeatureCommentWrite},
+	"agent":  {domain.FeatureCommentRead, domain.FeatureCommentWrite, domain.FeatureVersionRead},
 }
 
 type featureRequirement struct {
@@ -150,11 +150,20 @@ func (s *FeatureService) Require(ctx context.Context, principal domain.Principal
 			scope = domain.ScopeCommentRead
 		case domain.FeatureCommentWrite:
 			scope = domain.ScopeCommentWrite
+		case domain.FeatureVersionRead:
+			scope = domain.ScopeVersionRead
 		default:
 			return domain.ErrAccessDenied
 		}
 		if err := checker.RequireAgentScope(ctx, principal, ref, scope); err != nil {
 			return err
+		}
+		if action == domain.FeatureVersionRead {
+			var err error
+			decision, err = s.access.Resolve(ctx, principal, ref)
+			if err != nil {
+				return err
+			}
 		}
 	} else {
 		var err error

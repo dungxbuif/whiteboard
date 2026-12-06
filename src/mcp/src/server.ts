@@ -50,6 +50,7 @@ const schemas = {
   search_scenes: z.object({workspaceId: z.uuid(), query: z.string().trim().min(1).refine(value=>[...value].length<=100), ...page}).strict(),
   list_trashed_scenes: workspace,
   get_scene: scene,
+  list_scene_versions: z.object({...scene.shape,cursor:z.uuid().optional(),limit:z.number().int().min(1).max(50).default(20)}).strict(),
   create_scene: z.object({ workspaceId: z.uuid(), title: z.string().trim().min(1).max(255) }).strict(),
   duplicate_scene: z.object({workspaceId:z.uuid(),sceneId:z.uuid(),requestId:z.uuid(),title:z.string().trim().min(1).refine(value=>[...value].length<=200),folderId:z.uuid().nullable()}).strict(),
   move_scene: z.object({ workspaceId: z.uuid(), sceneId: z.uuid(), folderId: z.uuid().nullable() }).strict(),
@@ -86,6 +87,7 @@ const descriptions = {
   search_scenes: 'Search scene titles as literal case-insensitive text. Returns paged metadata only; requires scene:read.',
   list_trashed_scenes: 'List soft-deleted scenes visible to a scene:trash key whose owner is still workspace owner.',
   get_scene: 'Read a scene projection up to 500 elements and 256 KiB. Requires scene:read.',
+  list_scene_versions: 'Page scene version metadata only, newest first. Requires independent version:read scope, target access and enabled version history. No scene content or asset URLs are returned.',
   create_scene: 'Create an empty editable scene. Requires scene:create and a workspace-wide key.',
   duplicate_scene: 'Copy current durable scene and images with exact request ID retry. Requires scene:duplicate and scene:export, source target access and current workspace owner authority.',
   move_scene: 'Set a scene folder, or null for workspace root. Requires scene:move and current edit access.',
@@ -268,6 +270,12 @@ export function createMcpServer(client: GoClient, audit: AuditJournal, exports?:
           case 'get_scene': {
             const a = schemas.get_scene.parse(args);
             result = await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}`);
+            break;
+          }
+          case 'list_scene_versions': {
+            const a=schemas.list_scene_versions.parse(args);
+            const query=new URLSearchParams({limit:String(a.limit),...(a.cursor?{cursor:a.cursor}:{})});
+            result=await api.request(`/api/v1/agent/workspaces/${a.workspaceId}/scenes/${a.sceneId}/versions?${query}`);
             break;
           }
           case 'create_scene': {

@@ -5,6 +5,14 @@ import api from '../lib/api';
 vi.mock('../lib/api',()=>({default:{get:vi.fn(),post:vi.fn(),delete:vi.fn()}}));
 afterEach(cleanup);beforeEach(()=>{vi.resetAllMocks();vi.mocked(api.get).mockResolvedValue({data:[]});vi.mocked(api.post).mockResolvedValue({data:{id:'key-1',scopes:['scene:read'],sceneIds:[],createdAt:'2026-10-16',revokedAt:null,key:'private-once'}})});
 describe('agent settings',()=>{
+ it('issues version-only authority for a selected scene',async()=>{
+  render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
+  fireEvent.click(screen.getByLabelText('Read scenes'));
+  fireEvent.click(screen.getByLabelText('Scene one'));
+  fireEvent.click(screen.getByLabelText('Read scene version history'));
+  fireEvent.click(screen.getByRole('button',{name:'Create key'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/workspaces/w/agent-keys',{scopes:['workspace:read','version:read'],sceneIds:['scene-1']}));
+ });
  it('issues invitation authority only for a workspace-wide key',async()=>{
   render(<AgentSettings workspaceId="w" isOwner scenes={[{id:'scene-1',title:'Scene one'}]}/>);
   fireEvent.click(screen.getByLabelText('Manage invitations'));

@@ -27,7 +27,7 @@ in the agent's protected environment and use
 limited to that workspace and its selected scopes; it is not a login token and
 must never be placed in a URL, source file, prompt, or chat transcript.
 
-Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, and `scene:permissions:manage`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can manage overrides only on its selected scenes; it cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
+Scopes are `workspace:read`, `workspace:settings:manage`, `workspace:members:manage`, `workspace:invites:manage`, `collection:read`, `collection:manage`, `folder:manage`, `comment:read`, `comment:write`, `scene:read`, `version:read`, `scene:create`, `scene:write`, `scene:move`, `scene:manage`, `scene:trash`, `scene:duplicate`, `scene:export`, `scene:share`, and `scene:permissions:manage`. Tools require their named scope independently; write does not imply read, create or share. A scene-targeted key can read version metadata only on its selected scenes; it cannot change workspace settings, create arbitrary scenes, read or manage collections, manage folders or manage workspace members/invitations. Current owner permissions also apply.
 
 In the signed-in app, an owner can open **Workspace settings → Agent keys**, choose these scopes and copy the new key once. The current feature-branch page includes collection read/manage, folder manage, workspace settings, member and invitation management, and scene duplicate. Selecting specific scenes disables workspace-wide settings/member/invitation/collection/folder scopes and scene creation. To use `duplicate_scene`, select both **Copy scenes** and **Export scenes**; the page prevents issuing a duplicate-only key. This UI update is locally verified and awaits the normal production release.
 
@@ -35,7 +35,7 @@ MCP exposes workspace, shared collection, folder and scene discovery, owner-scop
 
 ### Current tool catalog
 
-This table is the agent-readable inventory of the **69 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
+This table is the agent-readable inventory of the **70 tools in this local release candidate**. MCP tool discovery supplies their JSON input schemas; diagram, chart, table, native element and format-guide resources are also available through authenticated MCP. Every tool call needs an authenticated MCP connection, including calls with no scene scope.
 
 | Tool | Required key scope | Purpose |
 | --- | --- | --- |
@@ -72,6 +72,7 @@ This table is the agent-readable inventory of the **69 tools in this local relea
 | `search_scenes` | `scene:read` | Search scene titles case-insensitively with a literal query (1–100 characters); page up to 50 metadata rows. Scene-targeted keys see only their target IDs. |
 | `search_scene_content` | `scene:read` | Find native elements by text, type or direct frame membership, including scenes too large for `get_scene`. Results follow saved order, at most 50 elements and 220 KiB per page. The signed cursor expires after five minutes and rejects changed scene sequence or filters. |
 | `get_scene` | `scene:read` | Read a bounded current scene and durable sequence. |
+| `list_scene_versions` | `version:read` | Page up to 50 version metadata rows for an allowed scene, newest first; default 20. The key creator must still own the workspace. No checkpoint content or image URLs. |
 | `list_share_links` | `scene:share` | Page at most 50 scene link metadata rows; no token or password is returned. |
 | `create_share_link` | `scene:share` | Create a view/edit public scene link with UUID `requestId`, optional password and expiry. Exact retry returns the same token while the link remains active. |
 | `revoke_share_link` | `scene:share` | Revoke a link and its guest sessions; repeated calls converge. |

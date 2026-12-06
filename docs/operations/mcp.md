@@ -102,6 +102,8 @@ Migration `000047_agent_presentation_order` adds `reorder_presentation` to the a
 
 ## Agent key UI scope parity candidate
 
+The local `list_scene_versions` candidate requires `version:read` independently of `scene:read` and `scene:write`. Agent keys can target individual scenes; Go checks current target access and version policy on every list. The route returns at most 50 metadata rows, default 20, without content or signed image URLs. Audit constraint migration `000054_agent_version_read` must precede the matching API and MCP adapter; its down migration refuses to remove the tool name once audit rows exist. Verify scoped key, denied/revoked key and disabled policy before promotion.
+
 The owner-only Agent keys page displays the Go scopes, including collection read/manage, folder manage, workspace settings, scene duplicate, independent `scene:share` and `scene:permissions:manage`. Scene-target selection disables workspace-wide scopes, while share-link and scene-permission management remain available for the selected scene. Duplicate requires export on the same key. [Earlier local proof](../work/verification/2026-12-06-agent-key-ui-scope-parity.md) exercises a UI-issued key against real MCP tools; settings and scene permissions have two-key and browser proof. Verify the deployed page and key issuance after protected promotion.
 
 ## Scene share-link agent candidate

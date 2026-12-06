@@ -13,6 +13,44 @@ type featureAccessStub struct {
 	decision domain.AccessDecision
 	err      error
 }
+type scopedFeatureAccessStub struct {
+	featureAccessStub
+	allowedScope string
+}
+
+func (s scopedFeatureAccessStub) RequireAgentScope(_ domain.Context, _ domain.Principal, _ domain.SceneRef, scope string) error {
+	if scope != s.allowedScope {
+		return domain.ErrAccessDenied
+	}
+	return nil
+}
+
+func TestAgentVersionReadNeedsIndependentScopeAndPolicy(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	principal := domain.Principal{Kind: domain.PrincipalAgent, ID: "agent:" + uuid.NewString()}
+	policy := domain.DefaultWorkspaceFeaturePolicy(ref.WorkspaceID)
+	policy.VersionsEnabled = true
+	access := scopedFeatureAccessStub{featureAccessStub: featureAccessStub{decision: domain.AccessDecision{Access: domain.AccessEdit, Owner: true}}, allowedScope: domain.ScopeVersionRead}
+	service := NewFeatureService(featureRepositoryStub{policy: policy}, access)
+	if err := service.Require(context.Background(), principal, ref, domain.FeatureVersionRead); err != nil {
+		t.Fatalf("version read denied: %v", err)
+	}
+	access.allowedScope = "scene:read"
+	if err := NewFeatureService(featureRepositoryStub{policy: policy}, access).Require(context.Background(), principal, ref, domain.FeatureVersionRead); !errors.Is(err, domain.ErrAccessDenied) {
+		t.Fatalf("read scope escalated: %v", err)
+	}
+	policy.VersionsEnabled = false
+	access.allowedScope = domain.ScopeVersionRead
+	if err := NewFeatureService(featureRepositoryStub{policy: policy}, access).Require(context.Background(), principal, ref, domain.FeatureVersionRead); !errors.Is(err, domain.ErrFeatureDisabled) {
+		t.Fatalf("disabled versions admitted: %v", err)
+	}
+	policy.VersionsEnabled = true
+	policy.MemberHistory = false
+	access.featureAccessStub.decision = domain.AccessDecision{Access: domain.AccessView}
+	if err := NewFeatureService(featureRepositoryStub{policy: policy}, access).Require(context.Background(), principal, ref, domain.FeatureVersionRead); err != nil {
+		t.Fatalf("owner agent's read decision should not invoke viewer policy: %v", err)
+	}
+}
 
 func (s featureAccessStub) Resolve(context.Context, domain.Principal, domain.SceneRef) (domain.AccessDecision, error) {
 	return s.decision, s.err

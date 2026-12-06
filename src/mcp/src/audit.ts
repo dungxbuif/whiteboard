@@ -22,6 +22,7 @@ const scopes: Record<string, string> = {
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
   create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', reorder_presentation:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
   delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', screenshot_frame: 'scene:export', check_layout: 'scene:export',
+  list_scene_versions: 'version:read',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
   read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
 };

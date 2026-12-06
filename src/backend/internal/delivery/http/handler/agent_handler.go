@@ -877,6 +877,33 @@ func (h *AgentHandler) Routes() http.Handler {
 		}
 		writeJSONResponse(w, 200, out)
 	})
+	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/versions", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := agentRef(r)
+		if err != nil || ref.SceneID == uuid.Nil {
+			agentError(w, r, domain.ErrAgentInput)
+			return
+		}
+		for key, values := range r.URL.Query() {
+			if (key != "cursor" && key != "limit") || len(values) != 1 {
+				agentError(w, r, domain.ErrAgentInput)
+				return
+			}
+		}
+		cursor, limit, err := agentPageInput(r)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		if !r.URL.Query().Has("limit") {
+			limit = 20
+		}
+		page, err := h.agents.ListSceneVersions(r.Context(), agentPrincipal(r), ref, cursor, limit)
+		if err != nil {
+			agentError(w, r, err)
+			return
+		}
+		writeJSONResponse(w, http.StatusOK, page)
+	})
 	r.Get("/workspaces/{workspaceId}/scenes/{sceneId}/export-projection", func(w http.ResponseWriter, r *http.Request) {
 		ref, e := agentRef(r)
 		if e != nil {

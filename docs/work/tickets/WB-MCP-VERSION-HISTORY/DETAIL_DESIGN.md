@@ -1,0 +1,29 @@
+# Agent control of scene version history
+
+Status: in_progress. Owner goal: MCP controls the whole Whiteboard app. Related: [app-wide MCP gap](../WB-MCP-APP-WIDE/DETAIL_DESIGN.md), [version history guide](../../../user/version-history.md), [backlog](../../BACKLOG.md), [validation matrix](../../VALIDATION_MATRIX.md).
+
+## Current boundary
+
+The signed-in app can list, inspect, compare, create, relabel/pin and restore scene checkpoints. `VersionService.List` already returns a bounded 1–50 metadata page and uses `FeatureVersionRead`; `Get` can return up to 25 MiB of historical content plus five-minute signed image URLs. `Diff` can return many element IDs. `Create` and `Restore`, plus the collab writer methods, currently require a user principal. `FeatureService.Require` permits agents only for comments. Agent keys cannot request a version scope. The MCP response cap is 256 KiB. A direct proxy of the human version routes would bypass these boundaries or fail unpredictably.
+
+## Contract and delivery order
+
+Use independent, scene-targetable agent scopes: `version:read` for metadata list and future content/diff; `version:manage` for capture and label/pin; `version:restore` for a full-scene restore. They are never implied by `scene:read` or `scene:write`. A key issuer must explicitly select each scope. The key creator must remain workspace owner; current scene access and `versionsEnabled` are rechecked at every operation. A revoked key, scene target mismatch or disabled history fails. A version-only key resolves to view access, never edit access. Agent-facing routes use `/api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/versions...`, not signed-in user routes. Go operation audit and MCP adapter audit record the named tool and scene; creation and restore retain agent principal in receipts/events.
+
+First slice: `list_scene_versions({workspaceId,sceneId,cursor?,limit?})` under `version:read`. Default limit 20, maximum 50, UUID cursor. Return only existing metadata page fields; no checkpoint content, asset URLs or signed storage links. Use `VersionService.List` after agent scope/feature checks. Add one audit tool value with a guarded migration. Expose the scope in Agent keys UI and both human/agent-readable MCP guides. This read has no mutation receipt and no scene sequence change.
+
+Next slices, retaining the same authority model: `get_scene_version` must provide bounded metadata plus a principal-bound artifact download for large content and referenced assets rather than placing 25 MiB in a 256 KiB MCP response. `diff_scene_version` needs an explicit result bound/pagination plan. `create_scene_version` and `update_scene_version` use `version:manage`, exact request IDs and revision/sequence fencing. `restore_scene_version` uses `version:restore`, exact current sequence and a pre-restore pinned recovery checkpoint; Go capability and collab writer must accept an authenticated agent principal only for this declared action and preserve agent attribution. Do not relax the user-only guard for ordinary public or guest principals. A restore may replace the entire scene and needs a separate explicit scope.
+
+## First-slice verification
+
+1. Feature/service tests: owner-issued `version:read` key lists only metadata in the allowed scene, follows a 50-item cursor, and is denied without scope, after revocation, for another scene/workspace, and when versions are disabled. Check no content, image URLs or duplicate entries.
+2. Real MCP→Go→PostgreSQL test with two independent keys and browser editors: one creates a checkpoint through the signed-in workflow; an agent lists it; another agent with the scope lists the same revision; scene edits do not change historical metadata. Confirm Go/adapter audit, current access recheck and no scene mutation by listing.
+3. Run affected Go packages, MCP suite, frontend key UI suite/build and focused real-stack browser. Reconcile public human and AI-readable MCP docs, internal operations/architecture, backlog, matrix, context and changelog. Production release follows only the protected `prod-<semver>` tag and ops pipeline; external owner agent canary remains a release gate.
+
+No public version API semantics or database version-content schema change in the first slice. The audit tool-name check constraint needs a migration; rollback must refuse after a `list_scene_versions` audit row exists.
+
+## Local implementation result — 2026-12-06
+
+The 70th MCP tool and Go agent route are implemented for metadata listing. `version:read` is a selectable scene-targeted key scope; the repository recognizes a version-only key as having current scene access without granting `scene:read`. Go checks version policy and current key authority before listing, strips content and asset fields defensively, and records an operation audit. Migration `000054` extends the tool-name constraint with a guarded down migration. The frontend key UI and human/agent MCP guides reflect this contract.
+
+Disposable PostgreSQL proof uses two distinct version-only keys against two checkpoints, verifies cursor pagination, metadata without content/assets and three successful audit rows, then checks scene target isolation, disabled history and revocation. The full Go suite passed with a loopback test URL containing `?sslmode=disable`; the full MCP suite passed 102/102 with the same disposable database, and the frontend Agent keys suite passed 8/8 plus a successful build. A run without the PostgreSQL URL failed fixture setup; a first Go full-suite URL without query parameters broke an existing test's `&search_path` URL construction, so it was rerun with the correct URL. The disposable database was stopped after verification. Two-browser and owner-supplied external-agent acceptance remain open. Historical content/diff and create/update/restore are not in this slice.

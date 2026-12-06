@@ -13,6 +13,7 @@ const scopeOptions = [
   ['collection:manage', 'Manage shared collections'],
   ['folder:manage', 'Manage folders'],
   ['scene:read', 'Read scenes'],
+  ['version:read', 'Read scene version history'],
   ['scene:create', 'Create scenes'],
   ['scene:write', 'Edit scene elements'],
   ['scene:move', 'Move scenes'],
