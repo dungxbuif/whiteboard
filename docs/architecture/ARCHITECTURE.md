@@ -41,6 +41,8 @@ The local version-history MCP candidate routes `list_scene_versions` through Go 
 
 The following local `get_scene_version` candidate uses the same owner-scoped authority to fetch immutable checkpoint JSON through a bounded Go route. The MCP response contains only a five-minute artifact grant. The adapter keeps bytes in a bounded per-process cache and rechecks the version hash and key authority on download; historical asset bytes are a separate unimplemented path. Agent checkpoint mutations and restore remain unavailable.
 
+The human history reader now matches each newly signed image URL's asset ID and MIME to the checkpoint's file metadata before returning it. `version_assets` pins the asset row, but signed upload refresh can still mutate bytes at that storage key. Historical MCP asset delivery requires version-owned immutable object bytes and retention cleanup, not a lookup by current file ID alone. [Identity guard](../work/bugs/WB-VERSION-ASSET-MISMATCH/DETAIL_DESIGN.md).
+
 Public nginx routes `/api` to Go, `/collab` to Node WebSocket and `/mcp` to the MCP adapter. Private authority and mutation endpoints share an internal Docker network with no host ports; nginx rejects `/internal`. Data collaboration uses the custom socket, not RelayHub or WebRTC data channels. Legacy Socket.IO has been removed from the Go server, frontend dependencies and nginx routing.
 
 ```mermaid

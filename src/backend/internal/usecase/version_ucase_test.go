@@ -604,11 +604,15 @@ func (s *versionRemoteStub) Call(_ domain.Context, operation string, _ domain.Sc
 	return s.response, nil
 }
 
-type versionAssetViewerStub struct{ files []string }
+type versionAssetViewerStub struct {
+	files []string
+	asset uuid.UUID
+	mime  string
+}
 
 func (s *versionAssetViewerStub) PresignScopedView(_ domain.Context, _ domain.SceneRef, files []string, _ time.Time) (map[string]domain.AssetViewResponse, error) {
 	s.files = files
-	return map[string]domain.AssetViewResponse{"file-1": {AssetID: uuid.New(), ViewUrl: "https://assets.test/file-1", MimeType: "image/png", ExpiresAt: time.Now().Add(time.Minute)}}, nil
+	return map[string]domain.AssetViewResponse{"file-1": {AssetID: s.asset, ViewUrl: "https://assets.test/file-1", MimeType: s.mime, ExpiresAt: time.Now().Add(time.Minute)}}, nil
 }
 
 type versionEventStub struct{ input domain.EventInput }
@@ -674,8 +678,9 @@ func TestVersionCreateWithoutPrivateBridgeIsRetryableUnavailable(t *testing.T) {
 
 func TestVersionGetMintsFreshImageURLs(t *testing.T) {
 	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
-	repo := &versionRepoStub{version: domain.SceneVersion{ID: uuid.New(), Content: json.RawMessage(`{"elements":[],"appState":{},"files":{"file-1":{"assetId":"` + uuid.NewString() + `"}}}`)}}
-	features, viewer := &versionFeatureStub{}, &versionAssetViewerStub{}
+	asset := uuid.New()
+	repo := &versionRepoStub{version: domain.SceneVersion{ID: uuid.New(), Content: json.RawMessage(`{"elements":[],"appState":{},"files":{"file-1":{"assetId":"` + asset.String() + `","mimeType":"image/png"}}}`)}}
+	features, viewer := &versionFeatureStub{}, &versionAssetViewerStub{asset: asset, mime: "image/png"}
 	service := NewVersionService(repo, features, nil, nil)
 	service.SetAssetViewer(viewer)
 	got, err := service.Get(context.Background(), domain.UserPrincipal(uuid.New()), ref, repo.version.ID)
@@ -684,6 +689,23 @@ func TestVersionGetMintsFreshImageURLs(t *testing.T) {
 	}
 	if features.action != domain.FeatureVersionRead || len(viewer.files) != 1 || viewer.files[0] != "file-1" || got.Assets["file-1"].ViewUrl == "" {
 		t.Fatalf("version=%+v files=%v action=%s", got, viewer.files, features.action)
+	}
+}
+
+func TestVersionGetRejectsCurrentAssetForHistoricalFileID(t *testing.T) {
+	ref := domain.SceneRef{WorkspaceID: uuid.New(), SceneID: uuid.New()}
+	asset := uuid.New()
+	repo := &versionRepoStub{version: domain.SceneVersion{ID: uuid.New(), Content: json.RawMessage(`{"files":{"file-1":{"assetId":"` + asset.String() + `","mimeType":"image/png"}}}`)}}
+	viewer := &versionAssetViewerStub{asset: uuid.New(), mime: "image/png"}
+	service := NewVersionService(repo, &versionFeatureStub{}, nil, nil)
+	service.SetAssetViewer(viewer)
+	if _, err := service.Get(context.Background(), domain.UserPrincipal(uuid.New()), ref, repo.version.ID); !errors.Is(err, domain.ErrInaccessible) {
+		t.Fatalf("reused file ID must fail closed, got %v", err)
+	}
+	viewer.asset = asset
+	viewer.mime = "image/jpeg"
+	if _, err := service.Get(context.Background(), domain.UserPrincipal(uuid.New()), ref, repo.version.ID); !errors.Is(err, domain.ErrInaccessible) {
+		t.Fatalf("changed image MIME must fail closed, got %v", err)
 	}
 }
 

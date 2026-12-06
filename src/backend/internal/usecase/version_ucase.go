@@ -501,7 +501,10 @@ func (s *VersionService) Get(ctx domain.Context, principal domain.Principal, ref
 		return domain.SceneVersion{}, err
 	}
 	var content struct {
-		Files map[string]json.RawMessage `json:"files"`
+		Files map[string]struct {
+			AssetID  string `json:"assetId"`
+			MimeType string `json:"mimeType"`
+		} `json:"files"`
 	}
 	if json.Unmarshal(version.Content, &content) != nil {
 		return domain.SceneVersion{}, domain.ErrInvalidVersionInput
@@ -522,6 +525,13 @@ func (s *VersionService) Get(ctx domain.Context, principal domain.Principal, ref
 	}
 	if len(version.Assets) != len(files) {
 		return domain.SceneVersion{}, domain.ErrInaccessible
+	}
+	for fileID, historical := range content.Files {
+		id, parseErr := uuid.Parse(historical.AssetID)
+		view, found := version.Assets[fileID]
+		if parseErr != nil || id == uuid.Nil || !found || view.AssetID != id || historical.MimeType == "" || view.MimeType != historical.MimeType {
+			return domain.SceneVersion{}, domain.ErrInaccessible
+		}
 	}
 	return version, nil
 }

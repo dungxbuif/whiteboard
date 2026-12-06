@@ -18,10 +18,13 @@ closed with `403 FEATURE_DISABLED`, even after a create grant was issued.
 
 List uses `?cursor={versionId}&limit=50` and returns `{items,nextCursor?}`. Get
 `/{versionId}` returns canonical content and an `assets` map containing freshly
-authorized image view URLs. Patch `/{versionId}` accepts
+authorized image view URLs only when each URL's asset ID and MIME match the
+checkpoint's file reference. A reused file ID fails the read instead of showing
+a different image. Patch `/{versionId}` accepts
 `{requestId,expectedRevision,label?,pinned?}` and cannot change captured content.
 
-Content is at most 25 MiB. File assets are pinned atomically from the same scene.
+Content is at most 25 MiB. File asset rows are pinned atomically from the same scene;
+the pin alone does not freeze object bytes for historical MCP downloads.
 Compaction cannot alter a version. Automatic checkpoints wait five dirty minutes
 and are at least one minute apart. The default-false `versionsEnabled` policy
 creates no automatic version or event, and disabled workspaces are omitted from

@@ -16,10 +16,14 @@ sequence so it returns the original result instead of restoring twice. Other
 conflicts, such as a reused request ID or incompatible version, are shown as
 final rejections and do not wait for collaboration state.
 
-Referenced images are pinned with the checkpoint. Missing, deleted or foreign
+Referenced image records are pinned with the checkpoint. Missing, deleted or foreign
 scene images make the whole create fail. A scene larger than 25 MiB cannot be
-versioned. Opening a version mints fresh image URLs; stored URLs and credentials
-are never part of the checkpoint. Automatic checkpoints wait five dirty minutes and occur at most once
+versioned. Opening a version mints fresh image URLs only when the selected image's
+asset ID and MIME still match the checkpoint. If an old file ID now belongs to a
+different asset, the version read fails instead of showing the wrong image.
+Pinned records alone do not freeze object bytes, so historical image delivery
+through MCP remains unavailable. Stored URLs and credentials are never part of
+the checkpoint. Automatic checkpoints wait five dirty minutes and occur at most once
 per minute; retention later limits them to 100 per scene. Manual and pinned
 versions remain until an explicit policy removes them.
 
