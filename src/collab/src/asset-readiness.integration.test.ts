@@ -68,6 +68,26 @@ it.each(['legacy','staging','repair','missing','deleted','foreign','wrong-file',
  await expect(edit(f,doc=>doc.getMap('files').set('file',new Y.Map(Object.entries(file))))).rejects.toMatchObject({code:'INVALID_UPDATE',status:400});
  expect(await counts(f)).toEqual(before);expect(published).toBe(0);
 });
+it.each(['ready','staging','wrong-file','wrong-mime'])('atomic add command handles %s image asset without partial scene writes',async(kind)=>{
+ const f=await setup(),id=await asset(f,kind==='staging'?'staging':'ready',kind==='wrong-file'?'other':'file');
+ const value=content(id);
+ if(kind==='wrong-mime')value.files.file.mimeType='image/jpeg';
+ const input={requestId:randomUUID(),expectedSequence:'0'};
+ const bytes=new TextEncoder().encode(JSON.stringify({...f.ref,...input,commands:[{op:'add',elements:value.elements,files:value.files}]}));
+ const before=await counts(f),grant=await token(f,'scene:command',input,bytes);
+ if(kind!=='ready'){
+  await expect(f.store.applyCommands(grant,bytes)).rejects.toMatchObject({code:'INVALID_UPDATE'});
+  expect(await counts(f)).toEqual(before);
+  return;
+ }
+ const receipt=await f.store.applyCommands(grant,bytes);
+ expect(receipt.sequence).toBe('1');
+ const scene=await f.store.read(f.ref,f.principal);
+ expect(scene.content.files.file.assetId).toBe(id);
+ expect(scene.content.elements.find(element=>element.id==='image')?.type).toBe('image');
+ scene.doc.destroy();
+ expect((await counts(f)).collab_receipts).toBe('1');
+});
 it('allows ready references, pins them in manual and automatic checkpoints, and restores atomically',async()=>{
  const f=await setup(),id=await asset(f,'ready');
  await edit(f,doc=>{

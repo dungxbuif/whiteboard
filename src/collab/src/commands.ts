@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import {assertSerializable,sceneAppStateSchema,validateElementPatch,type NativeElement,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
+import {assertSerializable,assetReferenceSchema,sceneAppStateSchema,validateElementPatch,type NativeElement,type SceneMutation,type SceneRef,type MutationReceipt} from '@collab/contracts';
 import {CollabError,requestID,revision} from './auth.js';
 import {materializeScene} from './document.js';
 import {generatedFingerprint} from './generated-fingerprint.js';
@@ -29,7 +29,18 @@ export function commandUpdate(current:Y.Doc,mutation:SceneMutation):Uint8Array {
   const elements=doc.getMap<Y.Map<unknown>>('elements');
   for(const command of mutation.commands){
    if(command.op==='add'){
-    if(Object.keys(command).some(k=>!['op','elements'].includes(k))||!Array.isArray(command.elements))throw new Error();
+    if(Object.keys(command).some(k=>!['op','elements','files'].includes(k))||!Array.isArray(command.elements))throw new Error();
+    if(command.files!==undefined){
+     if(!command.files||typeof command.files!=='object'||Array.isArray(command.files))throw new Error('Invalid image files');
+     const entries=Object.entries(command.files);
+     if(entries.length===0||entries.length>10)throw new Error('Invalid image file count');
+     const imageFileIDs=new Set(command.elements.filter(element=>element.type==='image'&&!element.isDeleted).map(element=>element.fileId));
+     const files=doc.getMap<Y.Map<unknown>>('files');
+     for(const [id,file] of entries){
+      if(!assetReferenceSchema.safeParse(file).success||file.id!==id||!imageFileIDs.has(id)||files.has(id))throw new Error('Invalid or duplicate image file reference');
+     }
+     for(const [id,file] of entries){const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(file))fields.set(key,value);files.set(id,fields);}
+    }
     for(const element of command.elements){if(elements.has(element.id))throw new Error('Element already exists');if(element.type==='frame')seedFrameOrder();const fields=new Y.Map<unknown>();for(const [key,value]of Object.entries(element))fields.set(key,value);elements.set(element.id,fields);doc.getArray('order').push([element.id]);if(element.type==='frame')doc.getArray('presentationOrder').push([element.id]);}
    }else if(command.op==='canvas-settings'){
     if(Object.keys(command).some(key=>!['op','settings'].includes(key))||!command.settings||typeof command.settings!=='object'||Array.isArray(command.settings)||Object.keys(command.settings).length===0)throw new Error('Invalid canvas settings');

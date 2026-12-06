@@ -71,6 +71,33 @@ describe('native add command for a frame slide',()=>{
  });
 });
 
+describe('native add command with verified image references',()=>{
+ const file={id:'agent-file',assetId:'44444444-4444-4444-8444-444444444444',mimeType:'image/png',created:1};
+ const image={...rectangle('agent-image'),type:'image',fileId:file.id,status:'saved',scale:[1,1],crop:null} as NativeElement;
+ const withFile=(files:Record<string,typeof file>,elements:NativeElement[]=[image]):SceneMutation=>({...mutation(elements),commands:[{op:'add',elements,files}]} as SceneMutation);
+ it('registers one file and its native image in one update',async()=>{
+  const source=createSceneDoc({elements:[],appState:{},files:{}});
+  try{
+   const accepted=await validateCandidate(source,commandUpdate(source,withFile({[file.id]:file})));
+   expect(accepted.content.files[file.id]).toEqual(file);
+   expect(accepted.content.elements).toEqual([image]);
+   expect(materializeScene(source).files).toEqual({});
+  }finally{source.destroy();}
+ });
+ it.each([
+  ['mismatched map key',{'other-file':file},[image]],
+  ['unused file',{'agent-file':file},[rectangle('shape')]],
+  ['too many files',Object.fromEntries(Array.from({length:11},(_,index)=>['file-'+index,{...file,id:'file-'+index}])),[image]],
+ ] as const)('rejects %s atomically',(_label,files,elements)=>{
+  const source=createSceneDoc({elements:[],appState:{},files:{}});
+  try{expect(()=>commandUpdate(source,withFile(files,elements as NativeElement[]))).toThrow();expect(materializeScene(source)).toEqual({elements:[],appState:{},files:{}});}finally{source.destroy();}
+ });
+ it('refuses to replace an existing file reference',()=>{
+  const source=createSceneDoc({elements:[],appState:{},files:{[file.id]:file}});
+  try{expect(()=>commandUpdate(source,withFile({[file.id]:file}))).toThrow();expect(materializeScene(source).files[file.id]).toEqual(file);}finally{source.destroy();}
+ });
+});
+
 describe('durable canvas settings command',()=>{
  it('patches only requested app-state keys while preserving elements',async()=>{
   const source=createSceneDoc({elements:[rectangle('shape')],appState:{viewBackgroundColor:'#ffffff',gridSize:20,theme:'light'},files:{}});
