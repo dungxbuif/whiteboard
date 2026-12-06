@@ -13,7 +13,7 @@ export const RENDER_LIMITS=Object.freeze({deadlineMs:10_000,dimension:4096,artif
 export type ResolvedAsset={mimeType:string;data:string};
 export type RenderedArtifact={mimeType:string;bytes:Buffer};
 export class RenderError extends Error {constructor(public code:string,message:string){super(message);this.name='RenderError';}}
-export type RenderJob={kind:'mermaid';source:string}|{kind:'diagram';input:unknown}|{kind:'render';scene:SceneContent;format:'svg'|'png';assets:Record<string,ResolvedAsset>};
+export type RenderJob={kind:'mermaid';source:string}|{kind:'diagram';input:unknown}|{kind:'render';scene:SceneContent;format:'svg'|'png';assets:Record<string,ResolvedAsset>;frameId?:string};
 const childPath=fileURLToPath(new URL('../dist/render-child.js',import.meta.url));
 function signalGroup(child:ChildProcess,signal:NodeJS.Signals){
  if(!child.pid)return;
@@ -60,15 +60,21 @@ export class RenderWorker {
   if(typeof source!=='string'||source.length>RENDER_LIMITS.sourceChars)throw new RenderError('RENDER_LIMIT','Mermaid source exceeds 50,000 characters.');
   return this.run({kind:'mermaid',source}) as Promise<CompiledDiagram>;
  }
- async render(scene:SceneContent,format:'svg'|'png',assets:Record<string,ResolvedAsset>):Promise<RenderedArtifact>{
+ async render(scene:SceneContent,format:'svg'|'png',assets:Record<string,ResolvedAsset>,frameId?:string):Promise<RenderedArtifact>{
   validateSceneContent(scene);
   if(!['svg','png'].includes(format))throw new RenderError('INVALID_FORMAT','Use json, svg or png.');
   if(Buffer.byteLength(JSON.stringify(scene))>RENDER_LIMITS.sceneBytes)throw new RenderError('RENDER_LIMIT','Scene exceeds 25 MiB.');
   if(scene.elements.filter(e=>!['text','arrow','line'].includes(e.type)).length>RENDER_LIMITS.nodes||scene.elements.filter(e=>['arrow','line'].includes(e.type)).length>RENDER_LIMITS.edges)throw new RenderError('RENDER_LIMIT','Scene exceeds render element limits.');
   if(scene.elements.length>2*(RENDER_LIMITS.nodes+RENDER_LIMITS.edges))throw new RenderError('RENDER_LIMIT','Scene exceeds 3000 native elements including labels.');
-  const live=scene.elements.filter(e=>!e.isDeleted);
+  const frame=frameId?scene.elements.find(e=>e.id===frameId&&e.type==='frame'&&!e.isDeleted):undefined;
+  if(frameId&&!frame)throw new RenderError('FRAME_NOT_FOUND','Frame is unavailable.');
+  if(frame&&(!Number.isFinite(frame.x)||!Number.isFinite(frame.y)||!Number.isFinite(frame.width)||!Number.isFinite(frame.height)||frame.width<=0||frame.height<=0||frame.width>RENDER_LIMITS.dimension||frame.height>RENDER_LIMITS.dimension))throw new RenderError('RENDER_LIMIT','Frame dimensions are invalid or exceed 4096 pixels.');
+  const included=new Set<string>(frame?[frame.id]:[]);
+  if(frame)for(let i=0;i<scene.elements.length;i++){let changed=false;for(const element of scene.elements)if(!element.isDeleted&&element.frameId&&included.has(element.frameId)&&!included.has(element.id)){included.add(element.id);changed=true;}if(!changed)break;}
+  const live=scene.elements.filter(e=>!e.isDeleted&&(!frame||included.has(e.id)));
+  if(frame)scene={...scene,elements:live};
   const xs=live.flatMap(e=>[e.x,e.x+e.width]),ys=live.flatMap(e=>[e.y,e.y+e.height]);
-  if(live.length&&(Math.max(...xs)-Math.min(...xs)+20>RENDER_LIMITS.dimension||Math.max(...ys)-Math.min(...ys)+20>RENDER_LIMITS.dimension))throw new RenderError('RENDER_LIMIT','Export exceeds 4096 pixels.');
+  if(!frame&&live.length&&(Math.max(...xs)-Math.min(...xs)+20>RENDER_LIMITS.dimension||Math.max(...ys)-Math.min(...ys)+20>RENDER_LIMITS.dimension))throw new RenderError('RENDER_LIMIT','Export exceeds 4096 pixels.');
   if(Object.keys(assets).length>RENDER_LIMITS.assets)throw new RenderError('RENDER_LIMIT','Too many assets.');
   let total=0;
   for(const [id,asset] of Object.entries(assets)){
@@ -77,7 +83,7 @@ export class RenderWorker {
    total+=Buffer.byteLength(asset.data,'base64');if(total>RENDER_LIMITS.artifactBytes)throw new RenderError('RENDER_LIMIT','Assets exceed 20 MiB.');
   }
   for(const e of live)if(e.type==='image'&&(!e.fileId||!assets[e.fileId]))throw new RenderError('MISSING_ASSET','An image asset is unavailable.');
-  const result=await this.run({kind:'render',scene,format,assets}) as {mimeType:string;data:string};
+  const result=await this.run({kind:'render',scene,format,assets,frameId}) as {mimeType:string;data:string};
   const bytes=Buffer.from(result.data,'base64');
   if(bytes.length>RENDER_LIMITS.artifactBytes)throw new RenderError('RENDER_LIMIT','Artifact exceeds 20 MiB.');
   return {mimeType:result.mimeType,bytes};

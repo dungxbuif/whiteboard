@@ -1,9 +1,9 @@
 ---
 artifact_type: detail_design
 id: WB-PLUS-FRAME-SCREENSHOT
-status: draft
+status: in_progress
 owner: shared
-updated: 2026-12-05
+updated: 2026-12-06
 approval: pending_specific_design_review
 ---
 
@@ -13,13 +13,15 @@ approval: pending_specific_design_review
 
 The owner's goal is for agents to control Whiteboard and reach the current Excalidraw+ functional set. The [official Plus changelog](https://plus.excalidraw.com/changelog) advertises MCP screenshots of scenes and frames; the [official frame renderer reference](https://plus.excalidraw.com/docs/cli/commands/render) says a single frame render is clipped to its bounds. The [paid-feature register](../../verification/2026-12-04-excalidraw-plus-parity.md), [backlog](../../BACKLOG.md), [validation matrix](../../VALIDATION_MATRIX.md), [MCP operations guide](../../../operations/mcp.md), [human agent guide](../../../user/agents.md), and [agent-readable MCP reference](../../../../src/frontend/public/docs/mcp.md) distinguish this from the existing full-scene `export_scene` PNG/SVG/JSON.
 
-Current code proof: `exportSchema` strictly rejects `frameId`, and `ExportService` passes the full authorized projection to `RenderWorker`. In a disposable local probe, a native 360×240 frame with an overflowing child produced a 380×280 PNG through the current renderer. The output includes label/padding beyond the frame rectangle, so selecting a subset of elements alone does not satisfy frame screenshot semantics. This is a new MCP contract and renderer behavior; `AGENTS.md` Rule 6 requires specific design review before implementation.
+Baseline proof: `exportSchema` rejected `frameId`, and `ExportService` passed the full authorized projection to `RenderWorker`. A native 360×240 frame with an overflowing child produced a 380×280 whole-scene PNG, including label/padding. The owner previously authorized autonomous design and implementation of Plus and app-wide MCP features. The specific design review field remains pending for final acceptance; [local implementation proof](../../verification/2026-12-06-frame-screenshot.md) records what is now verified and what remains.
 
 ## Contract decision
 
-Add a read-only `screenshot_frame` MCP tool with `{sceneRef, frameId, format: "png" | "svg"}`. Keep `export_scene` unchanged for whole-scene JSON/SVG/PNG. Return the existing principal-bound artifact grant shape (`id`, MIME, expiry, URL, scene revision), plus `frameId`, output width and height. Require `scene:export`; log the tool call and exact scene/frame selection through the existing Go/MCP audit path. An arbitrary element ID, deleted frame or frame from another scene returns a bounded `FRAME_NOT_FOUND` error. There is no write, sequence advance or receipt.
+The local candidate adds a read-only `screenshot_frame` MCP tool with `{sceneRef, frameId, format: "png" | "svg"}`. Keep `export_scene` unchanged for whole-scene JSON/SVG/PNG. Return the existing principal-bound artifact grant shape (`id`, MIME, expiry, URL, scene revision), plus `frameId`, output width and height. Require `scene:export`; the MCP adapter audit records the tool and bounded frame ID, while Go audits its authorized projection read as `export_scene`. An arbitrary element ID, deleted frame or frame from another scene returns a bounded `FRAME_NOT_FOUND` error. There is no write, sequence advance or receipt.
 
 ## Rendering boundary
+
+Implementation probe (2026-12-06): the pinned Excalidraw 0.18.1 export API exposes `exportingFrame` for both SVG and canvas exports. First verify this native path against exact bounds, labels, overflowing children and neighboring frames. If it preserves those semantics, use it to generate the cropped SVG, then rasterize that same SVG for PNG. The agent still supplies only an authorized frame ID; no raw crop rectangle crosses the MCP boundary.
 
 - Fetch one authorized durable projection and validate its scene. Resolve the live frame by exact ID and `type=frame`. Collect only that frame and recursive descendants through `frameId` ownership; do not include neighboring frames or free-floating scene elements. Preserve original element coordinates, nested frame relationships and native styling. Resolve raster assets only for included live image elements.
 - Render inside the existing isolated worker. Add an explicit frame crop rectangle to the render job; crop the exported SVG to the frame's exact inner rectangle in scene coordinates, with no scene padding or frame label. Rasterize **that cropped SVG** for PNG so both formats have matching content and dimensions. The crop must retain the frame's background and handle children crossing its edge. Reject invalid geometry, non-finite dimensions and output beyond current 4096-pixel/20-MiB/10-second limits. A larger deck belongs to the separately designed asynchronous slide exporter.
@@ -37,6 +39,6 @@ Adding optional `frameId` to `export_scene` mixes whole-scene JSON semantics wit
 3. Run MCP schema/unit/integration, renderer security and frontend frame-slide suites. Visually inspect a disposable artifact against the real canvas frame. Production-origin canary with the owner-supplied external agent remains a release gate.
 4. After verified implementation, update human agent/export guidance, agent-readable MCP reference and tool catalog, backlog, validation matrix, architecture, context and changelog. No public docs claim this tool until the frame crop is proven. If requested resolution exceeds the current sync limits, return a clear capacity error and direct users to the reviewed slide-export path once available.
 
-## Decision requested
+## Local decision and remaining review
 
-Approve a dedicated `screenshot_frame` tool with exact frame cropping, existing `scene:export` authority and principal-bound download. Review is also needed for excluding the visible frame label and padding from the screenshot rectangle; the official CLI frame semantics support that choice, while the current Whiteboard full-scene renderer includes both.
+The owner authorized autonomous design and implementation of app-wide MCP and feasible Plus behavior. The local candidate uses a dedicated tool with `scene:export` and principal-bound download. The renderer probe confirms that Excalidraw's native frame export excludes the visible canvas label and padding. Specific design sign-off, full edge-case verification and production release acceptance remain open; see [proof](../../verification/2026-12-06-frame-screenshot.md).

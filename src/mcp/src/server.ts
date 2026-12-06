@@ -380,7 +380,8 @@ export function createMcpHTTP(options: { apiURL: string; allowedOrigins: string[
         api=new GoClient(options.apiURL,key,undefined,publicURL());await api.authenticate();
         if(req.url==='/mcp/exports'&&req.method==='POST'){
           const input=await body(req) as Record<string,unknown>;
-          const result=await runAuditedTool(api,options.audit,'export_scene',input,async client=> (await callExportTool('export_scene',input,client,exports,publicURL()))!);
+          const tool=Object.hasOwn(input,'frameId')?'screenshot_frame':'export_scene';
+          const result=await runAuditedTool(api,options.audit,tool,input,async client=> (await callExportTool(tool,input,client,exports,publicURL()))!);
           res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));return;
         }
         if(artifact&&req.method==='GET'){

@@ -21,12 +21,12 @@ const scopes: Record<string, string> = {
   rename_scene: 'scene:manage', set_scene_star: 'scene:manage',
   list_trashed_scenes: 'scene:trash', trash_scene: 'scene:trash', restore_scene: 'scene:trash',
   create_scene: 'scene:create', generate_diagram: 'scene:write', create_chart:'scene:write', create_table:'scene:write', reorder_presentation:'scene:write', add_elements: 'scene:write', patch_elements: 'scene:write',
-  delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', check_layout: 'scene:export',
+  delete_elements: 'scene:write', get_scene_activity: 'scene:read', export_scene: 'scene:export', screenshot_frame: 'scene:export', check_layout: 'scene:export',
   list_diagram_types: '', get_diagram_template: '', validate_diagram: '', compile_mermaid: '',
   read_diagram_format: '', read_presentation_format: '', read_freeform_format: '',
 };
 const failureClasses = new Set([
-  'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',
+  'RENDER_LIMIT','RENDER_TIMEOUT','RENDER_BUSY','RENDER_FAILED','INVALID_ASSET','MISSING_ASSET','EXPORT_CAPACITY','ARTIFACT_NOT_FOUND','FRAME_NOT_FOUND','INVALID_FORMAT','INVALID_PROJECTION','UNSUPPORTED_NATIVE_DIAGRAM',
   'INVALID_INPUT', 'PROJECTION_TOO_LARGE', 'UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'FEATURE_DISABLED', 'REVISION_CONFLICT', 'COLLECTION_NAME_CONFLICT',
   'UNKNOWN_TOOL', 'AGENT_API_ERROR', 'INVALID_API_RESPONSE', 'UPSTREAM_UNAVAILABLE',
   'CONFLICT', 'GENERATED_CONTENT_MODIFIED', 'CHART_LIMIT', 'CHART_LAYOUT_LIMIT', 'INVALID_CHART', 'TABLE_LIMIT_EXCEEDED', 'TABLE_DOES_NOT_FIT', 'INVALID_TABLE', 'REQUEST_ID_REUSED', 'STALE_AUTHORITY', 'RATE_LIMITED', 'UNSUPPORTED_NATIVE_DIAGRAM', 'AUDIT_COMPLETION_UNCERTAIN', 'INVALID_UPDATE', 'COLLAB_DISABLED', 'PROMOTION_REQUIRED', 'SNAPSHOT_HISTORY_LIMIT', 'SEARCH_OVERLOADED',
@@ -39,6 +39,7 @@ function uuid(value: unknown): string | null {
 export type AdapterAuditEvent = {
   correlationId: string; principalId: string | null; keyId: string | null;
   workspaceId: string | null; sceneId: string | null; tool: string; scope: string;
+  frameId?: string;
   outcome: string; latencyMs: number; failureClass: string;
   provenance: 'adapter_observed'; identitySource: 'prior_verified' | 'unknown'; timestamp: string;
 };
@@ -110,7 +111,7 @@ function classified(error: unknown): { code: string; status: number; outcome: st
   const code = error instanceof ZodError ? 'INVALID_INPUT'
     : error instanceof AccessError && failureClasses.has(error.code) ? error.code : 'UPSTREAM_UNAVAILABLE';
   const outcome = ['UNAUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND'].includes(code) ? 'denied'
-    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'PROJECTION_TOO_LARGE', 'REQUEST_ID_REUSED', 'REVISION_CONFLICT'].includes(code) ? 'invalid' : 'failure';
+    : ['INVALID_INPUT', 'UNKNOWN_TOOL', 'FRAME_NOT_FOUND', 'PROJECTION_TOO_LARGE', 'REQUEST_ID_REUSED', 'REVISION_CONFLICT'].includes(code) ? 'invalid' : 'failure';
   return { code, status: error instanceof AccessError ? error.status : 503, outcome };
 }
 
@@ -128,6 +129,7 @@ export async function runAuditedTool<T extends Record<string, unknown>>(
   const event: AdapterAuditEvent = {
     correlationId, principalId: keyId ? `agent:${keyId}` : null, keyId,
     workspaceId: uuid(args.workspaceId ?? (args.sceneRef as Record<string,unknown>|undefined)?.workspaceId), sceneId: uuid(args.sceneId ?? (args.sceneRef as Record<string,unknown>|undefined)?.sceneId), tool,
+    ...(tool==='screenshot_frame'&&typeof args.frameId==='string'&&args.frameId.length<=128?{frameId:args.frameId}:{}),
     scope: scopes[tool] || '', outcome: 'started', latencyMs: 0, failureClass: '',
     provenance: 'adapter_observed', identitySource: keyId ? 'prior_verified' : 'unknown',
     timestamp: new Date().toISOString(),

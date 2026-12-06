@@ -11,6 +11,51 @@ import {compileMermaid,getDiagramTemplate,compileChart,compileTable} from '@coll
 import {callDiagramTool} from '../src/diagram-tools.js';
 import type {GoClient} from '../src/go-client.js';
 describe('bounded native renderer',()=>{
+ test('exports one native frame at its exact bounds',async()=>{
+  const base={x:0,y:0,width:360,height:240,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false};
+  const scene={elements:[
+   {...base,id:'frame-a',type:'frame',name:'FIRST FRAME'},
+   {...base,id:'red-child',type:'rectangle',x:320,y:180,width:100,height:100,frameId:'frame-a',backgroundColor:'#ff0000'},
+   {...base,id:'frame-b',type:'frame',name:'SECOND FRAME',x:500},
+   {...base,id:'blue-child',type:'rectangle',x:520,y:20,width:100,height:100,frameId:'frame-b',backgroundColor:'#0000ff'},
+  ],appState:{},files:{}} as any;
+  const worker=new RenderWorker();
+  const svg=await worker.render(scene,'svg',{},'frame-a');
+  const source=svg.bytes.toString();
+  expect(source).toMatch(/width="360(?:\.0)?"/);
+  expect(source).toMatch(/height="240(?:\.0)?"/);
+  expect(source).not.toContain('FIRST FRAME');
+  expect(source).not.toContain('SECOND FRAME');
+  expect(source).not.toContain('#0000ff');
+  const png=await worker.render(scene,'png',{},'frame-a');
+  expect(png.bytes.readUInt32BE(16)).toBe(360);
+  expect(png.bytes.readUInt32BE(20)).toBe(240);
+  const browser=await chromium.launch();
+  try{
+   const page=await browser.newPage();
+   const pixels=await page.evaluate(async data=>{const image=new Image();image.src=`data:image/png;base64,${data}`;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d')!;context.drawImage(image,0,0);return {red:[...context.getImageData(340,200,1,1).data],white:[...context.getImageData(10,10,1,1).data]};},png.bytes.toString('base64'));
+   expect(pixels.red[0]).toBeGreaterThan(200);expect(pixels.red[1]).toBeLessThan(80);expect(pixels.red[2]).toBeLessThan(80);
+   expect(pixels.white.slice(0,3)).toEqual([255,255,255]);
+  }finally{await browser.close();}
+ },30000);
+ test('exports a nested or empty frame and rejects deleted or oversized targets',async()=>{
+  const base={x:0,y:0,width:500,height:400,angle:0,strokeColor:'#111111',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:1,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,index:null,isDeleted:false,boundElements:null,updated:1,link:null,locked:false};
+  const elements=[
+   {...base,id:'outer',type:'frame',name:'OUTER'},
+   {...base,id:'inner',type:'frame',name:'INNER',x:50,y:40,width:120,height:90,frameId:'outer'},
+   {...base,id:'inside',type:'rectangle',x:60,y:50,width:40,height:30,frameId:'inner',backgroundColor:'#ff0000'},
+   {...base,id:'empty',type:'frame',name:'EMPTY',x:600,width:80,height:60},
+  ];
+  const worker=new RenderWorker();
+  const nested=await worker.render({elements,appState:{},files:{}} as any,'svg',{},'inner');
+  expect(nested.bytes.toString()).toMatch(/width="120(?:\.0)?"/);
+  expect(nested.bytes.toString()).toContain('#ff0000');
+  expect(nested.bytes.toString()).not.toContain('OUTER');
+  const empty=await worker.render({elements,appState:{},files:{}} as any,'png',{},'empty');
+  expect(empty.bytes.readUInt32BE(16)).toBe(80);expect(empty.bytes.readUInt32BE(20)).toBe(60);
+  await expect(worker.render({elements:elements.map(e=>e.id==='inner'?{...e,isDeleted:true}:e),appState:{},files:{}} as any,'png',{},'inner')).rejects.toMatchObject({code:'FRAME_NOT_FOUND'});
+  await expect(worker.render({elements:elements.map(e=>e.id==='inner'?{...e,width:4097}:e),appState:{},files:{}} as any,'png',{},'inner')).rejects.toMatchObject({code:'RENDER_LIMIT'});
+ },30000);
  test('compiles supported Mermaid into editable elements',async()=>{const worker=new RenderWorker();const result=await worker.compileMermaid('flowchart LR\nA[Hello] --> B[World]');expect(result.elements.some(e=>e.type==='text')).toBe(true);expect(result.elements.every(e=>e.type!=='image')).toBe(true);});
  test('rejects unsupported native syntax with DSL alternative',async()=>{await expect(new RenderWorker().compileMermaid('erDiagram\n CUSTOMER ||--o{ ORDER : places')).rejects.toMatchObject({code:'UNSUPPORTED_NATIVE_DIAGRAM'});});
  test('exports native SVG with labels and PNG with correct signature',async()=>{const diagram=await compileMermaid('flowchart LR\nA[Hello] --> B[Unicode 日本語]');const scene={elements:diagram.elements,appState:{},files:{}};const worker=new RenderWorker();const svg=await worker.render(scene,'svg',{});expect(svg.mimeType).toBe('image/svg+xml');expect(svg.bytes.toString()).toContain('Hello');const png=await worker.render(scene,'png',{});expect(png.mimeType).toBe('image/png');expect(png.bytes.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');},30000);

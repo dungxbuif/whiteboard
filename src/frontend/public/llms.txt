@@ -35,3 +35,4 @@ Collaboration v2 is deployed on VM100. Access, invitations, sharing, durable Yjs
 
 Agent scene copy candidate: `duplicate_scene` requires `scene:duplicate` plus `scene:export`; see /docs/mcp.md for input, retry, authority and local verification status.
 Agent scene sharing candidate: `list_share_links`, `create_share_link` and `revoke_share_link` require independent `scene:share` and current owner authority. They manage scene-wide public links; see /docs/mcp.md for token handling, pagination and retry rules. This candidate has local Go/MCP proof but is not yet a protected production release.
+Agent frame screenshot candidate: `screenshot_frame` captures one native slide as PNG or SVG under `scene:export`, returns a five-minute same-key artifact URL and durable revision, and excludes other frames. See /docs/mcp.md for schema and limits. Local renderer and MCP integration pass; production acceptance remains open.
