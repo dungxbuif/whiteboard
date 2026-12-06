@@ -43,6 +43,28 @@ test('two MCP keys catalog install and read preserve replay, authority and audit
  }finally{await Promise.allSettled(clients.map(client=>client.close()));}
 });
 
+test('agent library insertion uses independent scene scope and durable collaboration receipt',async({stack})=>{
+ const scene=await stack.scene('Agent library insertion'),workspaceId=stack.owner.workspaceId;
+ await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true WHERE workspace_id=$1',[workspaceId]);
+ const installed=await stack.json(`/workspaces/${workspaceId}/library-catalog/install`,stack.owner.token,workspaceId,'POST',{catalogId:'excalidraw-network-elements',nativeItemId:'73ztXLjcjqqvuzBxSEijT',requestId:randomUUID()});
+ const keys=await Promise.all([
+  stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['library:insert'],sceneIds:[scene.id]}),
+  stack.json(`/workspaces/${workspaceId}/agent-keys`,stack.owner.token,workspaceId,'POST',{scopes:['scene:write'],sceneIds:[scene.id]}),
+ ]);
+ const input={libraryItemId:installed.item.id,nativeItemId:'73ztXLjcjqqvuzBxSEijT',revision:1,expectedSequence:'0',requestId:randomUUID()};
+ const path=`/agent/workspaces/${workspaceId}/scenes/${scene.id}/library-insertions`;
+ expect((await stack.request(path,keys[1].key,workspaceId,'POST',input)).status).toBe(403);
+ const first=await stack.json(path,keys[0].key,workspaceId,'POST',input);
+ expect(first.sequence).toBe('1');
+ expect(first.elementIds.length).toBeGreaterThan(1);
+ expect(await stack.json(path,keys[0].key,workspaceId,'POST',input)).toEqual(first);
+ expect((await stack.request(path,keys[0].key,workspaceId,'POST',{...input,requestId:randomUUID(),expectedSequence:'0'})).status).toBe(409);
+ const receipt=(await stack.pool.query("SELECT principal_type,principal_id,action FROM collab_receipts WHERE scene_id=$1 AND request_id=$2",[scene.id,input.requestId])).rows[0];
+ expect(receipt).toMatchObject({principal_type:'agent',principal_id:`agent:${keys[0].id}`,action:'library:insert'});
+ await stack.json(`/workspaces/${workspaceId}/agent-keys/${keys[0].id}`,stack.owner.token,workspaceId,'DELETE');
+ expect((await stack.request(path,keys[0].key,workspaceId,'POST',input)).status).toBeGreaterThanOrEqual(400);
+});
+
 test('import, insert, reload-safe receipt, version and export preserve workspace authorization',async({stack})=>{
  const scene=await stack.scene('Library target');await stack.pool.query('UPDATE workspace_feature_policies SET libraries_enabled=true,versions_enabled=true WHERE workspace_id=$1',[stack.owner.workspaceId]);
  const content={type:'excalidrawlib',version:2,source:'https://whiteboard.example/libraries/export',libraryItems:[{id:'native-item',status:'published',created:1,name:'Flow',elements:[rectangle()],files:{}}]};

@@ -372,8 +372,10 @@ func (s *LibraryService) Insert(ctx domain.Context, p domain.Principal, ref doma
 	if in.LibraryItemID == uuid.Nil || in.Revision < 1 || in.RequestID == uuid.Nil || !validLibrarySequence(in.ExpectedSequence) || s.caps == nil || s.remote == nil {
 		return domain.LibraryInsertResult{}, domain.ErrInvalidLibrary
 	}
-	if _, _, err := s.authorize(ctx, p, ref.WorkspaceID, false); err != nil {
-		return domain.LibraryInsertResult{}, err
+	if p.Kind != domain.PrincipalAgent {
+		if _, _, err := s.authorize(ctx, p, ref.WorkspaceID, false); err != nil {
+			return domain.LibraryInsertResult{}, err
+		}
 	}
 	decision, err := s.access.Resolve(ctx, p, ref)
 	if err != nil {

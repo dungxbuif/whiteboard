@@ -89,7 +89,7 @@ func (s *AgentService) runAuditedOperation(ctx domain.Context, p domain.Principa
 	if e != nil || p.Kind != domain.PrincipalAgent || p.UserID != nil || p.ID != "agent:"+id.String() {
 		return nil, domain.ErrAgentCredential
 	}
-	if !slices.Contains(agentAuditTools, tool) && !slices.Contains([]string{"list_catalog_library_items", "install_catalog_library_item", "list_workspace_libraries"}, tool) {
+	if !slices.Contains(agentAuditTools, tool) && !slices.Contains([]string{"list_catalog_library_items", "install_catalog_library_item", "list_workspace_libraries", "insert_workspace_library_item"}, tool) {
 		return nil, domain.ErrAgentInput
 	}
 	key, e := repo.FindAuditKey(ctx, id)
@@ -420,6 +420,8 @@ func agentAuditScope(tool string) string {
 		return domain.ScopeLibraryRead
 	case "install_catalog_library_item":
 		return domain.ScopeLibraryManage
+	case "insert_workspace_library_item":
+		return domain.ScopeLibraryInsert
 	case "create_collection", "update_collection", "delete_collection", "add_scene_to_collection", "remove_scene_from_collection", "reorder_collection_scenes":
 		return domain.ScopeCollectionManage
 	case "create_folder", "rename_folder", "move_folder", "set_folder_star", "list_trashed_folders", "trash_folder", "restore_folder":

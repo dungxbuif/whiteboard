@@ -109,6 +109,11 @@ func (s *CapabilityService) AuthorizeCommand(ctx domain.Context, p domain.Princi
 			}
 			scope := domain.ScopeSceneWrite
 			switch m.Action {
+			case domain.ActionLibraryInsert:
+				if !validSequence(m.ExpectedSequence) {
+					return domain.ErrInvalidCapability
+				}
+				scope = domain.ScopeLibraryInsert
 			case domain.ActionVersionCreate:
 				if !validSequence(m.ExpectedSequence) {
 					return domain.ErrInvalidCapability

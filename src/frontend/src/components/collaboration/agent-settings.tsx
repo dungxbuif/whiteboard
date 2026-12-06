@@ -13,6 +13,7 @@ const scopeOptions = [
   ['collection:manage', 'Manage shared collections'],
   ['library:read', 'Read workspace libraries and catalog'],
   ['library:manage', 'Install reviewed catalog items'],
+  ['library:insert', 'Insert a workspace library item into editable scenes'],
   ['folder:manage', 'Manage folders'],
   ['scene:read', 'Read scenes'],
   ['version:read', 'Read scene version history'],

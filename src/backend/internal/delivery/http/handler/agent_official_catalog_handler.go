@@ -7,12 +7,35 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 func (h *AgentHandler) registerOfficialCatalogRoutes(r chi.Router) {
 	r.Get("/workspaces/{workspaceId}/library-catalog", h.agentListCatalogLibraryItems)
 	r.Post("/workspaces/{workspaceId}/library-catalog/install", h.agentInstallCatalogLibraryItem)
 	r.Get("/workspaces/{workspaceId}/libraries", h.agentListWorkspaceLibraries)
+	r.Post("/workspaces/{workspaceId}/scenes/{sceneId}/library-insertions", h.agentInsertWorkspaceLibraryItem)
+}
+
+func (h *AgentHandler) agentInsertWorkspaceLibraryItem(w http.ResponseWriter, r *http.Request) {
+	ref, err := agentRef(r)
+	if err != nil || ref.SceneID == uuid.Nil {
+		agentError(w, r, domain.ErrAgentInput)
+		return
+	}
+	var in domain.LibraryInsertInput
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err = decodeLibraryRequest(w, r, &in); err != nil {
+		agentError(w, r, domain.ErrAgentInput)
+		return
+	}
+	out, err := h.agents.InsertWorkspaceLibraryItem(r.Context(), agentPrincipal(r), ref, in)
+	if err != nil {
+		agentError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSONResponse(w, http.StatusOK, out)
 }
 func validAgentCatalogQuery(r *http.Request, allowed ...string) bool {
 	for name, values := range r.URL.Query() {

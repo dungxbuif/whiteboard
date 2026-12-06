@@ -156,7 +156,7 @@ export class Persistence extends EventEmitter {
   if(bytes.byteLength>MAX_VERSION_BYTES)throw new CollabError('INVALID_UPDATE','Library insertion too large',400);
   bytes=bytes.slice();const input=parseLibraryInsertion(bytes),ref={workspaceId:input.workspaceId,sceneId:input.sceneId},content=materializeLibraryInsertion(input);
   const decision=await this.authority.verifyDecision(grant,{...ref,action:'library:insert',requestId:input.requestId,payloadHash:hash(bytes),expectedSequence:input.expectedSequence});
-  if(decision.principalType!=='user')throw new CollabError('FORBIDDEN');
+  if(!['user','agent'].includes(decision.principalType))throw new CollabError('FORBIDDEN');
   const receipt=await this.append(ref,decision,bytes,doc=>libraryInsertionUpdate(doc,content));return {...receipt,elementIds:content.elements.map(element=>element.id)};
  }
  async captureVersion(ref:SceneRef,grant:string,input:CaptureVersionInput):Promise<VersionSummary>{

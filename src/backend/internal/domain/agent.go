@@ -22,6 +22,7 @@ const (
 	ScopeCollectionManage        = "collection:manage"
 	ScopeLibraryRead             = "library:read"
 	ScopeLibraryManage           = "library:manage"
+	ScopeLibraryInsert           = "library:insert"
 	ScopeFolderManage            = "folder:manage"
 	ScopeCommentRead             = "comment:read"
 	ScopeCommentWrite            = "comment:write"

@@ -207,7 +207,7 @@ func (r *AccessRepository) AgentSceneState(ctx domain.Context, p domain.Principa
 		role = state.Override
 	}
 	edit := role == domain.WorkspaceRoleOwner || role == domain.WorkspaceRoleEditor
-	if (slices.Contains(k.Scopes, domain.ScopeSceneWrite) || slices.Contains(k.Scopes, domain.ScopeVersionManage) && role == domain.WorkspaceRoleOwner) && edit {
+	if (slices.Contains(k.Scopes, domain.ScopeSceneWrite) || slices.Contains(k.Scopes, domain.ScopeLibraryInsert) || slices.Contains(k.Scopes, domain.ScopeVersionManage) && role == domain.WorkspaceRoleOwner) && edit {
 		return domain.AccessDecision{Access: domain.AccessEdit, ACLVersion: state.ACLVersion}, nil
 	}
 	if slices.Contains(k.Scopes, domain.ScopeVersionRead) && (edit || role == domain.WorkspaceRoleViewer) {
@@ -248,7 +248,7 @@ func (r *AccessRepository) RequireAgentScope(ctx domain.Context, p domain.Princi
 	if (scope == domain.ScopeVersionRead || scope == domain.ScopeVersionManage) && role != domain.WorkspaceRoleOwner {
 		return domain.ErrAccessDenied
 	}
-	if scope == domain.ScopeSceneWrite || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneManage || scope == domain.ScopeSceneTrash || scope == domain.ScopeSceneDuplicate || scope == domain.ScopeCommentWrite {
+	if scope == domain.ScopeSceneWrite || scope == domain.ScopeLibraryInsert || scope == domain.ScopeSceneMove || scope == domain.ScopeSceneManage || scope == domain.ScopeSceneTrash || scope == domain.ScopeSceneDuplicate || scope == domain.ScopeCommentWrite {
 		if role != domain.WorkspaceRoleOwner && role != domain.WorkspaceRoleEditor {
 			return domain.ErrAccessDenied
 		}
