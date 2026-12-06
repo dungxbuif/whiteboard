@@ -1,0 +1,46 @@
+{
+  "catalogId": "excalidraw-network-elements",
+  "sourcePath": "libraries/samu_x86/network-elements.excalidrawlib",
+  "sourceRevision": "297a349eaff859e678f78d4dbc8e68df5fce42e5",
+  "sourceSha256": "281841505e2701957644385e04b481668b2c82a87e882dfb6645ce359a09d22f",
+  "adapterVersion": 1,
+  "license": "MIT",
+  "items": [
+    {
+      "name": "Switch",
+      "nativeItemId": "21i78QthxO5cd9Y-hppnm",
+      "compatible": true,
+      "reason": null,
+      "artifact": "21i78QthxO5cd9Y-hppnm.json",
+      "outputSha256": "c8f7af6ef904e1f83dda647ed1fe633eb29c7114eb74f1caf319afa57639fee7"
+    },
+    {
+      "name": "Edge",
+      "nativeItemId": "ambnHQicQ1lKRNx2kvUZc",
+      "compatible": false,
+      "reason": "INVALID_BINDING"
+    },
+    {
+      "name": "Load Balancer",
+      "nativeItemId": "fKWJDt6rwBoRszSNRf4L4",
+      "compatible": false,
+      "reason": "DANGLING_REFERENCE"
+    },
+    {
+      "name": "Firewall",
+      "nativeItemId": "v5Unlq-Ibl1X1PCacJ2sk",
+      "compatible": true,
+      "reason": null,
+      "artifact": "v5Unlq-Ibl1X1PCacJ2sk.json",
+      "outputSha256": "b479add121eba0081b672ffcde8b37f1a11abb6c7fdc4c05a30bb58d1a9123b8"
+    },
+    {
+      "name": "Router",
+      "nativeItemId": "73ztXLjcjqqvuzBxSEijT",
+      "compatible": true,
+      "reason": null,
+      "artifact": "73ztXLjcjqqvuzBxSEijT.json",
+      "outputSha256": "e6fdc99b46bb785705723b932d36f5de5ec794e26889d2db7dfca4e7d6f0e886"
+    }
+  ]
+}

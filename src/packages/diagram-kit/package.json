@@ -11,7 +11,9 @@
   },
   "scripts": {
     "test": "vitest run",
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "catalog:generate": "npm run build && node scripts/generate-official-network.mjs",
+    "catalog:check": "npm run build && node scripts/generate-official-network.mjs --check"
   },
   "dependencies": {
     "@collab/contracts": "0.1.0",
