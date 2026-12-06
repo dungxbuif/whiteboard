@@ -1,5 +1,7 @@
 # Whiteboard
 
+Agent feature activity candidate: independent `activity:read` exposes `list_workspace_activity` for workspace-wide owner keys and `list_scene_feature_activity` for allowed scene targets. Both use opaque feature-event cursors, default 25/max 50, and recheck current owner role and Activity policy. Distinct from `get_scene_activity` collab sequence history. Local candidate only; see /docs/mcp.md.
+
 Self-hosted workspaces and editable Excalidraw scenes.
 
 ## Documentation

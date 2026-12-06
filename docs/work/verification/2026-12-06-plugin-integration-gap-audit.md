@@ -1,5 +1,7 @@
 # Plugin integration gap audit — 2026-12-06
 
+Follow-up on the active branch: the [isolated official SVG converter probe](2026-12-06-svg-converter-compatibility-probe.md) rejects direct `svg-to-excalidraw@0.0.2` integration because its elements do not pass the current native schema and SVG text disappears without an error. The candidate table below records the earlier selection rationale; a future adapter needs its own design and proof.
+
 ## Scope and method
 
 Owner-authorized documentation-only audit of `feature/wb-app-wide-mcp` at initial HEAD `7634a1817fb153fd606312d3c3388e101f932bc4`. Own only this new note; no runtime, dependency, lockfile, backlog, release, commit or deployment changes. Other contributors' changes must remain intact. Working tree was clean at the first completed status check. This is a bounded review of existing inventory candidates, not a claim to have found every internet plugin.

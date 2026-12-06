@@ -23,17 +23,17 @@ describe('feature activity adapter',()=>{
   expect(await callActivityTool('list_scene_feature_activity',{sceneRef,cursor:'opaque+/=&',limit:50},api)).toEqual(page);
   expect(seen).toEqual([{path:`/api/v1/agent/workspaces/${workspaceId}/activity?limit=25`,method:'GET',auth:'Bearer test-activity'},{path:`/api/v1/agent/workspaces/${workspaceId}/scenes/${sceneId}/feature-activity?limit=50&cursor=opaque%2B%2F%3D%26`,method:'GET',auth:'Bearer test-activity'}]);
  });
- it.each([{limit:0},{limit:51},{limit:1.5},{limit:'25'},{cursor:''},{cursor:'x'.repeat(1025)},{cursor:'bad\n'},{workspaceId:'../escape'},{sceneId},{extra:true}])('rejects strict workspace input %j before Go',async extra=>{
+ it.each([{limit:0},{limit:51},{limit:1.5},{limit:'25'},{cursor:''},{cursor:'x'.repeat(513)},{cursor:'bad\n'},{workspaceId:'../escape'},{sceneId},{extra:true}])('rejects strict workspace input %j before Go',async extra=>{
   const {api,request}=mock();await expect(callActivityTool('list_workspace_activity',{workspaceId,...extra},api)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
- it.each([{sceneRef:{workspaceId,sceneId:'bad'}},{sceneRef:{...sceneRef,extra:true}},{workspaceId,sceneId},{sceneRef,limit:51},{sceneRef,cursor:'x'.repeat(1025)}])('rejects strict scene input %j before Go',async args=>{
+ it.each([{sceneRef:{workspaceId,sceneId:'bad'}},{sceneRef:{...sceneRef,extra:true}},{workspaceId,sceneId},{sceneRef,limit:51},{sceneRef,cursor:'x'.repeat(513)}])('rejects strict scene input %j before Go',async args=>{
   const {api,request}=mock();await expect(callActivityTool('list_scene_feature_activity',args,api)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
  it('strips fields outside the safe projection',async()=>{
   const {api}=mock({...page,token:'private',items:[{...row,actorId:'private',metadata:{body:'secret'}}]});
   expect(await callActivityTool('list_scene_feature_activity',{sceneRef},api)).toEqual(page);
  });
- it.each([{}, {items:null},{items:Array(51).fill(row)},{items:[{...row,actorKind:'unknown'}]},{items:[{...row,safeMetadata:{nested:{secret:true}}}]},{items:[{...row,safeMetadata:{value:'x'.repeat(1025)}}]},{items:[{...row,safeMetadata:Object.fromEntries(Array.from({length:33},(_,i)=>[String(i),true]))}]},{items:[{...row,actorName:'x'.repeat(1025)}]},{items:[{...row,id:1}]},{items:[row],nextCursor:'x'.repeat(1025)},{items:[row],retainedSince:'invalid'},{items:[{...row,workspaceId:sceneId}]},{items:[{...row,sceneId:workspaceId}]},{items:[{...row,sceneId:undefined}]}])('rejects unbounded, malformed or off-target response %#',async value=>{
+ it.each([{}, {items:null},{items:Array(51).fill(row)},{items:[{...row,actorKind:'unknown'}]},{items:[{...row,safeMetadata:{nested:{secret:true}}}]},{items:[{...row,safeMetadata:{value:'x'.repeat(1025)}}]},{items:[{...row,safeMetadata:Object.fromEntries(Array.from({length:33},(_,i)=>[String(i),true]))}]},{items:[{...row,actorName:'x'.repeat(1025)}]},{items:[{...row,id:1}]},{items:[row],nextCursor:'x'.repeat(513)},{items:[row],retainedSince:'invalid'},{items:[{...row,workspaceId:sceneId}]},{items:[{...row,sceneId:workspaceId}]},{items:[{...row,sceneId:undefined}]}])('rejects unbounded, malformed or off-target response %#',async value=>{
   const {api}=mock(value);await expect(callActivityTool('list_scene_feature_activity',{sceneRef},api)).rejects.toMatchObject({code:'INVALID_API_RESPONSE'});
  });
  it('rejects more rows than requested and permits empty pages',async()=>{

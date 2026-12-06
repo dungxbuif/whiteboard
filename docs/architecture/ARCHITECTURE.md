@@ -25,6 +25,8 @@ The tenant is a workspace. There is no separate organization hierarchy. Dashboar
 
 ## Services and trust boundaries
 
+Agent feature activity candidate: Go authorizes the independent `activity:read` scope and current owner/scene target/policy before reading the PostgreSQL feature-event feed. The repository receives the key creator's ID only as a visibility subject; the operation principal stays an agent. MCP validates the bounded safe projection and opaque cursor. This feed is distinct from Node's committed canvas command history. Local two-agent/two-browser proof is in the [activity verification](../work/verification/2026-12-06-agent-feature-activity.md).
+
 Agent raster import candidate: the MCP adapter validates bounded metadata and obtains a 60-second signed PUT through Go. The agent uploads directly to object storage, then Go finalizes verified bytes under current key and scene authority. The durable Node writer atomically registers ready asset references with native image elements; Go's command bridge accepts bounded `files` only for `add_elements`. This is locally verified and awaits protected production promotion.
 
 | Component | Responsibility | Authority and storage |

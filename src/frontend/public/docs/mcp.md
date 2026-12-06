@@ -1,5 +1,7 @@
 # MCP live scene tools
 
+Local feature-activity candidate: grant independent `activity:read` to an owner-created agent key. `list_workspace_activity({workspaceId,cursor?,limit?})` requires a workspace-wide key; `list_scene_feature_activity({sceneRef,cursor?,limit?})` accepts a key targeted to that live scene. Both return retained, safe feature-event metadata with an opaque `nextCursor` and optional `retainedSince`; page size defaults to 25 and is at most 50. Keep the returned cursor unchanged for the next page. The current owner role and enabled Activity policy are checked on every call. `get_scene_activity` is the separate durable canvas command log and uses a numeric scene sequence cursor. These tools have local two-agent/two-browser proof and await production acceptance.
+
 The local feature candidate also exposes four scoped library tools:
 `list_catalog_library_items` (`library:read`),
 `install_catalog_library_item` (`library:manage`), and

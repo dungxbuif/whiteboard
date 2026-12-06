@@ -17,6 +17,8 @@ shared_fields: [status, trace]
 
 ## API Surface
 
+Feature activity MCP candidate: GET `/api/v1/agent/workspaces/{workspaceId}/activity` and GET `/api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/feature-activity` accept opaque `cursor` and `limit` (default 25, maximum 50). They require an active `activity:read` agent key, current owner authority, enabled Activity policy, and the exact workspace or allowed live scene. Responses carry the same safe event projection as the human feed, with `nextCursor` and `retainedSince` when present. MCP names are `list_workspace_activity` and `list_scene_feature_activity`; `get_scene_activity` remains the separate durable collab sequence log. Migration `000070` extends audit names. [Local proof](../work/verification/2026-12-06-agent-feature-activity.md).
+
 Agent image upload is a local candidate: `POST /api/v1/agent/workspaces/{workspaceId}/scenes/{sceneId}/image-uploads` accepts `{fileId,mimeType,byteSize,sha256,width?,height?}` and returns a short-lived signed PUT grant or `ready:true`; `POST .../image-uploads/finalize` accepts `{fileId,assetId,attemptId}` and verifies the exact bytes. Both require a current scene-targeted `scene:write` key and live scene edit authority. MCP exposes `request_image_upload` and `finalize_image_upload`, then `add_elements` accepts at most ten ready `files` references with new native image elements in one exact-sequence command. See [agent instructions](../user/agents.md) and [local proof](../work/verification/2026-12-06-agent-image-upload.md).
 
 This index records the implemented contract. Collaboration v2 endpoints are

@@ -18,6 +18,8 @@ shared_fields: [status]
 
 ## Unreleased
 
+- Agent feature activity candidate (2026-12-06): independent `activity:read` exposes retained workspace and scene feature feeds with opaque paging, live owner/target/policy checks and dual audit. Migration `000070` guards audit rollback. Two independent agents and owner/editor browsers passed a real-stack feed, pagination, denial and revocation check; production and owner-agent acceptance remain. [Proof](../work/verification/2026-12-06-agent-feature-activity.md).
+
 - Agent raster upload candidate (2026-12-06): two scoped MCP tools stage and finalize verified PNG/JPEG/GIF/WebP bytes, and `add_elements.files` inserts native images with ready asset references atomically. Migration `000069` records agent upload provenance and guards audit rollback. Two-agent/two-browser real-stack upload, export, checkpoint, malformed-byte and revocation checks passed locally. Production and owner-agent acceptance remain. [Proof](../work/verification/2026-12-06-agent-image-upload.md).
 
 - Agent checkpoint restore candidate (2026-12-06): `restore_scene_version` uses independent scene-targeted `version:restore`, exact scene sequence and durable request replay. The writer pins the pre-restore scene and attributes the new receipt and events to the agent. Migration `000068` guards audit rollback. Go, collab, MCP, UI and two-agent/two-browser real-stack checks pass locally; external owner-agent and production acceptance remain. [Proof](../work/verification/2026-12-06-agent-version-restore.md).
